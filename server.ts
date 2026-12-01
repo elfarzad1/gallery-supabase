@@ -2376,77 +2376,36 @@ function appendServerLog(
       return res.status(400).json({ error: "Invalid email address." });
     }
 
-    const activateKey = `emailactivate:${emailInfo.email}`;
-    const skipEmailVerification = process.env.LOCAL_TEST_BYPASS_EMAIL_VERIFICATION === "true";
-    if (!skipEmailVerification) {
-      const quotaCheck = await checkPhoneOtpCooldownAndQuota(activateKey);
-      if ("retryAfterSec" in quotaCheck) {
-        res.setHeader("Retry-After", String(quotaCheck.retryAfterSec));
-        return res.status(429).json({
-          error: quotaCheck.reason,
-          retryAfterSec: quotaCheck.retryAfterSec,
-        });
-      }
-    }
-
     const client = await localPool.connect().catch(() => null);
     if (!client) return res.status(503).json({ error: "Database unavailable." });
 
     try {
       await client.query("BEGIN");
       const uid = await registerLocalAccount(client, emailInfo.email, password, displayName, "visitor");
-
-      if (skipEmailVerification) {
-        await client.query("UPDATE public.users SET email_verified = true, email_verified_at = $2 WHERE uid = $1", [uid, Date.now()]);
-        const session = await issueLocalSession(client, uid);
-        const user = await resolveLocalSession(client, session.token);
-        await client.query("COMMIT");
-        setLocalSessionCookie(req, res, session.token, session.expiresAt);
-        return res.status(201).json({ requiresEmailVerification: false, user });
-      }
-
-      const now = Date.now();
-      const code = String(crypto.randomInt(100000, 1000000));
-      const challengeId = `eact-${now}-${crypto.randomBytes(6).toString("hex")}`;
-      const codeHash = hashOtpCode(challengeId, activateKey, code);
-
-      const dispatchResult = await dispatchTransactionalEmail({
-        to: emailInfo.email,
-        maskedTo: emailInfo.masked,
-        purpose: "verification",
-        code,
-        ttlMinutes: 5,
-        userName: displayName.trim(),
-      });
-
-      await client.query(
-        `INSERT INTO public.otp_challenges (id, phone_e164, code_hash, attempts, max_attempts, expires_at, consumed_at, request_ip, created_at)
-         VALUES ($1, $2, $3, 0, $4, $5, NULL, $6, $7)`,
-        [challengeId, activateKey, codeHash, OTP_MAX_ATTEMPTS, now + EMAIL_VERIFY_TTL_MS, getClientIp(req), now]
-      );
+      const session = await issueLocalSession(client, uid);
+      const user = await resolveLocalSession(client, session.token);
       await client.query("COMMIT");
+      setLocalSessionCookie(req, res, session.token, session.expiresAt);
 
       appendServerLog(
         {
           level: "info",
           category: "auth",
-          action: "EMAIL_ACTIVATION_SENT",
-          message: `ثبت‌نام اولیه انجام شد و کد فعال‌سازی به ${emailInfo.masked} ارسال گردید`,
+          action: "LOCAL_ACCOUNT_REGISTERED",
+          message: `حساب کاربری جدید برای ${emailInfo.masked} ایجاد شد و نشست کاربری صادر گردید`,
           actorId: uid,
           actorName: displayName.trim(),
-          metadata: { emailMasked: emailInfo.masked, devMode: dispatchResult.devMode },
+          metadata: { emailMasked: emailInfo.masked },
         },
         req
       );
 
       return res.status(201).json({
-        status: "verification_required",
-        requiresEmailVerification: true,
-        email: emailInfo.email,
-        maskedEmail: emailInfo.masked,
-        cooldownSeconds: 60,
-        expiresInSeconds: 300,
-        ...(dispatchResult.devMode ? { devCodeHint: code, isDevMode: true } : {}),
+        status: "success",
+        mode: "local",
+        requiresEmailVerification: false,
+        user,
+        hasPassword: true,
       });
     } catch (err: any) {
       await client.query("ROLLBACK").catch(() => {});

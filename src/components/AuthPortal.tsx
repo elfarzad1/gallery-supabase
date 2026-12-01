@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { localAuthMode } from '../lib/localAuth';
 import ChangePasswordForm from './ChangePasswordForm';
 import AccountEmailForm from './AccountEmailForm';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import {
+  formatCountdown,
+  getFriendlyErrorMessage,
+  toAsciiDigits,
+  validateLoginFields,
+  validateRecoveryVerifyFields,
+  validateSignupFields,
+} from '../utils/authFormHelpers';
 import {
   User,
   Mail,
@@ -11,15 +18,19 @@ import {
   Shield,
   X,
   LogOut,
+  LogIn,
+  UserPlus,
   FolderHeart,
   Store,
   UserCheck,
-  Smartphone,
   KeyRound,
   RefreshCw,
   ArrowRight,
+  ArrowLeft,
   CheckCircle2,
-  FileText
+  FileText,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 
@@ -29,36 +40,28 @@ interface AuthPortalProps {
   noticeMessage?: string | null;
 }
 
+type AuthTab = 'login' | 'signup';
+
 export default function AuthPortal({ onClose, language, noticeMessage }: AuthPortalProps) {
   const {
     user,
     signIn,
     signUp,
-    verifyEmailActivation,
-    resendEmailActivation,
-    requestMobileOtp,
-    verifyMobileOtp,
     requestPasswordRecovery,
     verifyPasswordRecovery,
     signOut,
   } = useAuth();
-  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone');
-  const [emailSubMode, setEmailSubMode] = useState<'password' | 'recovery'>('password');
-  const [isSignUp, setIsSignUp] = useState(false);
+
+  // Always start on Sign In ('login') tab when the portal opens
+  const [activeTab, setActiveTab] = useState<AuthTab>('login');
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   // Email + Password fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
-
-  // Email account activation verification state
-  const [activationPending, setActivationPending] = useState(false);
-  const [activationEmail, setActivationEmail] = useState('');
-  const [activationMaskedEmail, setActivationMaskedEmail] = useState('');
-  const [activationCode, setActivationCode] = useState('');
-  const [activationResendSeconds, setActivationResendSeconds] = useState(0);
-  const [activationDevCodeHint, setActivationDevCodeHint] = useState<string | null>(null);
 
   // Password recovery state
   const [recoveryStep, setRecoveryStep] = useState<'input' | 'verify'>('input');
@@ -70,31 +73,12 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
   const [recoveryResendSeconds, setRecoveryResendSeconds] = useState(0);
   const [recoveryDevCodeHint, setRecoveryDevCodeHint] = useState<string | null>(null);
 
-  // Mobile OTP state
-  const [phoneStep, setPhoneStep] = useState<'input' | 'verify'>('input');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [normalizedPhoneLocal, setNormalizedPhoneLocal] = useState('');
-  const [maskedPhone, setMaskedPhone] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [otpDisplayName, setOtpDisplayName] = useState('');
-  const [isExistingOtpUser, setIsExistingOtpUser] = useState(true);
-  const [resendSeconds, setResendSeconds] = useState(0);
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
-
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const isFa = language === 'fa';
-
-  useEffect(() => {
-    if (resendSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [resendSeconds]);
 
   useEffect(() => {
     if (recoveryResendSeconds <= 0) return;
@@ -105,259 +89,67 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
   }, [recoveryResendSeconds]);
 
   useEffect(() => {
-    if (activationResendSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setActivationResendSeconds((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [activationResendSeconds]);
-
-  useEffect(() => {
     if (!user) {
-      setPhoneStep('input');
-      setOtpCode('');
-      setOtpDisplayName('');
-      setDevCodeHint(null);
+      setActiveTab('login');
+      setRecoveryMode(false);
       setRecoveryStep('input');
       setRecoveryCode('');
       setRecoveryNewPassword('');
       setRecoveryConfirmPassword('');
       setRecoveryDevCodeHint(null);
-      setActivationPending(false);
-      setActivationCode('');
-      setActivationDevCodeHint(null);
       setShowChangePassword(false);
+      setShowPassword(false);
     }
   }, [user]);
 
-  const formatCountdown = (sec: number) => {
-    const mins = Math.floor(sec / 60);
-    const rem = sec % 60;
-    return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  const switchTab = (nextTab: AuthTab) => {
+    setActiveTab(nextTab);
+    setRecoveryMode(false);
+    setError(null);
+    setShowPassword(false);
   };
 
-  const toAsciiDigits = (str: string) =>
-    str
-      .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-      .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660));
-
-  const getFriendlyErrorMessage = (rawError: string): { farsi: string; english: string } => {
-    const lower = rawError.toLowerCase();
-
-    if (lower.includes('invalid login credentials') || lower.includes('invalid credentials')) {
-      return {
-        farsi: 'ایمیل یا رمز عبور اشتباه است. لطفاً اطلاعات ورود خود را بررسی کنید.',
-        english: 'Invalid login credentials. Please check your email or password.'
-      };
-    }
-    if (lower.includes('email not confirmed')) {
-      return {
-        farsi: 'ایمیل شما هنوز تأیید نشده است. لطفاً صندوق ورودی ایمیل خود را برای لینک فعال‌سازی بررسی کنید.',
-        english: 'Email is not confirmed yet. Please check your inbox for the activation link.'
-      };
-    }
-    if (lower.includes('user not found')) {
-      return {
-        farsi: 'کاربری با این آدرس ایمیل یافت نشد.',
-        english: 'No user found with this email address.'
-      };
-    }
-    if (lower.includes('password must contain at least 8') || lower.includes('password must contain at least 12')) {
-      return {
-        farsi: 'رمز عبور باید حداقل ۸ نویسه داشته باشد.',
-        english: 'Password must contain at least 8 characters.'
-      };
-    }
-    if (lower.includes('password is too short')) {
-      return {
-        farsi: 'رمز عبور بسیار کوتاه است. حداقل باید شامل ۶ کاراکتر باشد.',
-        english: 'Password is too short. It must be at least 6 characters long.'
-      };
-    }
-    if (lower.includes('email already in use') || lower.includes('user already exists') || lower.includes('already registered')) {
-      return {
-        farsi: 'این ایمیل قبلاً ثبت نام شده است. لطفاً به حساب خود وارد شوید.',
-        english: 'This email is already registered. Please sign in instead.'
-      };
-    }
-    if (lower.includes('invalid email')) {
-      return {
-        farsi: 'فرمت آدرس ایمیل وارد شده معتبر نمی‌باشد.',
-        english: 'The email address format is invalid.'
-      };
-    }
-    if (lower.includes('network') || lower.includes('failed to fetch')) {
-      return {
-        farsi: 'خطا در اتصال به شبکه. لطفاً اتصال اینترنت خود را بررسی کنید.',
-        english: 'Network connection error. Please check your internet connection.'
-      };
-    }
-    if (lower.includes('rate limit') || lower.includes('too many requests')) {
-      return {
-        farsi: 'تعداد درخواست‌ها بیش از حد مجاز است. لطفاً کمی بعد مجدداً تلاش کنید.',
-        english: 'Too many requests. Please wait a few minutes before trying again.'
-      };
-    }
-
-    return {
-      farsi: rawError,
-      english: rawError
-    };
-  };
-
-  const handleEmailSubmit = async (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (isSignUp && !acceptedTerms) {
-      setError(
-        isFa
-          ? 'مطالعه و تایید قوانین و مقررات dotVisionX برای ثبت‌نام الزامی است.'
-          : 'You must read and accept the dotVisionX Terms & Rules to register.'
-      );
+    const check = validateLoginFields({ email, password, isFa });
+    if (!check.ok) {
+      setError('error' in check ? check.error : '');
       return;
     }
-    setLoading(true);
 
+    setLoading(true);
     try {
-      if (isSignUp) {
-        if (!displayName.trim()) {
-          throw new Error(isFa ? 'نام و نام خانوادگی اجباری است' : 'Display name is required');
-        }
-        const regResult = await signUp(email, password, displayName.trim(), 'visitor', true);
-        if (regResult.requiresEmailVerification) {
-          setActivationEmail(regResult.email || email.trim().toLowerCase());
-          setActivationMaskedEmail(regResult.maskedEmail || email.trim().toLowerCase());
-          setActivationResendSeconds(regResult.cooldownSeconds || 60);
-          setActivationDevCodeHint(regResult.devCodeHint || null);
-          setActivationCode('');
-          setActivationPending(true);
-          return;
-        }
-      } else {
-        try {
-          await signIn(email, password);
-        } catch (loginErr: any) {
-          if (loginErr?.code === 'EMAIL_NOT_VERIFIED') {
-            const targetEmail = String(loginErr.email || email).trim().toLowerCase();
-            setActivationEmail(targetEmail);
-            setActivationMaskedEmail(targetEmail);
-            setActivationResendSeconds(0);
-            setActivationDevCodeHint(null);
-            setActivationCode('');
-            setActivationPending(true);
-            setError(
-              isFa
-                ? 'حساب شما هنوز فعال نشده است. کد ۶ رقمی ارسال‌شده به ایمیلتان را وارد کنید یا درخواست ارسال مجدد دهید.'
-                : 'Your account is not active yet. Enter the 6-digit code sent to your email or resend a new code.'
-            );
-            return;
-          }
-          throw loginErr;
-        }
-      }
+      await signIn(check.email, password);
       onClose();
     } catch (err: any) {
-      setError(err.message || (isFa ? 'عملیات ناموفق بود. مجدداً تلاش کنید.' : 'Action failed. Please try again.'));
+      setError(err?.message || (isFa ? 'ورود ناموفق بود. مجدداً تلاش کنید.' : 'Sign in failed. Please try again.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleVerifyEmailActivation = async (e: React.FormEvent) => {
+  const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const digits = toAsciiDigits(activationCode).replace(/\D/g, '');
-    if (digits.length !== 6) {
-      setError(isFa ? 'لطفاً کد ۶ رقمی فعال‌سازی ایمیل را کامل وارد کنید.' : 'Please enter the 6-digit activation code.');
+    const check = validateSignupFields({
+      displayName,
+      email,
+      password,
+      acceptedTerms,
+      isFa,
+    });
+    if (!check.ok) {
+      setError('error' in check ? check.error : '');
       return;
     }
+
     setLoading(true);
     try {
-      await verifyEmailActivation(activationEmail || email.trim().toLowerCase(), digits);
-      setActivationPending(false);
-      setActivationCode('');
-      setActivationDevCodeHint(null);
+      await signUp(check.email, password, check.displayName, 'visitor', true);
       onClose();
     } catch (err: any) {
-      setError(err?.message || (isFa ? 'کد فعال‌سازی نامعتبر است.' : 'Invalid activation code.'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResendEmailActivation = async () => {
-    setError(null);
-    const targetEmail = (activationEmail || email).trim().toLowerCase();
-    if (!targetEmail) return;
-    setLoading(true);
-    try {
-      const res = await resendEmailActivation(targetEmail);
-      setActivationEmail(res.email || targetEmail);
-      setActivationMaskedEmail(res.maskedEmail || targetEmail);
-      setActivationResendSeconds(res.cooldownSeconds || 60);
-      setActivationDevCodeHint(res.devCodeHint || null);
-      setActivationCode('');
-    } catch (err: any) {
-      setError(err?.message || (isFa ? 'خطا در ارسال مجدد کد فعال‌سازی.' : 'Failed to resend activation code.'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleRequestOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    setError(null);
-    const cleanedPhone = toAsciiDigits(phoneInput).trim();
-    if (!cleanedPhone) {
-      setError(isFa ? 'لطفاً شماره موبایل خود را وارد کنید.' : 'Please enter your mobile number.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const result = await requestMobileOtp(cleanedPhone);
-      setNormalizedPhoneLocal(result.phoneLocal || cleanedPhone);
-      setMaskedPhone(result.maskedPhone || cleanedPhone);
-      setIsExistingOtpUser(result.isExistingUser);
-      setResendSeconds(result.cooldownSeconds || 60);
-      setDevCodeHint(result.devCodeHint || null);
-      setOtpCode('');
-      setPhoneStep('verify');
-    } catch (err: any) {
-      setError(err.message || (isFa ? 'خطا در ارسال کد تایید.' : 'Failed to send verification code.'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const digits = toAsciiDigits(otpCode).replace(/\D/g, '');
-    if (digits.length !== 6) {
-      setError(isFa ? 'لطفاً کد ۶ رقمی ارسال‌شده را کامل وارد کنید.' : 'Please enter the 6-digit verification code.');
-      return;
-    }
-    if (!isExistingOtpUser && !acceptedTerms) {
-      setError(
-        isFa
-          ? 'مطالعه و تایید قوانین و مقررات dotVisionX برای ثبت‌نام الزامی است.'
-          : 'You must read and accept the dotVisionX Terms & Rules to register.'
-      );
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await verifyMobileOtp(
-        normalizedPhoneLocal || toAsciiDigits(phoneInput).trim(),
-        digits,
-        !isExistingOtpUser ? otpDisplayName.trim() : undefined,
-        !isExistingOtpUser ? true : undefined
-      );
-      onClose();
-    } catch (err: any) {
-      setError(err.message || (isFa ? 'کد تایید نامعتبر است.' : 'Invalid verification code.'));
+      setError(err?.message || (isFa ? 'ساخت اکانت ناموفق بود. مجدداً تلاش کنید.' : 'Account creation failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -384,7 +176,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
       setRecoveryConfirmPassword('');
       setRecoveryStep('verify');
     } catch (err: any) {
-      setError(err.message || (isFa ? 'خطا در ارسال کد بازیابی رمز عبور.' : 'Failed to send password recovery code.'));
+      setError(err?.message || (isFa ? 'خطا در ارسال کد بازیابی رمز عبور.' : 'Failed to send password recovery code.'));
     } finally {
       setLoading(false);
     }
@@ -393,17 +185,14 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
   const handleVerifyPasswordRecovery = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const digits = toAsciiDigits(recoveryCode).replace(/\D/g, '');
-    if (digits.length !== 6) {
-      setError(isFa ? 'لطفاً کد ۶ رقمی ارسال‌شده به ایمیل را وارد کنید.' : 'Please enter the 6-digit recovery code.');
-      return;
-    }
-    if (recoveryNewPassword.length < 8) {
-      setError(isFa ? 'رمز عبور جدید باید حداقل ۸ نویسه داشته باشد.' : 'Password must contain at least 8 characters.');
-      return;
-    }
-    if (recoveryNewPassword !== recoveryConfirmPassword) {
-      setError(isFa ? 'تکرار رمز عبور جدید با رمز عبور جدید مطابقت ندارد.' : 'New password confirmation does not match.');
+    const check = validateRecoveryVerifyFields({
+      code: recoveryCode,
+      newPassword: recoveryNewPassword,
+      confirmPassword: recoveryConfirmPassword,
+      isFa,
+    });
+    if (!check.ok) {
+      setError('error' in check ? check.error : '');
       return;
     }
 
@@ -411,12 +200,12 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
     try {
       await verifyPasswordRecovery(
         recoveryNormalizedEmail || email.trim().toLowerCase(),
-        digits,
+        check.digits,
         recoveryNewPassword
       );
       onClose();
     } catch (err: any) {
-      setError(err.message || (isFa ? 'بازیابی رمز عبور ناموفق بود.' : 'Password recovery failed.'));
+      setError(err?.message || (isFa ? 'بازیابی رمز عبور ناموفق بود.' : 'Password recovery failed.'));
     } finally {
       setLoading(false);
     }
@@ -425,54 +214,65 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
   const visibleEmail =
     user?.email && !user.email.endsWith('@otp.npv.local') ? user.email : null;
 
+  const headerTitle = user
+    ? (isFa ? 'پروفایل کاربری گالری' : 'Gallery Member Profile')
+    : recoveryMode
+    ? (isFa ? 'بازیابی رمز عبور' : 'Reset Password')
+    : activeTab === 'signup'
+    ? (isFa ? 'ساخت اکانت جدید' : 'Create New Account')
+    : (isFa ? 'ورود به حساب کاربری' : 'Sign In to dotVisionX');
+
+  const headerSubtitle = user
+    ? (isFa ? `وارد شده به عنوان ${user.displayName}` : `Signed in as ${user.displayName}`)
+    : recoveryMode
+    ? (isFa ? 'دریافت کد بازیابی و تنظیم رمز عبور جدید از طریق ایمیل' : 'Recover your account and set a new password via email')
+    : activeTab === 'signup'
+    ? (isFa ? 'عضویت فوری با ایمیل و دسترسی کامل به گالری بدون نیاز به کد تایید' : 'Instant email membership with full gallery access — no email code required')
+    : (isFa ? 'دسترسی امن با ایمیل برای مجموعه‌داران، هنرمندان و نگارخانه‌ها' : 'Email access for collectors, artists, and galleries');
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
       <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 15 }}
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="npv-dialog relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#F7F4EE] border border-[#E2DBD0] rounded-3xl shadow-2xl text-[#1C1B18] p-5 sm:p-8"
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        className="npv-dialog relative w-full max-w-[460px] max-h-[92dvh] overflow-y-auto bg-[#F7F4EE] border border-[#E2DBD0] rounded-3xl shadow-2xl text-[#1C1B18] p-6 sm:p-8"
         dir={isFa ? 'rtl' : 'ltr'}
       >
-        {/* Subtle Warm Accents */}
-        <div className="absolute -top-10 -right-10 w-40 h-40 bg-[#9C7A54]/10 blur-3xl rounded-full pointer-events-none" />
-        <div className="absolute -bottom-10 -left-10 w-40 h-40 bg-[#2B2623]/10 blur-3xl rounded-full pointer-events-none" />
+        {/* Subtle Editorial Warm Glow */}
+        <div className="absolute -top-12 -right-12 w-40 h-40 bg-[#9C7A54]/10 blur-3xl rounded-full pointer-events-none" />
+        <div className="absolute -bottom-12 -left-12 w-40 h-40 bg-[#2B2623]/10 blur-3xl rounded-full pointer-events-none" />
 
         {/* Close Button */}
         <button
+          type="button"
           onClick={onClose}
           aria-label={isFa ? 'بستن' : 'Close'}
-          className="absolute top-4 right-4 flex h-11 w-11 items-center justify-center rounded-full bg-white border border-[#E2DBD0] text-[#2B2623] hover:bg-[#EFEAE0] transition-all cursor-pointer"
+          className={`absolute top-4 ${isFa ? 'left-4' : 'right-4'} flex h-11 w-11 items-center justify-center rounded-full bg-white border border-[#E2DBD0] text-[#2B2623] hover:bg-[#EFEAE0] transition-colors cursor-pointer`}
         >
           <X className="w-4 h-4" />
         </button>
 
-        {/* Header */}
-        <div className="text-center space-y-1.5 mb-5">
+        {/* Curatorial Header */}
+        <div className="text-center space-y-2 mb-6 pt-1">
           <img
             src={dotVisionXLogo}
             alt="لوگوی گالری هنر dotVisionX"
             referrerPolicy="no-referrer"
-            className="mx-auto mb-2 h-14 w-14 rounded-2xl object-cover border border-[#E2DBD0] shadow-md"
+            className="mx-auto h-14 w-14 rounded-2xl object-cover border border-[#E2DBD0] shadow-sm"
           />
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#1C1B18]">
-            {user
-              ? (isFa ? 'پروفایل کاربری گالری' : 'Gallery Member Profile')
-              : authMethod === 'phone'
-              ? (isFa ? 'ورود سریع با شماره موبایل' : 'Mobile OTP Login')
-              : isSignUp
-              ? (isFa ? 'عضویت در گالری هنر dotVisionX' : 'Join dotVisionX Art Gallery')
-              : (isFa ? 'ورود با ایمیل و رمز عبور' : 'Email & Password Login')}
-          </h2>
-          <p className="text-xs text-[#6E675F]">
-            {user
-              ? (isFa ? `وارد شده به عنوان ${user.displayName}` : `Logged in as ${user.displayName}`)
-              : (isFa ? 'احراز هویت امن برای مجموعه‌داران، هنرمندان و نگارخانه‌ها' : 'Secure access for Collectors, Artists, Galleries, and Curators')}
-          </p>
+          <div className="space-y-1">
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-[#1C1B18]">
+              {headerTitle}
+            </h2>
+            <p className="text-xs text-[#6E675F] leading-relaxed max-w-xs mx-auto">
+              {headerSubtitle}
+            </p>
+          </div>
         </div>
 
         {noticeMessage && !user && (
-          <div className="p-3.5 mb-4 text-xs bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] rounded-2xl flex items-start gap-3 leading-relaxed font-medium">
+          <div className="p-3.5 mb-5 text-xs bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] rounded-2xl flex items-start gap-3 leading-relaxed font-medium">
             <FolderHeart className="w-5 h-5 text-[#A66E24] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <span className="font-bold text-[#A66E24] block">
@@ -486,10 +286,14 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
         {error && (() => {
           const mapped = getFriendlyErrorMessage(error);
           return (
-            <div className="p-3.5 mb-4 text-xs bg-[#FAEAEA] border border-[#9E3333]/25 rounded-2xl space-y-2 text-right" dir="rtl">
+            <div
+              role="alert"
+              className="p-3.5 mb-5 text-xs bg-[#FAEAEA] border border-[#9E3333]/25 rounded-2xl space-y-2 text-right"
+              dir="rtl"
+            >
               <div className="flex items-start gap-2 text-[#9E3333] font-bold leading-relaxed">
                 <span className="shrink-0">⚠️</span>
-                <span>{mapped.farsi}</span>
+                <span>{isFa ? mapped.farsi : mapped.english}</span>
               </div>
               {mapped.english !== mapped.farsi && (
                 <div className="pt-1.5 border-t border-[#9E3333]/15 text-[10px] text-[#9E3333]/80 font-mono tracking-tight text-left" dir="ltr">
@@ -500,16 +304,16 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
           );
         })()}
 
-        {/* Logged In View */}
+        {/* Logged In Profile View */}
         {user ? (
           <div className="space-y-6">
             <div className="p-4 rounded-2xl bg-white border border-[#E2DBD0] space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-[#6E675F]">{isFa ? 'نام شما:' : 'Name:'}</span>
                 <span className="text-sm font-bold text-[#1C1B18]">{user.displayName}</span>
               </div>
               {user.phoneNumber && (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[#6E675F]">{isFa ? 'شماره موبایل:' : 'Mobile:'}</span>
                   <div className="flex items-center gap-1.5" dir="ltr">
                     <span className="text-sm font-mono font-semibold text-[#1C1B18]">{user.phoneNumber}</span>
@@ -520,24 +324,34 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                 </div>
               )}
               {visibleEmail && (
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs text-[#6E675F]">{isFa ? 'ایمیل:' : 'Email:'}</span>
-                  <span className="text-sm font-mono text-[#6E675F]" dir="ltr">{visibleEmail}</span>
+                  <span className="text-sm font-mono text-[#6E675F] truncate" dir="ltr">{visibleEmail}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs text-[#6E675F]">{isFa ? 'نقش کاربری:' : 'Access Role:'}</span>
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold capitalize ${
-                  user.role === 'admin' ? 'bg-[#FAEAEA] text-[#9E3333] border border-[#9E3333]/25' :
-                  user.role === 'seller' ? 'bg-[#EFE5D8] text-[#7D5F3E] border border-[#9C7A54]/30' :
-                  'bg-[#E8F2EC] text-[#2F684E] border border-[#2F684E]/25'
-                }`}>
-                  {user.role === 'admin' ? <Shield className="w-3.5 h-3.5" /> :
-                   user.role === 'seller' ? <Store className="w-3.5 h-3.5" /> :
-                   <UserCheck className="w-3.5 h-3.5" />}
-                  {user.role === 'admin' ? (isFa ? 'مدیر گالری' : 'Curator Admin') :
-                   user.role === 'seller' ? (isFa ? 'هنرمند / نگارخانه' : 'Artist / Gallery') :
-                   (isFa ? 'بازدیدکننده / مجموعه‌دار' : 'Collector / Visitor')}
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold capitalize ${
+                    user.role === 'admin'
+                      ? 'bg-[#FAEAEA] text-[#9E3333] border border-[#9E3333]/25'
+                      : user.role === 'seller'
+                      ? 'bg-[#EFE5D8] text-[#7D5F3E] border border-[#9C7A54]/30'
+                      : 'bg-[#E8F2EC] text-[#2F684E] border border-[#2F684E]/25'
+                  }`}
+                >
+                  {user.role === 'admin' ? (
+                    <Shield className="w-3.5 h-3.5" />
+                  ) : user.role === 'seller' ? (
+                    <Store className="w-3.5 h-3.5" />
+                  ) : (
+                    <UserCheck className="w-3.5 h-3.5" />
+                  )}
+                  {user.role === 'admin'
+                    ? (isFa ? 'مدیر گالری' : 'Curator Admin')
+                    : user.role === 'seller'
+                    ? (isFa ? 'هنرمند / نگارخانه' : 'Artist / Gallery')
+                    : (isFa ? 'بازدیدکننده / مجموعه‌دار' : 'Collector / Visitor')}
                 </span>
               </div>
             </div>
@@ -546,7 +360,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
               <button
                 type="button"
                 onClick={() => setShowChangePassword((prev) => !prev)}
-                className="w-full flex items-center justify-between px-4 py-3 text-xs font-bold text-[#1C1B18] hover:bg-[#FAF8F4] transition-colors cursor-pointer"
+                className="w-full min-h-11 flex items-center justify-between px-4 py-3 text-xs font-bold text-[#1C1B18] hover:bg-[#FAF8F4] transition-colors cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   <KeyRound className="w-4 h-4 text-[#9C7A54]" />
@@ -566,509 +380,112 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
 
             <div className="grid grid-cols-2 gap-3">
               <button
+                type="button"
                 onClick={signOut}
-                className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#9E3333] text-[#F7F4EE] hover:bg-[#822626] transition-all font-bold text-xs cursor-pointer"
+                className="min-h-11 flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#9E3333] text-[#F7F4EE] hover:bg-[#822626] transition-all font-bold text-xs cursor-pointer"
               >
                 <LogOut className="w-4 h-4" />
                 {isFa ? 'خروج از حساب' : 'Logout'}
               </button>
 
               <button
+                type="button"
                 onClick={onClose}
-                className="px-4 py-3 rounded-xl bg-white border border-[#E2DBD0] text-[#1C1B18] hover:bg-[#EFEAE0] transition-all font-bold text-xs cursor-pointer"
+                className="min-h-11 px-4 py-3 rounded-xl bg-white border border-[#E2DBD0] text-[#1C1B18] hover:bg-[#EFEAE0] transition-all font-bold text-xs cursor-pointer"
               >
                 {isFa ? 'بستن پنجره' : 'Close Window'}
               </button>
             </div>
           </div>
         ) : (
-          /* Authentication Forms */
-          <div className="space-y-4">
-            {/* Auth Method Switcher: Mobile OTP vs Email */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#EFEAE0] border border-[#E2DBD0] rounded-2xl">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMethod('phone');
-                  setError(null);
-                }}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  authMethod === 'phone'
-                    ? 'bg-[#2B2623] text-[#F7F4EE] shadow-sm'
-                    : 'text-[#6E675F] hover:text-[#1C1B18]'
-                }`}
+          /* Unauthenticated Email Auth Flow: Sign In (Default) / Create Account / Password Recovery */
+          <div className="space-y-5">
+            {!recoveryMode && (
+              <div
+                role="tablist"
+                aria-label={isFa ? 'انتخاب ورود یا ساخت اکانت' : 'Sign in or create account'}
+                className="grid grid-cols-2 gap-2 p-1.5 bg-[#EFEAE0] border border-[#E2DBD0] rounded-2xl"
               >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>{isFa ? 'ورود با موبایل (OTP)' : 'Mobile OTP'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMethod('email');
-                  setError(null);
-                }}
-                className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  authMethod === 'email'
-                    ? 'bg-[#2B2623] text-[#F7F4EE] shadow-sm'
-                    : 'text-[#6E675F] hover:text-[#1C1B18]'
-                }`}
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>{isFa ? 'ایمیل و رمز عبور' : 'Email & Password'}</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'login'}
+                  data-testid="auth-tab-login"
+                  onClick={() => switchTab('login')}
+                  className={`min-h-11 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    activeTab === 'login'
+                      ? 'bg-[#2B2623] text-[#F7F4EE] shadow-sm'
+                      : 'text-[#575049] hover:text-[#1C1B18] hover:bg-white/60'
+                  }`}
+                >
+                  <LogIn className="w-4 h-4 shrink-0" />
+                  <span>{isFa ? 'ورود به حساب' : 'Sign In'}</span>
+                </button>
 
-            {authMethod === 'phone' ? (
-              phoneStep === 'input' ? (
-                <form onSubmit={handleRequestOtp} className="space-y-3.5">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-bold text-[#1C1B18] block">
-                      {isFa ? 'شماره موبایل' : 'Mobile Number'}
-                    </label>
-                    <div className="relative">
-                      <Smartphone className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                      <input
-                        type="tel"
-                        inputMode="tel"
-                        dir="ltr"
-                        value={phoneInput}
-                        onChange={(e) => setPhoneInput(e.target.value)}
-                        placeholder="09123456789"
-                        className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm font-mono text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
-                        required
-                      />
-                    </div>
-                    <p className="text-[11px] text-[#6E675F]">
-                      {isFa
-                        ? 'کد تایید ۶ رقمی یک‌بارمصرف به شماره موبایل شما پیامک می‌شود.'
-                        : 'A 6-digit one-time verification code will be sent via SMS.'}
-                    </p>
-                  </div>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'signup'}
+                  data-testid="auth-tab-signup"
+                  onClick={() => switchTab('signup')}
+                  className={`min-h-11 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    activeTab === 'signup'
+                      ? 'bg-[#2B2623] text-[#F7F4EE] shadow-sm'
+                      : 'bg-white/80 text-[#2B2623] border border-[#9C7A54]/35 hover:bg-white hover:border-[#9C7A54]'
+                  }`}
+                >
+                  <UserPlus className="w-4 h-4 shrink-0 text-[#9C7A54]" />
+                  <span>{isFa ? 'ساخت اکانت جدید' : 'Create Account'}</span>
+                </button>
+              </div>
+            )}
 
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                  >
-                    {loading ? (
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    ) : (
-                      <>
-                        <KeyRound className="w-4 h-4" />
-                        <span>{isFa ? 'دریافت کد تایید پیامکی' : 'Send Verification Code'}</span>
-                      </>
-                    )}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleVerifyOtpSubmit} className="space-y-3.5">
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-white border border-[#E2DBD0] text-xs">
-                    <div className="space-y-0.5">
-                      <span className="text-[#6E675F] block text-[11px]">
-                        {isFa ? 'کد تایید ارسال شد به:' : 'Verification code sent to:'}
-                      </span>
-                      <span className="font-mono font-bold text-[#1C1B18]" dir="ltr">
-                        {maskedPhone || normalizedPhoneLocal}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPhoneStep('input');
-                        setOtpCode('');
-                        setError(null);
-                      }}
-                      className="flex items-center gap-1 text-xs font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                    >
-                      <ArrowRight className="w-3.5 h-3.5" />
-                      <span>{isFa ? 'ویرایش شماره' : 'Change'}</span>
-                    </button>
-                  </div>
-
-                  {devCodeHint && (
-                    <div className="p-2.5 rounded-xl bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] text-[11px] flex items-center justify-between gap-2">
-                      <span>
-                        {isFa ? 'کد آزمایشی پیش‌نمایش (بدون پنل پیامک):' : 'Preview Test OTP Code:'}
-                      </span>
-                      <span className="font-mono font-black text-sm tracking-widest bg-white px-2 py-0.5 rounded border border-[#D6CEC1]" dir="ltr">
-                        {devCodeHint}
-                      </span>
-                    </div>
-                  )}
-
-                  {!isExistingOtpUser && (
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#1C1B18] block">
-                        {isFa
-                          ? 'نام و نام خانوادگی (اختیاری - فقط برای اولین ورود)'
-                          : 'Full Name (Optional - First time only)'}
-                      </label>
-                      <div className="relative">
-                        <User className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                        <input
-                          type="text"
-                          value={otpDisplayName}
-                          onChange={(e) => setOtpDisplayName(e.target.value)}
-                          placeholder={isFa ? 'علی رضایی (برای ورودهای بعدی ذخیره می‌شود)' : 'Full Name (saved for future logins)'}
-                          className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4 text-right' : 'pl-9 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54]`}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-bold text-[#1C1B18] block">
-                      {isFa ? 'کد تایید ۶ رقمی' : '6-Digit Verification Code'}
-                    </label>
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      maxLength={6}
-                      dir="ltr"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 6))}
-                      placeholder="— — — — — —"
-                      className="w-full bg-white border border-[#E2DBD0] rounded-xl py-3 px-4 text-center text-lg font-mono font-black tracking-[0.45em] text-[#1C1B18] placeholder:text-[#D6CEC1] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
-                      required
-                    />
-                  </div>
-
-                  {!isExistingOtpUser && (
-                    <div className="rounded-xl border border-[#E2DBD0] bg-white p-3 space-y-2">
-                      <label className="flex items-start gap-2.5 text-xs text-[#1C1B18] cursor-pointer leading-5">
-                        <input
-                          type="checkbox"
-                          checked={acceptedTerms}
-                          onChange={(e) => setAcceptedTerms(e.target.checked)}
-                          className="mt-0.5 h-4 w-4 shrink-0 accent-[#2B2623] rounded cursor-pointer"
-                        />
-                        <span>
-                          {isFa
-                            ? 'قوانین و مقررات گالری را مطالعه کردم و با زدن این تیک موافقت خود را اعلام می‌دارم.'
-                            : 'I have read the Gallery Terms & Rules and accept them by checking this box.'}
-                        </span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowTermsModal(true)}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>{isFa ? 'مشاهده قوانین و مقررات گالری هنر dotVisionX' : 'View dotVisionX Terms & Rules'}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={loading || (!isExistingOtpUser && !acceptedTerms)}
-                    className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                  >
-                    {loading ? (
-                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    ) : (
-                      <>
-                        <Shield className="w-4 h-4" />
-                        <span>{isFa ? 'تایید کد و ورود به حساب' : 'Verify & Sign In'}</span>
-                      </>
-                    )}
-                  </button>
-
-                  <div className="flex items-center justify-between pt-1 text-xs">
-                    <span className="text-[#6E675F]">
-                      {resendSeconds > 0
-                        ? (isFa ? `ارسال مجدد تا ${formatCountdown(resendSeconds)}` : `Resend in ${formatCountdown(resendSeconds)}`)
-                        : (isFa ? 'کد را دریافت نکردید؟' : 'Did not receive the code?')}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={resendSeconds > 0 || loading}
-                      onClick={() => handleRequestOtp()}
-                      className="flex items-center gap-1 font-bold text-[#9C7A54] disabled:opacity-40 hover:underline cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{isFa ? 'ارسال مجدد کد' : 'Resend Code'}</span>
-                    </button>
-                  </div>
-                </form>
-              )
-            ) : (
-              /* Email Tab: Password Login/Signup OR Password Recovery */
-              <div className="space-y-3.5">
-                <div className="grid grid-cols-2 gap-1 p-1 bg-white border border-[#E2DBD0] rounded-xl text-[11px] font-bold">
+            {recoveryMode ? (
+              /* Password Recovery Flow */
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-[#E2DBD0]">
+                  <span className="text-xs font-bold text-[#6E675F]">
+                    {isFa ? 'بازیابی با کد یک‌بارمصرف ایمیل' : 'Email Recovery Code'}
+                  </span>
                   <button
                     type="button"
                     onClick={() => {
-                      setEmailSubMode('password');
+                      setRecoveryMode(false);
+                      setRecoveryStep('input');
                       setError(null);
                     }}
-                    className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
-                      emailSubMode === 'password'
-                        ? 'bg-[#EFEAE0] text-[#1C1B18]'
-                        : 'text-[#6E675F] hover:text-[#1C1B18]'
-                    }`}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9C7A54] hover:text-[#7D5F3E] cursor-pointer"
                   >
-                    {isFa ? 'رمز عبور' : 'Password'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEmailSubMode('recovery');
-                      setError(null);
-                    }}
-                    className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
-                      emailSubMode === 'recovery'
-                        ? 'bg-[#EFEAE0] text-[#1C1B18]'
-                        : 'text-[#6E675F] hover:text-[#1C1B18]'
-                    }`}
-                  >
-                    {isFa ? 'بازیابی رمز عبور' : 'Reset Password'}
+                    {isFa ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+                    <span>{isFa ? 'بازگشت به ورود' : 'Back to Sign In'}</span>
                   </button>
                 </div>
 
-                {emailSubMode === 'recovery' ? (
-                  recoveryStep === 'input' ? (
-                    <form onSubmit={handleRequestPasswordRecovery} className="space-y-3.5">
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-bold text-[#1C1B18] block">
-                          {isFa ? 'ایمیل حساب کاربری جهت بازیابی رمز' : 'Account Email for Recovery'}
-                        </label>
-                        <div className="relative">
-                          <Mail className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                          <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="user@gmail.com"
-                            dir="ltr"
-                            className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54]`}
-                            required
-                          />
-                        </div>
-                        <p className="text-[11px] text-[#6E675F]">
-                          {isFa
-                            ? 'کد ۶ رقمی بازیابی به ایمیل ثبت‌شده ارسال می‌شود تا رمز عبور جدید تنظیم کنید.'
-                            : 'A 6-digit recovery code will be sent to your registered email.'}
-                        </p>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                      >
-                        {loading ? (
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        ) : (
-                          <>
-                            <KeyRound className="w-4 h-4" />
-                            <span>{isFa ? 'ارسال کد بازیابی رمز عبور' : 'Send Recovery Code'}</span>
-                          </>
-                        )}
-                      </button>
-
-                      <div className="text-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmailSubMode('password');
-                            setError(null);
-                          }}
-                          className="text-xs font-semibold text-[#6E675F] hover:text-[#2B2623] cursor-pointer"
-                        >
-                          {isFa ? 'بازگشت به ورود با رمز عبور' : 'Back to Password Login'}
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleVerifyPasswordRecovery} className="space-y-3">
-                      <div className="flex items-center justify-between p-3 rounded-2xl bg-white border border-[#E2DBD0] text-xs">
-                        <div className="space-y-0.5">
-                          <span className="text-[#6E675F] block text-[11px]">
-                            {isFa ? 'کد بازیابی ارسال شد به:' : 'Recovery code sent to:'}
-                          </span>
-                          <span className="font-mono font-bold text-[#1C1B18]" dir="ltr">
-                            {recoveryMaskedEmail || recoveryNormalizedEmail}
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRecoveryStep('input');
-                            setRecoveryCode('');
-                            setError(null);
-                          }}
-                          className="flex items-center gap-1 text-xs font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                        >
-                          <ArrowRight className="w-3.5 h-3.5" />
-                          <span>{isFa ? 'تغییر ایمیل' : 'Change'}</span>
-                        </button>
-                      </div>
-
-                      {recoveryDevCodeHint && (
-                        <div className="p-2.5 rounded-xl bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] text-[11px] flex items-center justify-between gap-2">
-                          <span>
-                            {isFa ? 'کد آزمایشی بازیابی (Dev Mode):' : 'Preview Recovery Code:'}
-                          </span>
-                          <span className="font-mono font-black text-sm tracking-widest bg-white px-2 py-0.5 rounded border border-[#D6CEC1]" dir="ltr">
-                            {recoveryDevCodeHint}
-                          </span>
-                        </div>
-                      )}
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1C1B18] block">
-                          {isFa ? 'کد بازیابی ۶ رقمی' : '6-Digit Recovery Code'}
-                        </label>
+                {recoveryStep === 'input' ? (
+                  <form onSubmit={handleRequestPasswordRecovery} className="space-y-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="auth-recovery-email" className="text-xs font-bold text-[#1C1B18] block">
+                        {isFa ? 'ایمیل حساب کاربری' : 'Account Email Address'}
+                      </label>
+                      <div className="relative">
+                        <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
                         <input
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
+                          id="auth-recovery-email"
+                          type="email"
+                          autoComplete="email"
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="user@example.com"
                           dir="ltr"
-                          value={recoveryCode}
-                          onChange={(e) =>
-                            setRecoveryCode(toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
-                          }
-                          placeholder="— — — — — —"
-                          className="w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 px-4 text-center text-lg font-mono font-black tracking-[0.45em] text-[#1C1B18] placeholder:text-[#D6CEC1] focus:outline-none focus:border-[#9C7A54]"
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                           required
                         />
                       </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1C1B18] block">
-                          {isFa ? 'رمز عبور جدید (حداقل ۸ کاراکتر)' : 'New Password (min 8 characters)'}
-                        </label>
-                        <div className="relative">
-                          <Lock className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                          <input
-                            type="password"
-                            minLength={8}
-                            value={recoveryNewPassword}
-                            onChange={(e) => setRecoveryNewPassword(e.target.value)}
-                            placeholder="••••••••"
-                            dir="ltr"
-                            className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1C1B18] block">
-                          {isFa ? 'تکرار رمز عبور جدید' : 'Confirm New Password'}
-                        </label>
-                        <div className="relative">
-                          <Lock className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                          <input
-                            type="password"
-                            minLength={8}
-                            value={recoveryConfirmPassword}
-                            onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
-                            placeholder="••••••••"
-                            dir="ltr"
-                            className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      <button
-                        type="submit"
-                        disabled={loading}
-                        className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                      >
-                        {loading ? (
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        ) : (
-                          <>
-                            <Shield className="w-4 h-4" />
-                            <span>{isFa ? 'تغییر رمز عبور و ورود به حساب' : 'Reset Password & Sign In'}</span>
-                          </>
-                        )}
-                      </button>
-
-                      <div className="flex items-center justify-between pt-1 text-xs">
-                        <span className="text-[#6E675F]">
-                          {recoveryResendSeconds > 0
-                            ? (isFa ? `ارسال مجدد تا ${formatCountdown(recoveryResendSeconds)}` : `Resend in ${formatCountdown(recoveryResendSeconds)}`)
-                            : (isFa ? 'کد را دریافت نکردید؟' : 'Did not receive the code?')}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={recoveryResendSeconds > 0 || loading}
-                          onClick={() => handleRequestPasswordRecovery()}
-                          className="flex items-center gap-1 font-bold text-[#9C7A54] disabled:opacity-40 hover:underline cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>{isFa ? 'ارسال مجدد کد' : 'Resend Code'}</span>
-                        </button>
-                      </div>
-                    </form>
-                  )
-                ) : activationPending ? (
-                  <form onSubmit={handleVerifyEmailActivation} className="space-y-3.5">
-                    <div className="flex items-center justify-between p-3 rounded-2xl bg-white border border-[#E2DBD0] text-xs">
-                      <div className="space-y-0.5">
-                        <span className="text-[#6E675F] block text-[11px]">
-                          {isFa ? 'کد فعال‌سازی حساب ارسال شد به:' : 'Activation code sent to:'}
-                        </span>
-                        <span className="font-mono font-bold text-[#1C1B18]" dir="ltr">
-                          {activationMaskedEmail || activationEmail}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActivationPending(false);
-                          setActivationCode('');
-                          setActivationDevCodeHint(null);
-                          setError(null);
-                        }}
-                        className="flex items-center gap-1 text-xs font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                      >
-                        <ArrowRight className="w-3.5 h-3.5" />
-                        <span>{isFa ? 'تغییر ایمیل' : 'Change'}</span>
-                      </button>
-                    </div>
-
-                    <p className="rounded-xl border border-[#A66E24]/30 bg-[#FAF1E2] px-3 py-2 text-[11px] font-medium text-[#1C1B18]">
-                      {isFa
-                        ? 'تا پیش از تایید کد ۶ رقمی ارسال‌شده به ایمیل، حساب شما فعال نخواهد شد و امکان ورود وجود ندارد.'
-                        : 'Your account remains inactive until you enter the 6-digit verification code sent to your email.'}
-                    </p>
-
-                    {activationDevCodeHint && (
-                      <div className="p-2.5 rounded-xl bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] text-[11px] flex items-center justify-between gap-2">
-                        <span>
-                          {isFa ? 'کد آزمایشی فعال‌سازی (Dev Mode):' : 'Preview Activation Code:'}
-                        </span>
-                        <span className="font-mono font-black text-sm tracking-widest bg-white px-2 py-0.5 rounded border border-[#D6CEC1]" dir="ltr">
-                          {activationDevCodeHint}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="space-y-1">
-                      <label className="text-xs font-bold text-[#1C1B18] block">
-                        {isFa ? 'کد فعال‌سازی ۶ رقمی' : '6-Digit Activation Code'}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        maxLength={6}
-                        dir="ltr"
-                        value={activationCode}
-                        onChange={(e) =>
-                          setActivationCode(toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
-                        }
-                        placeholder="— — — — — —"
-                        className="w-full bg-white border border-[#E2DBD0] rounded-xl py-3 px-4 text-center text-lg font-mono font-black tracking-[0.45em] text-[#1C1B18] placeholder:text-[#D6CEC1] focus:outline-none focus:border-[#9C7A54]"
-                        required
-                      />
+                      <p className="text-[11px] text-[#6E675F] leading-relaxed">
+                        {isFa
+                          ? 'کد ۶ رقمی بازیابی به ایمیل ثبت‌شده ارسال می‌شود تا رمز عبور جدید تنظیم کنید.'
+                          : 'A 6-digit recovery code will be sent to your registered email.'}
+                      </p>
                     </div>
 
                     <button
@@ -1080,22 +497,131 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                       ) : (
                         <>
-                          <CheckCircle2 className="w-4 h-4" />
-                          <span>{isFa ? 'تایید کد و فعال‌سازی حساب' : 'Verify & Activate Account'}</span>
+                          <KeyRound className="w-4 h-4" />
+                          <span>{isFa ? 'ارسال کد بازیابی رمز عبور' : 'Send Recovery Code'}</span>
+                        </>
+                      )}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleVerifyPasswordRecovery} className="space-y-3.5">
+                    <div className="flex items-center justify-between p-3 rounded-2xl bg-white border border-[#E2DBD0] text-xs">
+                      <div className="space-y-0.5">
+                        <span className="text-[#6E675F] block text-[11px]">
+                          {isFa ? 'کد بازیابی ارسال شد به:' : 'Recovery code sent to:'}
+                        </span>
+                        <span className="font-mono font-bold text-[#1C1B18]" dir="ltr">
+                          {recoveryMaskedEmail || recoveryNormalizedEmail}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecoveryStep('input');
+                          setRecoveryCode('');
+                          setError(null);
+                        }}
+                        className="flex items-center gap-1 text-xs font-bold text-[#9C7A54] hover:underline cursor-pointer"
+                      >
+                        <span>{isFa ? 'تغییر ایمیل' : 'Change'}</span>
+                      </button>
+                    </div>
+
+                    {recoveryDevCodeHint && (
+                      <div className="p-2.5 rounded-xl bg-[#FAF1E2] border border-[#A66E24]/30 text-[#1C1B18] text-[11px] flex items-center justify-between gap-2">
+                        <span>{isFa ? 'کد آزمایشی بازیابی (Dev Mode):' : 'Preview Recovery Code:'}</span>
+                        <span className="font-mono font-black text-sm tracking-widest bg-white px-2 py-0.5 rounded border border-[#D6CEC1]" dir="ltr">
+                          {recoveryDevCodeHint}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <label htmlFor="auth-recovery-code" className="text-xs font-bold text-[#1C1B18] block">
+                        {isFa ? 'کد بازیابی ۶ رقمی' : '6-Digit Recovery Code'}
+                      </label>
+                      <input
+                        id="auth-recovery-code"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        dir="ltr"
+                        value={recoveryCode}
+                        onChange={(e) =>
+                          setRecoveryCode(toAsciiDigits(e.target.value).replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="— — — — — —"
+                        className="w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 px-4 text-center text-lg font-mono font-black tracking-[0.45em] text-[#1C1B18] placeholder:text-[#D6CEC1] focus:outline-none focus:border-[#9C7A54]"
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="auth-recovery-password" className="text-xs font-bold text-[#1C1B18] block">
+                        {isFa ? 'رمز عبور جدید (حداقل ۸ کاراکتر)' : 'New Password (min 8 characters)'}
+                      </label>
+                      <div className="relative">
+                        <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                        <input
+                          id="auth-recovery-password"
+                          type="password"
+                          minLength={8}
+                          value={recoveryNewPassword}
+                          onChange={(e) => setRecoveryNewPassword(e.target.value)}
+                          placeholder="••••••••"
+                          dir="ltr"
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label htmlFor="auth-recovery-confirm" className="text-xs font-bold text-[#1C1B18] block">
+                        {isFa ? 'تکرار رمز عبور جدید' : 'Confirm New Password'}
+                      </label>
+                      <div className="relative">
+                        <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                        <input
+                          id="auth-recovery-confirm"
+                          type="password"
+                          minLength={8}
+                          value={recoveryConfirmPassword}
+                          onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
+                          placeholder="••••••••"
+                          dir="ltr"
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+                    >
+                      {loading ? (
+                        <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      ) : (
+                        <>
+                          <Shield className="w-4 h-4" />
+                          <span>{isFa ? 'تغییر رمز عبور و ورود به حساب' : 'Reset Password & Sign In'}</span>
                         </>
                       )}
                     </button>
 
                     <div className="flex items-center justify-between pt-1 text-xs">
                       <span className="text-[#6E675F]">
-                        {activationResendSeconds > 0
-                          ? (isFa ? `ارسال مجدد تا ${formatCountdown(activationResendSeconds)}` : `Resend in ${formatCountdown(activationResendSeconds)}`)
-                          : (isFa ? 'ایمیل را دریافت نکردید؟' : 'Did not receive the email?')}
+                        {recoveryResendSeconds > 0
+                          ? (isFa ? `ارسال مجدد تا ${formatCountdown(recoveryResendSeconds)}` : `Resend in ${formatCountdown(recoveryResendSeconds)}`)
+                          : (isFa ? 'کد را دریافت نکردید؟' : 'Did not receive the code?')}
                       </span>
                       <button
                         type="button"
-                        disabled={activationResendSeconds > 0 || loading}
-                        onClick={handleResendEmailActivation}
+                        disabled={recoveryResendSeconds > 0 || loading}
+                        onClick={() => handleRequestPasswordRecovery()}
                         className="flex items-center gap-1 font-bold text-[#9C7A54] disabled:opacity-40 hover:underline cursor-pointer"
                       >
                         <RefreshCw className="w-3.5 h-3.5" />
@@ -1103,140 +629,248 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       </button>
                     </div>
                   </form>
-                ) : (
-                  <>
-                    <form onSubmit={handleEmailSubmit} className="space-y-3">
-                      {isSignUp && (
-                        <div className="space-y-1">
-                          <label className="text-xs font-bold text-[#1C1B18]">{isFa ? 'نام و نام خانوادگی' : 'Full Name'}</label>
-                          <div className="relative">
-                            <User className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                            <input
-                              type="text"
-                              value={displayName}
-                              onChange={(e) => setDisplayName(e.target.value)}
-                              placeholder={isFa ? 'علی رضایی' : 'John Doe'}
-                              className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4 text-right' : 'pl-9 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] transition-colors`}
-                            />
-                          </div>
-                        </div>
-                      )}
+                )}
+              </div>
+            ) : activeTab === 'login' ? (
+              /* Email & Password Login View (Default Active) */
+              <div className="space-y-4">
+                <form onSubmit={handleLoginSubmit} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-login-email" className="text-xs font-bold text-[#1C1B18] block">
+                      {isFa ? 'آدرس ایمیل' : 'Email Address'}
+                    </label>
+                    <div className="relative">
+                      <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <input
+                        id="auth-login-email"
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="user@dotvisionx.com"
+                        dir="ltr"
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        required
+                      />
+                    </div>
+                  </div>
 
-                      {isSignUp && localAuthMode && (
-                        <p className="rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 py-2 text-[11px] font-medium text-[#6E675F]">
-                          {isFa
-                            ? 'پس از ثبت‌نام، کد فعال‌سازی ۶ رقمی به ایمیل شما ارسال می‌شود و حساب پس از تایید ایمیل فعال خواهد شد.'
-                            : 'After registration, a 6-digit activation code is sent to your email. Your account activates once verified.'}
-                        </p>
-                      )}
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1C1B18]">{isFa ? 'آدرس ایمیل' : 'Email Address'}</label>
-                        <div className="relative">
-                          <Mail className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                          <input
-                            type="text"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            placeholder="user@dotvisionx.com"
-                            dir="ltr"
-                            className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] transition-colors`}
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1C1B18]">{isFa ? 'رمز عبور' : 'Password'}</label>
-                        <div className="relative">
-                          <Lock className={`absolute top-3.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
-                          <input
-                            type="password"
-                            minLength={localAuthMode && isSignUp ? 8 : undefined}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••"
-                            dir="ltr"
-                            className={`w-full bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-9 pl-4' : 'pl-9 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] transition-colors`}
-                            required
-                          />
-                        </div>
-                      </div>
-
-                      {isSignUp && (
-                        <div className="rounded-xl border border-[#E2DBD0] bg-white p-3 space-y-2">
-                          <label className="flex items-start gap-2.5 text-xs text-[#1C1B18] cursor-pointer leading-5">
-                            <input
-                              type="checkbox"
-                              checked={acceptedTerms}
-                              onChange={(e) => setAcceptedTerms(e.target.checked)}
-                              className="mt-0.5 h-4 w-4 shrink-0 accent-[#2B2623] rounded cursor-pointer"
-                            />
-                            <span>
-                              {isFa
-                                ? 'قوانین و مقررات گالری را مطالعه کردم و با زدن این تیک موافقت خود را اعلام می‌دارم.'
-                                : 'I have read the Gallery Terms & Rules and accept them by checking this box.'}
-                            </span>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setShowTermsModal(true)}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            <span>{isFa ? 'مشاهده قوانین و مقررات گالری هنر dotVisionX' : 'View dotVisionX Terms & Rules'}</span>
-                          </button>
-                        </div>
-                      )}
-
-                      <button
-                        type="submit"
-                        disabled={loading || (isSignUp && !acceptedTerms)}
-                        className="w-full mt-4 min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
-                      >
-                        {loading ? (
-                          <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        ) : (
-                          <>
-                            <Shield className="w-4 h-4" />
-                            {isSignUp
-                              ? (isFa ? 'ثبت نام و ارسال کد تایید ایمیل' : 'Register & Send Verification Email')
-                              : (isFa ? 'ورود با ایمیل' : 'Login')}
-                          </>
-                        )}
-                      </button>
-                    </form>
-
-                    <div className="flex flex-col items-center gap-2 pt-1">
-                      {!isSignUp && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmailSubMode('recovery');
-                            setRecoveryStep('input');
-                            setError(null);
-                          }}
-                          className="text-xs font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                        >
-                          {isFa ? 'فراموشی رمز عبور؟ بازیابی با ایمیل' : 'Forgot password? Recover via email'}
-                        </button>
-                      )}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="auth-login-password" className="text-xs font-bold text-[#1C1B18]">
+                        {isFa ? 'رمز عبور' : 'Password'}
+                      </label>
                       <button
                         type="button"
                         onClick={() => {
-                          setIsSignUp(!isSignUp);
-                          setActivationPending(false);
+                          setRecoveryMode(true);
+                          setRecoveryStep('input');
                           setError(null);
                         }}
-                        className="text-xs font-semibold text-[#6E675F] hover:text-[#1C1B18] transition-colors cursor-pointer"
+                        className="text-[11px] font-bold text-[#9C7A54] hover:text-[#7D5F3E] hover:underline cursor-pointer"
                       >
-                        {isSignUp
-                          ? (isFa ? 'قبلاً ثبت نام کرده‌اید؟ ورود به حساب' : 'Already have an account? Login')
-                          : (isFa ? 'حساب کاربری ندارید؟ عضویت رایگان' : "Don't have an account? Sign Up Free")}
+                        {isFa ? 'فراموشی رمز عبور؟' : 'Forgot password?'}
                       </button>
                     </div>
-                  </>
-                )}
+                    <div className="relative">
+                      <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <input
+                        id="auth-login-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        dir="ltr"
+                        className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 pr-10 pl-10 text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={isFa ? 'نمایش یا مخفی کردن رمز عبور' : 'Toggle password visibility'}
+                        className={`absolute top-2.5 ${isFa ? 'left-2.5' : 'right-2.5'} flex h-7 w-7 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer`}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    data-testid="auth-login-submit"
+                    className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <LogIn className="w-4 h-4" />
+                        <span>{isFa ? 'ورود به حساب کاربری' : 'Sign In'}</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                {/* Prominent Create Account Callout Card */}
+                <div className="pt-1">
+                  <div className="relative flex items-center justify-center my-2">
+                    <div className="w-full border-t border-[#E2DBD0]" />
+                    <span className="px-3 text-[11px] font-medium text-[#6E675F] bg-[#F7F4EE] whitespace-nowrap">
+                      {isFa ? 'حساب کاربری ندارید؟' : 'New to dotVisionX?'}
+                    </span>
+                    <div className="w-full border-t border-[#E2DBD0]" />
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="auth-open-signup-cta"
+                    onClick={() => switchTab('signup')}
+                    className="w-full min-h-12 mt-2 px-4 py-3 rounded-2xl bg-white border border-[#9C7A54]/45 hover:border-[#9C7A54] hover:bg-[#FAF8F4] transition-all flex items-center justify-between gap-3 cursor-pointer group shadow-xs"
+                  >
+                    <div className={`text-start space-y-0.5`}>
+                      <span className="block text-xs sm:text-sm font-black text-[#1C1B18] group-hover:text-[#7D5F3E] transition-colors">
+                        {isFa ? 'ساخت اکانت جدید' : 'Create a New Account'}
+                      </span>
+                      <span className="block text-[11px] text-[#6E675F]">
+                        {isFa ? 'ثبت‌نام سریع با ایمیل و ورود آنی' : 'Quick email sign-up with instant access'}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EFEAE0] text-[#2B2623] text-xs font-bold whitespace-nowrap shrink-0 group-hover:bg-[#2B2623] group-hover:text-[#F7F4EE] transition-colors">
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>{isFa ? 'ثبت‌نام' : 'Sign Up'}</span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Create New Account View (Direct, No Email Verification Step) */
+              <div className="space-y-4">
+                <form onSubmit={handleSignupSubmit} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-signup-name" className="text-xs font-bold text-[#1C1B18] block">
+                      {isFa ? 'نام و نام خانوادگی' : 'Full Name'}
+                    </label>
+                    <div className="relative">
+                      <User className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <input
+                        id="auth-signup-name"
+                        type="text"
+                        autoComplete="name"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder={isFa ? 'علی رضایی' : 'Alex Morgan'}
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="auth-signup-email" className="text-xs font-bold text-[#1C1B18] block">
+                      {isFa ? 'آدرس ایمیل' : 'Email Address'}
+                    </label>
+                    <div className="relative">
+                      <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <input
+                        id="auth-signup-email"
+                        type="email"
+                        autoComplete="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="user@dotvisionx.com"
+                        dir="ltr"
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="auth-signup-password" className="text-xs font-bold text-[#1C1B18]">
+                        {isFa ? 'رمز عبور' : 'Password'}
+                      </label>
+                      <span className="text-[11px] text-[#6E675F]">
+                        {isFa ? 'حداقل ۸ کاراکتر' : 'Min 8 characters'}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <input
+                        id="auth-signup-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        dir="ltr"
+                        className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 pr-10 pl-10 text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={isFa ? 'نمایش یا مخفی کردن رمز عبور' : 'Toggle password visibility'}
+                        className={`absolute top-2.5 ${isFa ? 'left-2.5' : 'right-2.5'} flex h-7 w-7 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer`}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#E2DBD0] bg-white p-3 space-y-2">
+                    <label className="flex items-start gap-2.5 text-xs text-[#1C1B18] cursor-pointer leading-5">
+                      <input
+                        type="checkbox"
+                        checked={acceptedTerms}
+                        onChange={(e) => setAcceptedTerms(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#2B2623] rounded cursor-pointer"
+                      />
+                      <span>
+                        {isFa
+                          ? 'قوانین و مقررات گالری را مطالعه کردم و با زدن این تیک موافقت خود را اعلام می‌دارم.'
+                          : 'I have read the Gallery Terms & Rules and accept them by checking this box.'}
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setShowTermsModal(true)}
+                      className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#9C7A54] hover:underline cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>{isFa ? 'مشاهده قوانین و مقررات گالری هنر dotVisionX' : 'View dotVisionX Terms & Rules'}</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading || !acceptedTerms}
+                    data-testid="auth-signup-submit"
+                    className="w-full min-h-12 py-3 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer shadow-sm"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <UserPlus className="w-4 h-4" />
+                        <span>{isFa ? 'ساخت اکانت جدید و ورود' : 'Create Account & Sign In'}</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => switchTab('login')}
+                    className="text-xs font-bold text-[#6E675F] hover:text-[#1C1B18] transition-colors cursor-pointer"
+                  >
+                    {isFa ? 'قبلاً اکانت ساخته‌اید؟ ورود به حساب' : 'Already have an account? Sign In'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

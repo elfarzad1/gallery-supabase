@@ -93,6 +93,7 @@ export async function registerLocalAccount(db: PoolClient, email: string, passwo
   const salt = crypto.randomBytes(32).toString('hex');
   const hash = (await passwordHash(password, salt)).toString('hex');
 
+  const now = Date.now();
   const existingRes = await db.query(
     'SELECT uid, role, email_verified, is_suspended FROM public.users WHERE lower(btrim(email)) = $1 LIMIT 1 FOR UPDATE',
     [normalized]
@@ -107,10 +108,10 @@ export async function registerLocalAccount(db: PoolClient, email: string, passwo
       dupErr.code = '23505';
       throw dupErr;
     }
-    // Allow overwriting an unverified visitor registration so typos/spam never lock an email permanently
+    // Upgrade legacy unverified visitor registration directly to active state
     await db.query(
-      'UPDATE public.users SET display_name = $1, email_verified = false, email_verified_at = NULL WHERE uid = $2',
-      [name, existingRow.uid]
+      'UPDATE public.users SET display_name = $1, email_verified = true, email_verified_at = $2 WHERE uid = $3',
+      [name, now, existingRow.uid]
     );
     await db.query(
       `INSERT INTO app_private.credentials(user_id, email, password_salt, password_hash)
@@ -126,8 +127,8 @@ export async function registerLocalAccount(db: PoolClient, email: string, passwo
 
   const uid = crypto.randomUUID();
   await db.query(
-    'INSERT INTO public.users(uid, email, display_name, role, email_verified, email_verified_at) VALUES ($1, $2, $3, $4, false, NULL)',
-    [uid, normalized, name, 'visitor']
+    'INSERT INTO public.users(uid, email, display_name, role, email_verified, email_verified_at) VALUES ($1, $2, $3, $4, true, $5)',
+    [uid, normalized, name, 'visitor', now]
   );
   await db.query('INSERT INTO app_private.credentials(user_id, email, password_salt, password_hash) VALUES ($1, $2, $3, $4)', [uid, normalized, salt, hash]);
   return uid;
@@ -175,15 +176,8 @@ export async function authenticatePassword(db: Pool | PoolClient, email: string,
   const stored = row ? Buffer.from(row.password_hash, 'hex') : Buffer.alloc(64);
   if (!row || stored.length !== candidate.length || !crypto.timingSafeEqual(stored, candidate) || row.is_suspended) return null;
   if (row.role === 'admin' && !isAdminEmailAuthorized(row.email || normalized)) return null;
-  if (!row.email_verified && process.env.LOCAL_TEST_BYPASS_EMAIL_VERIFICATION === 'true') {
-    await db.query('UPDATE public.users SET email_verified = true, email_verified_at = $2 WHERE uid = $1', [row.user_id, Date.now()]);
-  } else if (!row.email_verified) {
-    return {
-      emailNotVerified: true as const,
-      userId: row.user_id as string,
-      email: String(row.email || normalized).trim().toLowerCase(),
-      role: row.role as string,
-    };
+  if (!row.email_verified) {
+    await db.query('UPDATE public.users SET email_verified = true, email_verified_at = COALESCE(email_verified_at, $2) WHERE uid = $1', [row.user_id, Date.now()]);
   }
   const session = await issueLocalSession(db, row.user_id as string);
   return { emailNotVerified: false as const, ...session, role: row.role as string };

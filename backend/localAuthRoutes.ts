@@ -184,8 +184,7 @@ export function setLocalSessionCookie(req: express.Request, res: express.Respons
 }
 const setSessionCookie = setLocalSessionCookie;
 
-// NOTE: POST /api/local-auth/register is handled in server.ts after OTP challenge helpers
-// so new email accounts remain unverified until the 6-digit activation code is confirmed.
+// NOTE: POST /api/local-auth/register is handled in server.ts and issues an active session immediately.
 
 localAuthRouter.post('/login', credentialRateLimit, async (req, res) => {
   if (!localPool) return res.sendStatus(503);
@@ -197,13 +196,6 @@ localAuthRouter.post('/login', credentialRateLimit, async (req, res) => {
       throw err;
     });
     if (!session) return res.status(401).json({ error: 'Invalid credentials or account unavailable.' });
-    if (session.emailNotVerified) {
-      return res.status(403).json({
-        error: 'ایمیل شما هنوز تایید نشده است. لطفاً ابتدا کد فعال‌سازی ارسال‌شده به ایمیلتان را وارد کنید.',
-        code: 'EMAIL_NOT_VERIFIED',
-        email: session.email,
-      });
-    }
     setSessionCookie(req, res, session.token, session.expiresAt);
     return res.json({ user: await resolveLocalSession(localPool, session.token) });
   } catch (err: any) {
