@@ -25,6 +25,8 @@ import { formatPriceInput, priceDigits } from '../../utils/priceInput';
 import { resolveBaseType, resolveProductOrderingRules } from '../../utils/productCategories';
 import { findDuplicateProductInStore } from '../../utils/productTitleUniqueness';
 import {
+  getGlbFileQuotaMetrics,
+  getSellerGlbStorageSummary,
   GLB_INPUT_ACCEPT,
   getSellerQuotaSummary,
   isValidGlbFilename,
@@ -164,12 +166,34 @@ export function SculptureUploadSection({
 
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [glbStageProgress, setGlbStageProgress] = useState<number>(0);
   const [uploadStage, setUploadStage] = useState<'idle' | 'image' | 'glb' | 'saving'>('idle');
   const [isTranslating, setIsTranslating] = useState(false);
   const [refreshingPerm, setRefreshingPerm] = useState(false);
 
   const maxImageSizeMb = user?.maxImageSizeMb ?? 2.5;
   const maxImageSizeBytes = maxImageSizeMb * 1024 * 1024;
+  const maxGlbMb = Math.round(MAX_GLB_FILE_BYTES / (1024 * 1024));
+
+  const glbStorageSummary = useMemo(
+    () =>
+      getSellerGlbStorageSummary(
+        products,
+        user?.uid,
+        categories,
+        quota.sculptureLimit,
+        MAX_GLB_FILE_BYTES
+      ),
+    [products, user?.uid, categories, quota.sculptureLimit]
+  );
+
+  const selectedGlbMetrics = useMemo(
+    () =>
+      selectedGlbFile
+        ? getGlbFileQuotaMetrics(selectedGlbFile.size, MAX_GLB_FILE_BYTES, glbStageProgress)
+        : null,
+    [selectedGlbFile, glbStageProgress]
+  );
 
   const updateImagePreview = (nextUrl: string | null) => {
     if (imageBlobRef.current && imageBlobRef.current.startsWith('blob:')) {
@@ -399,6 +423,7 @@ export function SculptureUploadSection({
     setSubmitting(true);
     setUploadStage('image');
     setUploadProgress(5);
+    setGlbStageProgress(0);
 
     let uploadedImageUrlForRollback: string | null = null;
     let uploadedGlbUrlForRollback: string | null = null;
@@ -423,9 +448,12 @@ export function SculptureUploadSection({
       setUploadStage('glb');
       const glbRes = await uploadGlbWithDetails(selectedGlbFile, {
         onProgress: (pct) => {
-          setUploadProgress(Math.min(94, Math.max(46, 46 + Math.round(pct * 0.48))));
+          const clampedPct = Math.min(100, Math.max(0, Math.round(pct)));
+          setGlbStageProgress(clampedPct);
+          setUploadProgress(Math.min(94, Math.max(46, 46 + Math.round(clampedPct * 0.48))));
         },
       });
+      setGlbStageProgress(100);
       uploadedGlbUrlForRollback = glbRes.url;
 
       setUploadStage('saving');
@@ -502,6 +530,7 @@ export function SculptureUploadSection({
       setSubmitting(false);
       setUploadStage('idle');
       setUploadProgress(null);
+      setGlbStageProgress(0);
     }
   };
 
@@ -560,8 +589,8 @@ export function SculptureUploadSection({
         <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-[#6E675F] tabular-nums">
           <span>
             {isFa
-              ? `• فرمت مجاز سه‌بعدی: .glb (حداکثر ${Math.round(MAX_GLB_FILE_BYTES / (1024 * 1024))} مگابایت)`
-              : `• Required 3D format: .glb (up to ${Math.round(MAX_GLB_FILE_BYTES / (1024 * 1024))} MB)`}
+              ? `• فرمت مجاز سه‌بعدی: .glb (حداکثر ${maxGlbMb} مگابایت برای هر فایل)`
+              : `• Required 3D format: .glb (up to ${maxGlbMb} MB per file)`}
           </span>
           <span>
             {isFa
@@ -569,6 +598,59 @@ export function SculptureUploadSection({
               : '• Sculpture AR quota is counted independently from regular 2D artworks.'}
           </span>
         </div>
+
+        {/* Uploaded GLB Volume Bar */}
+        {(quota.sculptureArEnabled || sellerSculptures.length > 0) && (
+          <div
+            data-testid="artist-glb-total-bar"
+            className="rounded-xl border border-[#E2DBD0] bg-white p-3.5 space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-black text-[#1C1B18]">
+                {isFa ? 'نوار حجم فایل‌های GLB آپلودشده' : 'Uploaded GLB Volume'}
+              </span>
+              <span className="font-bold text-[#7D5F3E] tabular-nums" dir="ltr">
+                {formatGlbSizeMb(glbStorageSummary.totalUploadedBytes)}
+                {quota.sculptureLimit > 0
+                  ? ` / ${formatGlbSizeMb(glbStorageSummary.maxAllocatedBytes)} (${glbStorageSummary.percentOfAllocatedCapacity}%)`
+                  : ''}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(glbStorageSummary.percentOfAllocatedCapacity)}
+              aria-label={isFa ? 'حجم کل فایل‌های GLB آپلودشده' : 'Total uploaded GLB volume'}
+              className="h-2.5 w-full rounded-full bg-[#EFE5D8] overflow-hidden"
+            >
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  glbStorageSummary.percentOfAllocatedCapacity >= 80
+                    ? 'bg-[#A66E24]'
+                    : 'bg-[#2F684E]'
+                }`}
+                style={{
+                  width: `${
+                    glbStorageSummary.totalUploadedBytes > 0
+                      ? Math.max(3, glbStorageSummary.percentOfAllocatedCapacity)
+                      : 0
+                  }%`,
+                }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6E675F] tabular-nums">
+              <span>
+                {isFa
+                  ? `${glbStorageSummary.uploadedSculptureCount} فایل GLB ثبت‌شده از سقف ${quota.sculptureLimit} مجسمه`
+                  : `${glbStorageSummary.uploadedSculptureCount} uploaded GLB file(s) of ${quota.sculptureLimit} sculpture slots`}
+              </span>
+              <span>
+                {isFa ? `سقف هر فایل: ${maxGlbMb} MB` : `Per-file limit: ${maxGlbMb} MB`}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* State 1: Admin Permission Not Enabled */}
@@ -713,6 +795,53 @@ export function SculptureUploadSection({
                   className="hidden"
                 />
               </div>
+
+              {/* Selected GLB File Size Meter vs 50 MB Limit */}
+              {selectedGlbFile && selectedGlbMetrics && (
+                <div
+                  data-testid="selected-glb-size-bar"
+                  className="rounded-xl border border-[#E2DBD0] bg-[#FAF7F2] p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold tabular-nums">
+                    <span className="text-[#1C1B18]">
+                      {isFa ? 'حجم فایل انتخاب‌شده از سقف مجاز' : 'Selected File Size vs Limit'}
+                    </span>
+                    <span
+                      className={selectedGlbMetrics.isNearLimit ? 'text-[#A66E24]' : 'text-[#2F684E]'}
+                      dir="ltr"
+                    >
+                      {formatGlbSizeMb(selectedGlbMetrics.fileBytes)} / {maxGlbMb} MB ({selectedGlbMetrics.percentOfLimit}%)
+                    </span>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(selectedGlbMetrics.percentOfLimit)}
+                    aria-label={isFa ? 'میزان حجم فایل GLB نسبت به سقف ۵۰ مگابایت' : 'GLB file size percentage'}
+                    className="h-2 w-full rounded-full bg-[#EFE5D8] overflow-hidden"
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        selectedGlbMetrics.isNearLimit ? 'bg-[#A66E24]' : 'bg-[#9C7A54]'
+                      }`}
+                      style={{ width: `${Math.max(2, selectedGlbMetrics.percentOfLimit)}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-[#6E675F] tabular-nums">
+                    <span>
+                      {isFa
+                        ? `${formatGlbSizeMb(selectedGlbMetrics.remainingBytes)} ظرفیت باقی‌مانده تا سقف ${maxGlbMb} MB`
+                        : `${formatGlbSizeMb(selectedGlbMetrics.remainingBytes)} remaining before ${maxGlbMb} MB cap`}
+                    </span>
+                    {submitting && uploadStage === 'glb' && (
+                      <span className="font-bold text-[#7D5F3E]" dir="ltr">
+                        {formatGlbSizeMb(selectedGlbMetrics.uploadedBytes)} / {formatGlbSizeMb(selectedGlbMetrics.fileBytes)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Cover Image Dropzone */}
@@ -1069,13 +1198,17 @@ export function SculptureUploadSection({
             </div>
 
             {submitting && uploadProgress != null && (
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-[11px] font-bold text-[#7D5F3E] tabular-nums">
+              <div className="rounded-xl border border-[#9C7A54]/30 bg-[#FAF7F2] p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#7D5F3E] tabular-nums">
                   <span>
                     {uploadStage === 'image'
                       ? isFa
                         ? 'در حال بهینه‌سازی و آپلود تصویر کاور...'
                         : 'Uploading cover image...'
+                      : uploadStage === 'glb' && selectedGlbMetrics
+                      ? isFa
+                        ? `در حال آپلود فایل GLB: ${formatGlbSizeMb(selectedGlbMetrics.uploadedBytes)} از ${formatGlbSizeMb(selectedGlbMetrics.fileBytes)} آپلود شده`
+                        : `Uploading .glb: ${formatGlbSizeMb(selectedGlbMetrics.uploadedBytes)} / ${formatGlbSizeMb(selectedGlbMetrics.fileBytes)}`
                       : uploadStage === 'glb'
                       ? isFa
                         ? 'در حال آپلود امن مدل سه‌بعدی GLB...'
@@ -1084,12 +1217,22 @@ export function SculptureUploadSection({
                       ? 'در حال ثبت نهایی مجسمه برای تایید ادمین...'
                       : 'Saving sculpture for Admin approval...'}
                   </span>
-                  <span>{uploadProgress}%</span>
+                  <span dir="ltr">
+                    {uploadStage === 'glb' ? `${glbStageProgress}%` : `${uploadProgress}%`}
+                  </span>
                 </div>
-                <div className="h-2 rounded-full bg-[#EFE5D8] overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={uploadStage === 'glb' ? glbStageProgress : uploadProgress}
+                  className="h-2.5 rounded-full bg-[#EFE5D8] overflow-hidden"
+                >
                   <div
                     className="h-full bg-[#9C7A54] transition-all duration-300"
-                    style={{ width: `${uploadProgress}%` }}
+                    style={{
+                      width: `${uploadStage === 'glb' ? glbStageProgress : uploadProgress}%`,
+                    }}
                   />
                 </div>
               </div>
@@ -1141,42 +1284,58 @@ export function SculptureUploadSection({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {sellerSculptures.map((sc) => (
-              <div
-                key={sc.id}
-                className="flex items-center gap-3 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5"
-              >
-                <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#EFE5D8] shrink-0">
-                  <img
-                    src={sc.imageUrl}
-                    alt={isFa ? sc.titleFa : sc.titleEn}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="min-w-0 flex-1 space-y-0.5">
-                  <div className="text-xs font-bold text-[#1C1B18] truncate">
-                    {isFa ? sc.titleFa : sc.titleEn}
+            {sellerSculptures.map((sc) => {
+              const scMetrics =
+                sc.glbFileSizeBytes != null && sc.glbFileSizeBytes > 0
+                  ? getGlbFileQuotaMetrics(sc.glbFileSizeBytes, MAX_GLB_FILE_BYTES)
+                  : null;
+              return (
+                <div
+                  key={sc.id}
+                  className="flex items-center gap-3 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5"
+                >
+                  <div className="w-12 h-12 rounded-lg overflow-hidden bg-[#EFE5D8] shrink-0">
+                    <img
+                      src={sc.imageUrl}
+                      alt={isFa ? sc.titleFa : sc.titleEn}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
-                    <span className={sc.approved === false ? 'text-[#A66E24]' : 'text-[#2F684E]'}>
-                      {sc.approved === false
-                        ? isFa
-                          ? 'در انتظار تایید ادمین'
-                          : 'Pending Approval'
-                        : isFa
-                        ? 'منتشرشده'
-                        : 'Published'}
-                    </span>
-                    {sc.glbFileSizeBytes != null && sc.glbFileSizeBytes > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#EFE5D8] text-[#7D5F3E] tabular-nums" dir="ltr">
-                        {formatGlbSizeMb(sc.glbFileSizeBytes)}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-xs font-bold text-[#1C1B18] truncate">
+                      {isFa ? sc.titleFa : sc.titleEn}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold">
+                      <span className={sc.approved === false ? 'text-[#A66E24]' : 'text-[#2F684E]'}>
+                        {sc.approved === false
+                          ? isFa
+                            ? 'در انتظار تایید ادمین'
+                            : 'Pending Approval'
+                          : isFa
+                          ? 'منتشرشده'
+                          : 'Published'}
                       </span>
+                      {scMetrics && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#EFE5D8] text-[#7D5F3E] tabular-nums" dir="ltr">
+                          {formatGlbSizeMb(scMetrics.fileBytes)} / {maxGlbMb} MB
+                        </span>
+                      )}
+                    </div>
+                    {scMetrics && (
+                      <div className="h-1.5 w-full rounded-full bg-[#EFE5D8] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            scMetrics.isNearLimit ? 'bg-[#A66E24]' : 'bg-[#9C7A54]'
+                          }`}
+                          style={{ width: `${Math.max(4, scMetrics.percentOfLimit)}%` }}
+                        />
+                      </div>
                     )}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

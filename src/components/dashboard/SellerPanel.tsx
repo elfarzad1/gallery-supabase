@@ -15,9 +15,10 @@ import { formatFileSize } from '../../utils/imageCompressor';
 import {
   deleteImageFromStorage,
   formatGlbSizeMb,
+  MAX_GLB_FILE_BYTES,
   uploadImageWithDetails,
 } from '../../utils/storageUploader';
-import { getSellerQuotaSummary } from '../../utils/sculptureHelpers';
+import { getSellerGlbStorageSummary, getSellerQuotaSummary } from '../../utils/sculptureHelpers';
 import { translateText } from '../../utils/translationHelper';
 import {
   getEffectiveStockStatus,
@@ -907,6 +908,14 @@ export function SellerPanel({
   );
   const sculptureArEnabled = sellerQuota.sculptureArEnabled;
   const sculptureArLimit = sellerQuota.sculptureLimit;
+  const maxGlbMb = Math.round(MAX_GLB_FILE_BYTES / (1024 * 1024));
+  const glbStorageSummary = getSellerGlbStorageSummary(
+    products,
+    user?.uid,
+    categories,
+    sculptureArLimit,
+    MAX_GLB_FILE_BYTES
+  );
   const remainingSlots = sellerQuota.remainingRegularSlots;
   const maxBulkAllowed = Math.min(10, remainingSlots);
   const filteredSellerProducts = sellerProducts.filter((product) =>
@@ -1938,6 +1947,72 @@ export function SellerPanel({
                 </div>
               </div>
 
+              {((sculptureArEnabled && sculptureArLimit > 0) || sellerSculptures.length > 0) && (
+                <div
+                  data-testid="seller-overview-glb-bar"
+                  className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E2DBD0] space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Box className="w-4 h-4 text-[#9C7A54] shrink-0" />
+                      <span className="text-xs font-black text-[#1C1B18]">
+                        {isFa ? 'نوار حجم فایل‌های GLB آپلودشده' : 'Uploaded GLB Volume'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-xs font-black text-[#7D5F3E] tabular-nums" dir="ltr">
+                        {formatGlbSizeMb(glbStorageSummary.totalUploadedBytes)}
+                        {sculptureArLimit > 0
+                          ? ` / ${formatGlbSizeMb(glbStorageSummary.maxAllocatedBytes)} (${glbStorageSummary.percentOfAllocatedCapacity}%)`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCatalogSubTab('sculpture-upload')}
+                        className="px-2.5 py-1 rounded-lg bg-[#2B2623] hover:bg-[#171412] text-white text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        {isFa ? 'آپلود مجسمه' : 'Upload Sculpture'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(glbStorageSummary.percentOfAllocatedCapacity)}
+                    aria-label={isFa ? 'نوار حجم فایل‌های GLB آپلودشده' : 'Uploaded GLB Volume'}
+                    className="h-2.5 w-full rounded-full bg-[#EFE5D8] overflow-hidden"
+                  >
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        glbStorageSummary.percentOfAllocatedCapacity >= 80
+                          ? 'bg-[#A66E24]'
+                          : 'bg-[#2F684E]'
+                      }`}
+                      style={{
+                        width: `${
+                          glbStorageSummary.totalUploadedBytes > 0
+                            ? Math.max(3, glbStorageSummary.percentOfAllocatedCapacity)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#6E675F] tabular-nums">
+                    <span>
+                      {isFa
+                        ? `${glbStorageSummary.uploadedSculptureCount} فایل GLB آپلودشده از سهمیه ${sculptureArLimit} مجسمه`
+                        : `${glbStorageSummary.uploadedSculptureCount} uploaded GLB file(s) of ${sculptureArLimit} sculpture slots`}
+                    </span>
+                    <span>
+                      {isFa ? `سقف هر فایل: ${maxGlbMb} MB` : `Per-file limit: ${maxGlbMb} MB`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
               <div className="rounded-2xl border border-[#E2DBD0] bg-white p-4 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -2252,7 +2327,7 @@ export function SellerPanel({
                                     dir="ltr"
                                   >
                                     <Box className="w-3 h-3" />
-                                    GLB{prod.glbFileSizeBytes ? ` · ${formatGlbSizeMb(prod.glbFileSizeBytes)}` : ''}
+                                    GLB{prod.glbFileSizeBytes ? ` · ${formatGlbSizeMb(prod.glbFileSizeBytes)} / ${maxGlbMb} MB` : ''}
                                   </span>
                                 )}
 

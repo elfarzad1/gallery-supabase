@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_CATEGORIES } from './productCategories';
 import {
+  getGlbFileQuotaMetrics,
+  getSellerGlbStorageSummary,
   getSellerQuotaSummary,
   isValidGlbFilename,
   sanitizeLegacyRemovedModelUrl,
+  SCULPTURE_MAX_GLB_BYTES,
   validateGlbHeaderBytes,
 } from './sculptureHelpers';
 
@@ -70,3 +73,36 @@ test('getSellerQuotaSummary separates regular 2D artworks from AR sculpture quot
   assert.equal(summary.remainingSculptureSlots, 2);
   assert.equal(summary.sculptureArEnabled, true);
 });
+
+test('getGlbFileQuotaMetrics computes percent of 50 MB limit, remaining bytes, and uploaded bytes', () => {
+  const twentyFiveMb = 25 * 1024 * 1024;
+  const half = getGlbFileQuotaMetrics(twentyFiveMb, SCULPTURE_MAX_GLB_BYTES, 60);
+  assert.equal(half.percentOfLimit, 50);
+  assert.equal(half.remainingBytes, twentyFiveMb);
+  assert.equal(half.uploadedBytes, 15 * 1024 * 1024);
+  assert.equal(half.isNearLimit, false);
+
+  const fortyFiveMb = 45 * 1024 * 1024;
+  const near = getGlbFileQuotaMetrics(fortyFiveMb, SCULPTURE_MAX_GLB_BYTES, 120);
+  assert.equal(near.percentOfLimit, 90);
+  assert.equal(near.isNearLimit, true);
+  assert.equal(near.uploadPercent, 100);
+  assert.equal(near.uploadedBytes, fortyFiveMb);
+});
+
+test('getSellerGlbStorageSummary sums only seller sculptures GLB byte sizes', () => {
+  const mb = 1024 * 1024;
+  const products = [
+    { sellerId: 'seller-1', category: 'sculpture' as const, categorySlug: 'sculpture', glbFileSizeBytes: 10 * mb },
+    { sellerId: 'seller-1', category: 'sculpture' as const, categorySlug: 'sculpture', glbFileSizeBytes: 15 * mb },
+    { sellerId: 'seller-1', category: 'rug' as const, categorySlug: 'rug', glbFileSizeBytes: 99 * mb },
+    { sellerId: 'seller-2', category: 'sculpture' as const, categorySlug: 'sculpture', glbFileSizeBytes: 30 * mb },
+  ];
+
+  const summary = getSellerGlbStorageSummary(products, 'seller-1', DEFAULT_CATEGORIES, 2, 50 * mb);
+  assert.equal(summary.uploadedSculptureCount, 2);
+  assert.equal(summary.totalUploadedBytes, 25 * mb);
+  assert.equal(summary.maxAllocatedBytes, 100 * mb);
+  assert.equal(summary.percentOfAllocatedCapacity, 25);
+});
+

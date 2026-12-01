@@ -122,3 +122,87 @@ export function getSellerQuotaSummary(
     sculptureArEnabled,
   };
 }
+
+export interface GlbFileQuotaMetrics {
+  fileBytes: number;
+  maxBytes: number;
+  percentOfLimit: number;
+  remainingBytes: number;
+  uploadedBytes: number;
+  uploadPercent: number;
+  isNearLimit: boolean;
+}
+
+export function getGlbFileQuotaMetrics(
+  fileSizeBytes: number,
+  maxBytes: number = SCULPTURE_MAX_GLB_BYTES,
+  uploadPercent?: number | null
+): GlbFileQuotaMetrics {
+  const safeMax = Math.max(1, Number(maxBytes) || SCULPTURE_MAX_GLB_BYTES);
+  const safeFileBytes = Math.max(0, Number(fileSizeBytes) || 0);
+  const percentOfLimit = Math.min(100, Math.max(0, Math.round((safeFileBytes / safeMax) * 1000) / 10));
+  const remainingBytes = Math.max(0, safeMax - safeFileBytes);
+  const clampedUploadPercent =
+    uploadPercent == null ? 0 : Math.min(100, Math.max(0, Number(uploadPercent) || 0));
+  const uploadedBytes = Math.round((safeFileBytes * clampedUploadPercent) / 100);
+
+  return {
+    fileBytes: safeFileBytes,
+    maxBytes: safeMax,
+    percentOfLimit,
+    remainingBytes,
+    uploadedBytes,
+    uploadPercent: clampedUploadPercent,
+    isNearLimit: percentOfLimit >= 80,
+  };
+}
+
+export interface SellerGlbStorageSummary {
+  totalUploadedBytes: number;
+  uploadedSculptureCount: number;
+  maxSingleFileBytes: number;
+  maxAllocatedBytes: number;
+  percentOfAllocatedCapacity: number;
+}
+
+export function getSellerGlbStorageSummary(
+  products: Pick<ProductItem, 'sellerId' | 'category' | 'categorySlug' | 'glbFileSizeBytes'>[],
+  userId: string | undefined,
+  categories: CategoryDefinition[],
+  sculptureLimit: number,
+  maxPerFileBytes: number = SCULPTURE_MAX_GLB_BYTES
+): SellerGlbStorageSummary {
+  const safeMaxFile = Math.max(1, Number(maxPerFileBytes) || SCULPTURE_MAX_GLB_BYTES);
+  const safeLimit = Math.max(0, Math.floor(Number(sculptureLimit) || 0));
+  const sellerSculptures = userId
+    ? products.filter(
+        (p) =>
+          p.sellerId === userId &&
+          resolveBaseType(getEffectiveProductCategorySlug(p, categories), categories) === 'sculpture'
+      )
+    : [];
+
+  let totalUploadedBytes = 0;
+  for (const sc of sellerSculptures) {
+    const size = Number(sc.glbFileSizeBytes);
+    if (Number.isFinite(size) && size > 0) {
+      totalUploadedBytes += size;
+    }
+  }
+
+  const effectiveSlots = Math.max(safeLimit, sellerSculptures.length, 1);
+  const maxAllocatedBytes = effectiveSlots * safeMaxFile;
+  const percentOfAllocatedCapacity = Math.min(
+    100,
+    Math.max(0, Math.round((totalUploadedBytes / maxAllocatedBytes) * 1000) / 10)
+  );
+
+  return {
+    totalUploadedBytes,
+    uploadedSculptureCount: sellerSculptures.length,
+    maxSingleFileBytes: safeMaxFile,
+    maxAllocatedBytes,
+    percentOfAllocatedCapacity,
+  };
+}
+
