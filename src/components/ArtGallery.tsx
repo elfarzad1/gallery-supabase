@@ -7,6 +7,11 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Category } from '../types';
 import DecorHero from './DecorHero';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import {
+  buildArtworkCountBySeller,
+  getEligibleGalleryArtists,
+  getHomeArtistsWithArtworks,
+} from '../utils/artistDirectory';
 
 interface ArtGalleryProps {
   products: ProductItem[];
@@ -179,12 +184,12 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
       import('@google/model-viewer').catch(() => {});
     }
   }, [sculptures.length]);
-  const artists = useMemo(() => allUserProfiles.filter(profile => profile.role === 'seller' && !profile.isSuspended && profile.displayName?.trim()).sort((first, second) => first.displayName.localeCompare(second.displayName, 'fa', { sensitivity: 'base' })), [allUserProfiles]);
-  const artworkCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const artwork of artworks) counts.set(artwork.sellerId, (counts.get(artwork.sellerId) || 0) + 1);
-    return counts;
-  }, [artworks]);
+  const artists = useMemo(() => getEligibleGalleryArtists(allUserProfiles), [allUserProfiles]);
+  const artworkCounts = useMemo(() => buildArtworkCountBySeller(artworks), [artworks]);
+  const homeArtists = useMemo(
+    () => getHomeArtistsWithArtworks(artists, artworkCounts, HOME_ARTIST_LIMIT),
+    [artists, artworkCounts]
+  );
   const filteredArtworks = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return term ? artworks.filter(product => [product.titleFa, product.titleEn, product.sellerName, ...(product.tags || [])].some(value => value?.toLocaleLowerCase().includes(term))) : artworks;
@@ -343,7 +348,7 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
 
         <section id="artists" className="mx-auto max-w-7xl px-5 py-14 sm:px-10 sm:py-20">
           <div className="mb-9 flex items-end justify-between gap-4"><div><p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">THE ARTISTS</p><h2 className="text-2xl font-black sm:text-3xl">هنرمندان گالری</h2><p className="mt-3 text-xs leading-6 text-[#6E675F]">هنرمندان پشت هر اثر را بشناسید.</p></div><button type="button" onClick={onArtists} className="inline-flex shrink-0 items-center gap-2 border-b border-[#9C7A54] pb-2 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer">دیدن صفحه هنرمندان <ArrowLeft size={15} /></button></div>
-          {artists.length ? <div className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-8 lg:grid-cols-6">{artists.slice(0, HOME_ARTIST_LIMIT).map(artist => <div key={artist.uid}><ArtistCard artist={artist} count={artworkCounts.get(artist.uid) || 0} onOpen={() => onArtist(artist.uid)} /></div>)}</div> : <p role="status" className="py-10 text-sm text-[#6E675F]">{loading ? 'در حال دریافت هنرمندان...' : 'هنوز هنرمندی ثبت نشده است.'}</p>}
+          {homeArtists.length ? <div className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-8 lg:grid-cols-6">{homeArtists.map(artist => <div key={artist.uid}><ArtistCard artist={artist} count={artworkCounts.get(artist.uid) || 0} onOpen={() => onArtist(artist.uid)} /></div>)}</div> : <p role="status" className="py-10 text-sm text-[#6E675F]">{loading ? 'در حال دریافت هنرمندان...' : 'هنوز هنرمندی با اثر منتشرشده ثبت نشده است.'}</p>}
         </section>
 
         <section id="artworks" className="mx-auto max-w-7xl border-t border-[#E2DBD0] px-5 pb-24 pt-14 sm:px-10 sm:pt-20">
