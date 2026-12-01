@@ -10,7 +10,7 @@
     "db:migrate": "node postgres/apply_migrations.mjs",
     "backup:local": "node postgres/backup_local.mjs",
     "backup:test-restore": "node postgres/test_backup_restore.mjs",
-    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build-server/server.cjs",
+    "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=build-server/server.cjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --outfile=api/_server.cjs",
     "start": "node build-server/server.cjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",

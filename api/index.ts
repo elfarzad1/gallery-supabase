@@ -1,3 +1,6 @@
-import app from '../server';
+import { createRequire } from 'node:module';
 
-export default app;
+const require = createRequire(import.meta.url);
+const serverModule = require('./_server.cjs');
+
+export default serverModule.default || serverModule;

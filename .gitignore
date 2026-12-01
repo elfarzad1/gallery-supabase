@@ -14,6 +14,7 @@ email-users.json
 
 
 build-server/
+api/_server.cjs
 .local-data/
 chat-db.json
 chat-settings.json
