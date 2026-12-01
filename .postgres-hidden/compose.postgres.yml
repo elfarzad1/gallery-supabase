@@ -1,0 +1,80 @@
+name: npv-shop
+
+services:
+  app:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_LOCAL_AUTH: "true"
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_LISTEN_HOST: 0.0.0.0
+      APP_DATA_DIR: /app/data
+      APP_DATA_ENCRYPTION_KEY: ${APP_DATA_ENCRYPTION_KEY:-}
+      OTP_HASH_SECRET: ${OTP_HASH_SECRET:-}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-false}
+      OTP_PROVIDER: ${OTP_PROVIDER:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      SMS_API_URL: ${SMS_API_URL:-}
+      SMS_SENDER: ${SMS_SENDER:-}
+      SMS_TEMPLATE: ${SMS_TEMPLATE:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_SEO_MODEL: ${GEMINI_SEO_MODEL:-gemini-4-hydrogen}
+      PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}
+      SEO_SITE_NAME_FA: ${SEO_SITE_NAME_FA:-dotVisionX}
+      SEO_SITE_NAME_EN: ${SEO_SITE_NAME_EN:-dotVisionX}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      ADMIN_ALLOWED_EMAIL: ${ADMIN_ALLOWED_EMAIL:-}
+      LOCAL_AUTH_MODE: "true"
+      LOCAL_TEST_BYPASS_EMAIL_VERIFICATION: ${LOCAL_TEST_BYPASS_EMAIL_VERIFICATION:-false}
+      KAFPOOSH_DB_HOST: postgres
+      KAFPOOSH_DB_PORT: "5432"
+      KAFPOOSH_DB_NAME: ${KAFPOOSH_DB_NAME:-npv_db}
+      KAFPOOSH_DB_USER: ${KAFPOOSH_DB_USER:-npv_user}
+      KAFPOOSH_DB_PASSWORD: ${KAFPOOSH_DB_PASSWORD:?Set KAFPOOSH_DB_PASSWORD in .env.postgres}
+    ports:
+      - "127.0.0.1:${KAFPOOSH_APP_PORT:-3000}:3000"
+    volumes:
+      - npv_app_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${KAFPOOSH_DB_NAME:-npv_db}
+      POSTGRES_USER: ${KAFPOOSH_DB_USER:-npv_user}
+      POSTGRES_PASSWORD: ${KAFPOOSH_DB_PASSWORD:?Set KAFPOOSH_DB_PASSWORD in .env.postgres}
+    ports:
+      - "127.0.0.1:${KAFPOOSH_DB_PORT:-55433}:5432"
+    volumes:
+      - npv_postgres_data:/var/lib/postgresql/data
+      - ./postgres/001_staging_schema.sql:/docker-entrypoint-initdb.d/001_staging_schema.sql:ro
+      - ./postgres/002_local_auth.sql:/docker-entrypoint-initdb.d/002_local_auth.sql:ro
+      - ./postgres/003_article_data.sql:/docker-entrypoint-initdb.d/003_article_data.sql:ro
+      - ./postgres/004_order_idempotency.sql:/docker-entrypoint-initdb.d/004_order_idempotency.sql:ro
+      - ./postgres/005_otp_and_sessions.sql:/docker-entrypoint-initdb.d/005_otp_and_sessions.sql:ro
+      - ./postgres/006_email_verification.sql:/docker-entrypoint-initdb.d/006_email_verification.sql:ro
+      - ./postgres/007_gallery_floor_art.sql:/docker-entrypoint-initdb.d/007_gallery_floor_art.sql:ro
+      - ./postgres/008_sculpture_ar_and_cleanup.sql:/docker-entrypoint-initdb.d/008_sculpture_ar_and_cleanup.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  npv_postgres_data:
+  npv_app_data:

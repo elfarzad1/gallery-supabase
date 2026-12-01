@@ -1,0 +1,15 @@
+node_modules
+dist
+build-server
+.git
+.env
+.env.*
+!.env.example
+*.log
+*-db.json
+chat-settings.json
+server-logs.json
+mobile-users.json
+email-users.json
+coverage
+.local-data

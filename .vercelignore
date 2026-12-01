@@ -1,0 +1,9 @@
+.postgres-hidden
+.local-data
+.playwright-cli
+node_modules
+dist
+build-server
+.env
+.env.*
+!.env.example

@@ -1,0 +1,6 @@
+{
+  "name": "دیوار پوش و کف پوش NPV",
+  "description": "An interactive 3D and AR art gallery platform that lets visitors discover artists and artworks, visualize pieces at true scale in their spaces, and explore curated collections.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

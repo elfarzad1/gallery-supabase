@@ -1,0 +1,26 @@
+services:
+  app:
+    environment:
+      APP_DATA_ENCRYPTION_KEY: ${APP_DATA_ENCRYPTION_KEY:?Set a dedicated encryption key in .env.postgres}
+      TRUST_PROXY_IP: loopback
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+  caddy:
+    profiles: ["https"]
+    image: caddy:2@sha256:4e2425f6009577e7c651010f16679c28f7d12df3e7b1914f941a7a3370746b3c
+    restart: unless-stopped
+    network_mode: service:app
+    depends_on:
+      - app
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?Set SITE_DOMAIN in .env.postgres}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - kafpoosh_caddy_data:/data
+      - kafpoosh_caddy_config:/config
+
+volumes:
+  kafpoosh_caddy_data:
+  kafpoosh_caddy_config:

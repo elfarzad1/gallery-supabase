@@ -1,0 +1,60 @@
+@import url('https://fonts.googleapis.com/css2?family=Anta&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,500;0,600;1,400&family=Vazirmatn:wght@200;300;400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Vazirmatn", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+}
+
+.lang-fa {
+  --font-sans: "Vazirmatn", sans-serif;
+  font-family: var(--font-sans);
+}
+
+.lang-en {
+  --font-sans: "Plus Jakarta Sans", sans-serif;
+  font-family: var(--font-sans);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.npv-dialog :is([class~="bg-slate-950"], [class~="bg-slate-950/80"], [class~="bg-slate-950/60"], [class~="bg-slate-950/40"], [class~="bg-slate-900"], [class~="bg-slate-800"], [class~="bg-white/5"], [class~="bg-white/[0.03]"]) {
+  background-color: #EFEAE0;
+}
+
+.npv-dialog :is([class~="border-slate-800"], [class~="border-slate-800/80"], [class~="border-slate-700"], [class~="border-white/5"], [class~="border-white/10"]) {
+  border-color: #E2DBD0;
+}
+
+.npv-dialog :is([class~="text-slate-100"], [class~="text-slate-200"], [class~="text-slate-300"], [class~="text-slate-400"], [class~="text-slate-500"]) {
+  color: #6E675F;
+}
+
+.npv-dialog :is(h3, h4, h5, label, p, span, div)[class~="text-white"] {
+  color: #1C1B18;
+}
+
+.npv-dialog :is(input, textarea, select) {
+  color: #1C1B18;
+  background-color: #fff;
+  border-color: #E2DBD0;
+}
+
+.npv-dialog :is(input, textarea)::placeholder {
+  color: #8A8177;
+}
+
+.npv-dialog :is([class~="text-amber-200"], [class~="text-amber-300"], [class~="text-amber-400"]) {
+  color: #9C7A54;
+}
+
+.npv-dialog [class~="text-rose-200"] {
+  color: #9E3333;
+}
