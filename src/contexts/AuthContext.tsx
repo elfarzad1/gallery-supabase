@@ -12,14 +12,6 @@ import {
   HeroSlide,
 } from '../types/database';
 import { localAuthMode, localAuthRequest } from '../lib/localAuth';
-import decorRoomBeige from '../assets/images/decor_room_beige.webp';
-import decorRoomBlack from '../assets/images/decor_room_black.webp';
-import decorRoomCream from '../assets/images/decor_room_cream.webp';
-import decorRoomIvory from '../assets/images/decor_room_ivory.webp';
-import decorRoomRed from '../assets/images/decor_room_red.webp';
-import decorRoomTeal from '../assets/images/decor_room_teal.webp';
-import bronzeHorizonSculptureImg from '../assets/images/bronze_horizon_sculpture_1795951186967.jpg';
-import travertineTotemSculptureImg from '../assets/images/travertine_totem_sculpture_1795951186801.jpg';
 import { BUILTIN_MATERIALS } from '../data';
 import { generateAutoTags } from '../utils/aiTagging';
 import { deleteImageFromStorage } from '../utils/storageUploader';
@@ -689,233 +681,10 @@ const mapDbToUserInteraction = (data: any): UserInteraction => {
   };
 };
 
-const DEFAULT_FALLBACK_PRODUCTS: ProductItem[] = [
-  {
-    id: 'prod-beheshti-1',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'اثر دست‌بافت کلکسیونی بهشتی — روایت افشان زرین',
-    titleEn: 'Beheshti Collectors Handwoven Floor Piece — Golden Afshan',
-    descriptionFa: 'اثر هنری دست‌بافت ابریشم طبیعی با رج‌شمار ۶۰، رنگ‌آمیزی گیاهی گرم و ترکیب‌بندی افشان اصیل',
-    descriptionEn: 'Museum-grade pure silk handwoven floor artwork with natural botanical dyes.',
-    imageUrl: decorRoomBeige,
-    category: 'rug',
-    tags: ['collection:کالکشن برگزیده بهشتی', 'دست‌بافت', 'ابریشم', 'افشان', 'بژ'],
-    color: 'cream',
-    material: 'ابریشم طبیعی و رنگ گیاهی',
-    price: 88000000,
-    width: 200,
-    height: 300,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 10,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-2',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'اثر ترنج آیینی کاشان — نسخه محدود گالری',
-    titleEn: 'Kashan Ceremonial Medallion Floor Artwork',
-    descriptionFa: 'اثر فاخر دست‌بافت با چله ابریشم و زمینه عاجی، خلق‌شده در کارگاه استادان کاشان',
-    descriptionEn: 'Limited-edition Kashan medallion floor piece crafted with pure silk warp.',
-    imageUrl: decorRoomCream,
-    category: 'rug',
-    tags: ['collection:کالکشن برگزیده بهشتی', 'دست‌بافت', 'ترنج', 'کاشان', 'لاجوردی'],
-    color: 'navy',
-    material: 'کرک و ابریشم طبیعی',
-    price: 115000000,
-    width: 250,
-    height: 350,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 9,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-3',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'بافت معاصر مینیمال — سری خاکستری و عاجی ۹۰۴',
-    titleEn: 'Contemporary Minimalist Weave 904',
-    descriptionFa: 'ترکیب‌بندی انتزاعی با پالت خنثی طوسی و عاجی، مناسب فضاهای گالری و معماری معاصر',
-    descriptionEn: 'Contemporary abstract weave with soft ivory and warm stone palette.',
-    imageUrl: decorRoomIvory,
-    category: 'rug',
-    tags: ['collection:سری معاصر و انتزاعی', 'معاصر', 'پشم دست‌ریس', 'عاجی', 'مینیمال'],
-    color: 'gray',
-    material: 'پشم دست‌ریس',
-    price: 46000000,
-    width: 200,
-    height: 290,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 8,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-4',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'اثر پتینه فیروزه‌ای — سری ۱۰۸ آتلیه',
-    titleEn: 'Teal Patina Studio Edition 108',
-    descriptionFa: 'بافت پتینه‌شده با سایه‌روشن ابریشم‌گون و هارمونی آرام فیروزه‌ای',
-    descriptionEn: 'Distressed patina textile artwork with soft mineral teal undertones.',
-    imageUrl: decorRoomTeal,
-    category: 'rug',
-    tags: ['collection:سری معاصر و انتزاعی', 'وینتیج', 'پتینه', 'فیروزه‌ای'],
-    color: 'teal',
-    material: 'پشم و ابریشم مصنوعی',
-    price: 39000000,
-    width: 170,
-    height: 240,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 7,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-5',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'تابلوی نقاشی‌فرش باغ ایرانی — اثر قابی بهشتی',
-    titleEn: 'Persian Botanical Tapestry — Framed Artwork',
-    descriptionFa: 'تابلو دست‌بافت چله ابریشم با قاب چوب گردو و جزئیات ظریف گل و مرغ',
-    descriptionEn: 'Exquisite silk warp framed wall tapestry depicting a Persian botanical garden.',
-    imageUrl: decorRoomRed,
-    category: 'table-rug',
-    tags: ['collection:تابلوهای دست‌بافت', 'دست‌بافت', 'تابلوی هنری', 'باغ ایرانی', 'ابریشم'],
-    color: 'red',
-    material: 'ابریشم و پشم مرینوس',
-    price: 36000000,
-    width: 85,
-    height: 120,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 6,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-6',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'تابلوی مینیاتور ضامن آهو — نسخه امضاشده گالری',
-    titleEn: 'Miniature Tableau — Signed Gallery Edition',
-    descriptionFa: 'اثر ابریشمی ریزبافت الهام‌گرفته از نگارگری کلاسیک ایرانی با قاب برنز مات',
-    descriptionEn: 'Masterpiece miniature wall artwork inspired by classic Persian painting.',
-    imageUrl: decorRoomBlack,
-    category: 'table-rug',
-    tags: ['collection:تابلوهای دست‌بافت', 'دست‌بافت', 'مینیاتور', 'کلکسیونی'],
-    color: 'black',
-    material: 'چله ابریشم اعلا',
-    price: 64000000,
-    width: 100,
-    height: 145,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 5,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-7',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'مجسمه افق برنزی — تندیس سه‌بعدی معاصر',
-    titleEn: 'Bronze Horizon Contemporary Sculpture',
-    descriptionFa: 'مجسمه دست‌ساز برنز پتینه‌شده روی پایه سنگ تراورتن با قابلیت نمایش سه‌بعدی و واقعیت افزوده در فضای شما',
-    descriptionEn: 'Handcrafted patinated bronze sculpture on honed travertine plinth with interactive 3D and AR viewing.',
-    imageUrl: bronzeHorizonSculptureImg,
-    category: 'sculpture',
-    tags: ['collection:مجسمه‌های واقعیت افزوده', 'مجسمه', 'برنز', 'سه‌بعدی', 'AR'],
-    color: 'brown',
-    material: 'برنز و سنگ تراورتن',
-    price: 54000000,
-    width: 65,
-    height: 110,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 4,
-    approved: true
-  },
-  {
-    id: 'prod-beheshti-8',
-    sellerId: 'seller-beheshti-rug',
-    sellerName: 'نگارخانه بهشتی',
-    sellerNameEn: 'Beheshti Atelier',
-    titleFa: 'تندیس توتم تراورتن — فرم حجمی معماری',
-    titleEn: 'Travertine Totem Architectural Sculpture',
-    descriptionFa: 'اثر حجمی مینیمال تراش‌خورده از سنگ تراورتن طبیعی و دیسک برنزی، آماده جانمایی سه‌بعدی در تالار و فضای زندگی',
-    descriptionEn: 'Minimalist carved travertine totem sculpture with brushed bronze halo for spatial AR placement.',
-    imageUrl: travertineTotemSculptureImg,
-    category: 'sculpture',
-    tags: ['collection:مجسمه‌های واقعیت افزوده', 'مجسمه', 'سنگ تراورتن', 'تندیس', 'AR'],
-    color: 'ivory',
-    material: 'سنگ تراورتن طبیعی',
-    price: 42000000,
-    width: 55,
-    height: 125,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 3,
-    approved: true
-  },
-  {
-    id: 'prod-salar-1',
-    sellerId: 'seller-salar-tabriz',
-    sellerName: 'آتلیه سالار تبریز',
-    sellerNameEn: 'Salar Tabriz Gallery',
-    titleFa: 'اثر دست‌بافت تبریز — گنبد مسجد کبود',
-    titleEn: 'Salar Tabriz Blue Mosque Artwork',
-    descriptionFa: 'اثر کلکسیونی تبریز با گره متراکم، رنگ‌آمیزی لاجوردی و نقشه هندسی شمسه',
-    descriptionEn: 'Tabriz fine-knot collector piece featuring historic dome geometry.',
-    imageUrl: decorRoomTeal,
-    category: 'rug',
-    tags: ['collection:گنجینه تبریز', 'دست‌بافت', 'تبریز', 'لاجوردی', 'شمسه'],
-    color: 'blue',
-    material: 'پشم مرینوس و ابریشم',
-    price: 95000000,
-    width: 200,
-    height: 300,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 12,
-    approved: true
-  },
-  {
-    id: 'prod-salar-2',
-    sellerId: 'seller-salar-tabriz',
-    sellerName: 'آتلیه سالار تبریز',
-    sellerNameEn: 'Salar Tabriz Gallery',
-    titleFa: 'اثر هندسی هریس — روایت رنگ‌رزی گیاهی',
-    titleEn: 'Salar Heris Geometric Folk Artwork',
-    descriptionFa: 'اثر اصیل هریس با رنگ‌رزی طبیعی و فرم‌های هندسی پرقدرت',
-    descriptionEn: 'Authentic Heris geometric textile piece dyed with natural pigments.',
-    imageUrl: decorRoomRed,
-    category: 'rug',
-    tags: ['collection:گنجینه تبریز', 'دست‌بافت', 'هریس', 'لاجورد و لاکی', 'هندسی'],
-    color: 'red',
-    material: 'پشم دست‌ریس گوسفندی',
-    price: 78000000,
-    width: 220,
-    height: 320,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 11,
-    approved: true
-  },
-  {
-    id: 'prod-salar-3',
-    sellerId: 'seller-salar-tabriz',
-    sellerName: 'آتلیه سالار تبریز',
-    sellerNameEn: 'Salar Tabriz Gallery',
-    titleFa: 'تابلوی ابریشمی نوازندگان بازار — رج ۷۰ تبریز',
-    titleEn: 'Salar Tabriz Musicians Tableau — 70 Raj',
-    descriptionFa: 'تابلوی دیواری ابریشمی ریزبافت تبریز رج ۷۰ با طیف بیش از ۱۲۰ رنگ طبیعی',
-    descriptionEn: '70-raj ultra-fine Tabriz silk wall artwork with 120 natural hues.',
-    imageUrl: decorRoomCream,
-    category: 'table-rug',
-    tags: ['collection:کلکسیون نگارگری تبریز', 'دست‌بافت', 'تابلوی دیواری', 'ابریشم'],
-    color: 'cream',
-    material: 'ابریشم طبیعی خالص',
-    price: 49000000,
-    width: 90,
-    height: 130,
-    createdAt: Date.now() - 1000 * 60 * 60 * 24 * 9,
-    approved: true
-  }
-];
-
-// Generate initial products from built-in materials or default seeds
+// Generate initial products from built-in materials when present
 const getSeedProducts = (): ProductItem[] => {
   if (BUILTIN_MATERIALS.length === 0) {
-    return DEFAULT_FALLBACK_PRODUCTS;
+    return [];
   }
   return BUILTIN_MATERIALS.map((mat) => {
     let category: ProductType = 'rug';
@@ -1194,8 +963,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           companyLogo: p.imageUrl || '',
           companySlogan: 'هنرمند و نگارخانه همکار در گالری هنر dotVisionX',
           companyDescription: `خالق و ارائه‌دهنده آثار هنری اصیل (${p.titleFa || 'مجموعه گالری'}) همراه با شناسنامه اصالت و قابلیت پیش‌نمایش در فضا.`,
-          sculptureArEnabled: sId === 'seller-beheshti-rug',
-          sculptureArLimit: sId === 'seller-beheshti-rug' ? 5 : 0,
+          sculptureArEnabled: false,
+          sculptureArLimit: 0,
           favorites: [],
           createdAt: p.createdAt || Date.now(),
         });
@@ -1422,11 +1191,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
 
       const savedProducts = localStorage.getItem('npv_demo_products');
-      const fallbackSculptures = DEFAULT_FALLBACK_PRODUCTS.filter((p) => p.category === 'sculpture');
-      let previewProducts: ProductItem[] = savedProducts
+      const previewProducts: ProductItem[] = savedProducts
         ? (JSON.parse(savedProducts) as ProductItem[])
             .filter(
-              (p) => (p.category as string) !== 'floor-covering' && (p.category as string) !== 'wall-covering'
+              (p) =>
+                (p.category as string) !== 'floor-covering' &&
+                (p.category as string) !== 'wall-covering' &&
+                !String(p.id || '').startsWith('prod-beheshti-') &&
+                !String(p.id || '').startsWith('prod-salar-')
             )
             .map((p) => {
               const cleanGlb = sanitizeLegacyRemovedModelUrl(p.glbFileUrl);
@@ -1435,11 +1207,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 : p;
             })
         : getSeedProducts();
-      if (savedProducts && !previewProducts.some((p) => p.category === 'sculpture')) {
-        previewProducts = [...previewProducts, ...fallbackSculptures];
-      }
       setRawProducts(previewProducts);
-      if (!savedProducts || previewProducts.some((p) => p.category === 'sculpture')) {
+      if (savedProducts) {
         localStorage.setItem('npv_demo_products', JSON.stringify(previewProducts));
       }
 

@@ -70,7 +70,7 @@ const DEFAULT_EXHIBITIONS: SmartExhibition[] = [
     coverUrl: 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&w=600&q=80',
     glbUrl: '',
     usdzUrl: '',
-    includedRugs: ['rug_tabriz_silk', 'rug_isfahan_azure', 'rug_qashqai_tribal']
+    includedRugs: []
   }
 ];
 

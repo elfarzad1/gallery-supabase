@@ -4,8 +4,25 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const explicitViteLocalAuth = (process.env.VITE_LOCAL_AUTH || '').trim().toLowerCase();
+  const hasDatabaseEnv = Boolean(
+    (process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || '').trim()
+  );
+  const resolvedViteLocalAuth =
+    explicitViteLocalAuth === 'false'
+      ? 'false'
+      : explicitViteLocalAuth === 'true' ||
+          process.env.VERCEL === '1' ||
+          process.env.LOCAL_AUTH_MODE === 'true' ||
+          hasDatabaseEnv
+        ? 'true'
+        : 'false';
+
   return {
     plugins: [react(), tailwindcss()],
+    define: {
+      'import.meta.env.VITE_LOCAL_AUTH': JSON.stringify(resolvedViteLocalAuth),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

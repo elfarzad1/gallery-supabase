@@ -19,6 +19,18 @@ function resolveDatabaseConnectionString(): string {
   ).trim();
 }
 
+function normalizePostgresSslUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.searchParams.has('sslmode')) {
+      parsed.searchParams.delete('sslmode');
+    }
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 export const localAuthEnabled =
   process.env.LOCAL_AUTH_MODE === 'true' || Boolean(resolveDatabaseConnectionString());
 
@@ -31,7 +43,7 @@ if (localAuthEnabled) {
       const isLocalDb = /(?:localhost|127\.0\.0\.1|::1)/i.test(connectionString);
       const useSsl = process.env.DB_SSL === 'true' || (!isLocalDb && process.env.DB_SSL !== 'false');
       createdPool = new pg.Pool({
-        connectionString,
+        connectionString: useSsl ? normalizePostgresSslUrl(connectionString) : connectionString,
         ssl: useSsl ? { rejectUnauthorized: false } : undefined,
         max: maxConnections,
         idleTimeoutMillis: 20_000,
