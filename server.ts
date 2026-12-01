@@ -559,7 +559,14 @@ function appendServerLog(
     if (isOriginAllowed(req, origin)) {
       return next();
     }
-    return res.status(403).json({ error: 'Invalid request origin.' });
+    console.warn('[API Origin Guard] Rejected request:', {
+      path: req.path,
+      origin,
+      host: req.get('host'),
+      xForwardedHost: req.get('x-forwarded-host'),
+      xForwardedProto: req.get('x-forwarded-proto'),
+    });
+    return res.status(403).json({ error: `Invalid request origin (${origin}).`, code: 'INVALID_ORIGIN' });
   });
 
   // 3) Sliding-Window In-Memory Rate Limiter
@@ -1092,8 +1099,9 @@ function appendServerLog(
           : await localPool.query('SELECT * FROM public.products WHERE approved = true ORDER BY created_at DESC');
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ products: result.rows });
-    } catch {
-      return res.status(503).json({ error: 'Product service unavailable.' });
+    } catch (err: any) {
+      console.error('[LocalCatalog /products] Error:', { code: err?.code, message: err?.message });
+      return res.status(503).json({ error: `Product service unavailable (${err?.code || err?.message || 'unknown'}).` });
     }
   });
 
@@ -1640,12 +1648,34 @@ function appendServerLog(
       } catch { return res.status(503).json({ error: 'Contact message could not be deleted.' }); }
     });
   }
-  app.get("/api/health", (_req, res) => {
+  app.get("/api/health", async (_req, res) => {
+    let dbConnected = false;
+    let dbError: string | undefined;
+    let dbCode: string | undefined;
+    if (localAuthEnabled && localPool) {
+      try {
+        await Promise.race([
+          localPool.query("SELECT 1"),
+          new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error("DB health check timeout"), { code: "DB_TIMEOUT" })), 4000)),
+        ]);
+        dbConnected = true;
+      } catch (err: any) {
+        dbConnected = false;
+        dbCode = err?.code || "DB_ERROR";
+        dbError = err?.message || "Database connection failed";
+        console.error("[/api/health] PostgreSQL check failed:", { dbCode, dbError });
+      }
+    }
     res.json({
       status: "ok",
       mode: localAuthEnabled ? "postgres" : "preview",
       nodeEnv: process.env.NODE_ENV,
-      runtime: "docker-node",
+      runtime: process.env.VERCEL ? "vercel-serverless" : "docker-node",
+      vercel: Boolean(process.env.VERCEL),
+      localAuthEnabled,
+      hasDatabaseUrl: Boolean((process.env.DATABASE_URL || process.env.SUPABASE_DB_URL || process.env.POSTGRES_URL || "").trim()),
+      dbConnected,
+      ...(dbError ? { dbCode, dbError } : {}),
     });
   });
 

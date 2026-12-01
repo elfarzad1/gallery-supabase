@@ -1178,10 +1178,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           await refreshProductsForProfile(resolvedProfile && !isUserBlockedFromSession(resolvedProfile) ? resolvedProfile : null, true).catch(() => {
             showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت آثار گالری از پایگاه داده ناموفق بود.' });
           });
-        } catch {
+        } catch (err: any) {
+          console.error('[AuthContext] localAuth session init failed:', err);
           setServerStatus('offline');
           setUser(null);
-          showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'اتصال به سرویس ورود برقرار نشد.' });
+          const detail = err?.message ? ` (${err.message})` : '';
+          showAppToast({ type: 'error', title: 'خطا در اتصال', message: `اتصال به سرویس ورود برقرار نشد.${detail}` });
         } finally { setLoading(false); }
         return;
       }

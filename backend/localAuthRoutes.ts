@@ -11,12 +11,13 @@ import {
 } from './localAuth';
 
 function resolveDatabaseConnectionString(): string {
-  return (
+  const raw = (
     process.env.DATABASE_URL ||
     process.env.SUPABASE_DB_URL ||
     process.env.POSTGRES_URL ||
     ''
   ).trim();
+  return raw.replace(/^['"]|['"]$/g, '').trim();
 }
 
 function normalizePostgresSslUrl(rawUrl: string): string {
@@ -42,6 +43,9 @@ if (localAuthEnabled) {
     if (connectionString) {
       const isLocalDb = /(?:localhost|127\.0\.0\.1|::1)/i.test(connectionString);
       const useSsl = process.env.DB_SSL === 'true' || (!isLocalDb && process.env.DB_SSL !== 'false');
+      let parsedHost = 'unknown';
+      try { parsedHost = new URL(connectionString).host; } catch {}
+      console.log('[LocalAuth] Initializing pg.Pool', { parsedHost, useSsl, maxConnections, vercel: Boolean(process.env.VERCEL) });
       createdPool = new pg.Pool({
         connectionString: useSsl ? normalizePostgresSslUrl(connectionString) : connectionString,
         ssl: useSsl ? { rejectUnauthorized: false } : undefined,
@@ -154,7 +158,13 @@ localAuthRouter.use((req, res, next) => {
   if (req.method !== 'GET') {
     const origin = req.get('origin');
     if (origin && !isLocalOriginAllowed(req, origin)) {
-      return res.status(403).json({ error: 'Invalid origin.' });
+      console.warn('[LocalAuth] Blocked origin:', {
+        origin,
+        host: req.get('host'),
+        xForwardedHost: req.get('x-forwarded-host'),
+        xForwardedProto: req.get('x-forwarded-proto'),
+      });
+      return res.status(403).json({ error: `Invalid origin (${origin}).`, code: 'INVALID_ORIGIN' });
     }
     if (!req.is('application/json')) return res.status(415).json({ error: 'JSON is required.' });
   }
@@ -196,7 +206,14 @@ localAuthRouter.post('/login', credentialRateLimit, async (req, res) => {
     }
     setSessionCookie(req, res, session.token, session.expiresAt);
     return res.json({ user: await resolveLocalSession(localPool, session.token) });
-  } catch { return res.status(503).json({ error: 'Authentication service unavailable.' }); }
+  } catch (err: any) {
+    console.error('[LocalAuth /login] Error:', { code: err?.code, message: err?.message });
+    return res.status(503).json({
+      error: `Authentication service unavailable (${err?.code || err?.message || 'unknown'}).`,
+      code: err?.code || 'AUTH_DB_ERROR',
+      detail: err?.message,
+    });
+  }
 });
 
 localAuthRouter.get('/session', async (req, res) => {
@@ -210,7 +227,14 @@ localAuthRouter.get('/session', async (req, res) => {
       hasPassword,
       adminEmailLocked: Boolean(getAllowedAdminEmail()),
     });
-  } catch { return res.status(503).json({ error: 'Authentication service unavailable.' }); }
+  } catch (err: any) {
+    console.error('[LocalAuth /session] Error:', { code: err?.code, message: err?.message });
+    return res.status(503).json({
+      error: `Authentication service unavailable (${err?.code || err?.message || 'unknown'}).`,
+      code: err?.code || 'SESSION_DB_ERROR',
+      detail: err?.message,
+    });
+  }
 });
 
 localAuthRouter.post('/change-password', credentialRateLimit, async (_req, res) => {
