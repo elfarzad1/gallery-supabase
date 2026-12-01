@@ -501,7 +501,8 @@ function appendServerLog(
     if (localAuthEnabled) {
       if (
         reqHost &&
-        (parsedOrigin.origin.toLowerCase() === `${reqProto}://${reqHost}` ||
+        (parsedOrigin.host.toLowerCase() === reqHost ||
+          parsedOrigin.origin.toLowerCase() === `${reqProto}://${reqHost}` ||
           parsedOrigin.origin.toLowerCase() === `${req.protocol}://${reqHost}`)
       ) {
         return true;
@@ -6110,7 +6111,8 @@ Return strictly JSON matching this structure:
       };
 
       if (process.env.NODE_ENV !== "production") {
-        const { createServer: createViteServer } = await import("vite");
+        const vitePkg = "vite";
+        const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
         const vite = await createViteServer({
           server: { middlewareMode: true, hmr: false },
           appType: "spa",
@@ -6126,7 +6128,7 @@ Return strictly JSON matching this structure:
         });
       }
 
-      const listenHost = process.env.APP_LISTEN_HOST || (localAuthEnabled ? "127.0.0.1" : "0.0.0.0");
+      const listenHost = process.env.APP_LISTEN_HOST || "0.0.0.0";
       const httpServer = app.listen(PORT, listenHost, () => {
         console.log(`Server running on http://${listenHost}:${PORT}`);
       });

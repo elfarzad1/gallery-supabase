@@ -75,6 +75,11 @@ if (localAuthEnabled) {
       }),
     } as unknown as pg.Pool;
   }
+  if (createdPool && typeof (createdPool as any).on === 'function') {
+    (createdPool as any).on('error', (err: Error) => {
+      console.warn('[AI Studio] PostgreSQL pool error — continuing without DB:', err?.message);
+    });
+  }
 }
 export const localPool = createdPool;
 
@@ -116,11 +121,11 @@ function consumeRateBucket(bucketMap: Map<string, number[]>, key: string, window
 
 function isLocalOriginAllowed(req: express.Request, origin: string): boolean {
   try {
-    const parsedOrigin = new URL(origin).origin;
-    const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
-    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
-    if (host && parsedOrigin === `${proto}://${host}`) return true;
-    if (host && parsedOrigin === `${req.protocol}://${host}`) return true;
+    const parsed = new URL(origin);
+    const parsedOrigin = parsed.origin;
+    const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
+    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+    if (host && (parsed.host.toLowerCase() === host || parsedOrigin.toLowerCase() === `${proto}://${host}` || parsedOrigin.toLowerCase() === `${req.protocol}://${host}`)) return true;
     const allowlist = (process.env.ALLOWED_ORIGINS || '')
       .split(',')
       .map(s => s.trim().replace(/\/+$/, ''))
