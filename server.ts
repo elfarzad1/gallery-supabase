@@ -71,7 +71,7 @@ app.disable("x-powered-by");
 app.set(
   "trust proxy",
   process.env.TRUST_PROXY_IP ||
-    (process.env.TRUST_PROXY === "1" || Boolean(process.env.VERCEL) || !localAuthEnabled ? 1 : false)
+    (process.env.TRUST_PROXY === "0" ? false : 1)
 );
 const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_SEO_MODEL = (process.env.GEMINI_SEO_MODEL || "").trim() || "gemini-4-hydrogen";
@@ -458,8 +458,14 @@ function appendServerLog(
     res.setHeader("Permissions-Policy", "geolocation=(), microphone=(), payment=(), usb=()");
     res.setHeader("X-DNS-Prefetch-Control", "off");
     if (localAuthEnabled) {
-      res.setHeader("X-Frame-Options", "SAMEORIGIN");
-      if (req.secure) res.setHeader("Strict-Transport-Security", "max-age=15552000");
+      const host = (req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase();
+      const isAiStudioPreviewHost =
+        host.endsWith(".run.app") || host.endsWith(".usercontent.goog") || host.includes("localhost") || host.startsWith("127.0.0.1");
+      if (!isAiStudioPreviewHost) {
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+      }
+      const isHttps = req.secure || (req.get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase() === "https";
+      if (isHttps) res.setHeader("Strict-Transport-Security", "max-age=15552000");
     }
     next();
   });
@@ -483,10 +489,6 @@ function appendServerLog(
       return true;
     }
 
-    if (localAuthEnabled) {
-      return normalized === `${req.protocol}://${req.get('host')}`;
-    }
-
     let parsedOrigin: URL;
     try {
       parsedOrigin = new URL(normalized);
@@ -494,7 +496,19 @@ function appendServerLog(
       return false;
     }
 
-    const reqHost = (req.get("x-forwarded-host") || req.get("host") || "").toLowerCase();
+    const reqHost = (req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase();
+    const reqProto = (req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim().toLowerCase();
+    if (localAuthEnabled) {
+      if (
+        reqHost &&
+        (parsedOrigin.origin.toLowerCase() === `${reqProto}://${reqHost}` ||
+          parsedOrigin.origin.toLowerCase() === `${req.protocol}://${reqHost}`)
+      ) {
+        return true;
+      }
+      return false;
+    }
+
     if (reqHost && parsedOrigin.host.toLowerCase() === reqHost) {
       return true;
     }
@@ -523,6 +537,7 @@ function appendServerLog(
     if (origin) {
       if (isOriginAllowed(req, origin)) {
         res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
         res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS, DELETE, PUT, PATCH");
         res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, X-Chunk-Sha256");
         res.setHeader("Access-Control-Max-Age", "600");
