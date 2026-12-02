@@ -91,6 +91,12 @@ test('normalizeGalleryPath and isKnownNonBrandPath handle gallery routes cleanly
   assert.equal(isKnownNonBrandPath('/about'), true);
   assert.equal(isKnownNonBrandPath('/contact'), true);
   assert.equal(isKnownNonBrandPath('/blog'), true);
+  assert.equal(isKnownNonBrandPath('/terms'), true);
+  assert.equal(isKnownNonBrandPath('/privacy'), true);
+  assert.equal(isKnownNonBrandPath('/return-policy'), true);
   assert.equal(isKnownNonBrandPath('/cart'), true);
+  assert.equal(RESERVED_GALLERY_SLUGS.has('terms'), true);
+  assert.equal(RESERVED_GALLERY_SLUGS.has('privacy'), true);
+  assert.equal(RESERVED_GALLERY_SLUGS.has('return-policy'), true);
   assert.equal(isKnownNonBrandPath('/custom-gallery-name'), false);
 });

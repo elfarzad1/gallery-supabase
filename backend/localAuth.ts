@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
+import { logger } from './logger';
 
 const scrypt = promisify(crypto.scrypt);
 const sessionDurationMs = 8 * 60 * 60 * 1000;
@@ -269,7 +270,7 @@ export async function changeLocalPassword(
     await client.query('COMMIT');
     return { session, hadPassword: Boolean(credRow), email: normalizedEmail, role: String(userRow.role) };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Change password rollback failed', rbErr));
     throw err;
   } finally {
     client.release();
@@ -333,7 +334,7 @@ export async function resetLocalPasswordByEmail(db: Pool, email: string, newPass
     await client.query('COMMIT');
     return { found: true as const, blocked: false as const, user: refreshed.rows[0] || userRow, session };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Reset password rollback failed', rbErr));
     throw err;
   } finally {
     client.release();
@@ -431,7 +432,7 @@ export async function activateLocalEmailAccount(db: Pool, email: string) {
     await client.query('COMMIT');
     return { found: true as const, blocked: false as const, user: updatedRes.rows[0] || userRow, session };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Activate email account rollback failed', rbErr));
     throw err;
   } finally {
     client.release();
@@ -502,7 +503,7 @@ export async function changeLocalEmail(db: Pool, userId: string, newEmail: strin
     await client.query('COMMIT');
     return { user: updatedUserRes.rows[0], session };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Change email rollback failed', rbErr));
     throw err;
   } finally {
     client.release();
@@ -561,7 +562,7 @@ export async function findOrCreatePhoneOtpUser(
     await client.query('COMMIT');
     return { blocked: false as const, user: userRow, session, isNewUser };
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Phone OTP user upsert rollback failed', rbErr));
     throw err;
   } finally {
     client.release();

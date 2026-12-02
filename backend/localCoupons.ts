@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
 import {
   calculateCouponDiscount,
   isValidCouponCodeFormat,
@@ -50,7 +51,8 @@ export function localCouponsRouter(pool: Pool) {
       );
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ coupons: result.rows.map(mapCouponRow) });
-    } catch {
+    } catch (err) {
+      logger.error('coupons.list_failed', 'Failed to list coupons', err);
       return res.status(503).json({ error: 'Coupons unavailable.' });
     }
   });
@@ -141,6 +143,7 @@ export function localCouponsRouter(pool: Pool) {
       if (err?.code === '23505') {
         return res.status(409).json({ error: 'این کد تخفیف قبلاً ثبت شده است.' });
       }
+      logger.error('coupons.create_failed', 'Failed to create coupon', err);
       return res.status(503).json({ error: 'ایجاد کد تخفیف ناموفق بود.' });
     }
   });
@@ -258,6 +261,7 @@ export function localCouponsRouter(pool: Pool) {
       if (err?.message === 'INVALID_TYPE') {
         return res.status(400).json({ error: 'نوع تخفیف نامعتبر است.' });
       }
+      logger.error('coupons.update_failed', 'Failed to update coupon', err, { couponId: req.params.id });
       return res.status(503).json({ error: 'بروزرسانی کد تخفیف ناموفق بود.' });
     }
   });
@@ -271,7 +275,8 @@ export function localCouponsRouter(pool: Pool) {
       const deleted = await pool.query('DELETE FROM public.coupons WHERE id = $1 RETURNING id', [req.params.id]);
       if (!deleted.rowCount) return res.sendStatus(404);
       return res.json({ ok: true });
-    } catch {
+    } catch (err) {
+      logger.error('coupons.delete_failed', 'Failed to delete coupon', err, { couponId: req.params.id });
       return res.status(503).json({ error: 'حذف کد تخفیف ناموفق بود.' });
     }
   });
@@ -351,7 +356,8 @@ export function localCouponsRouter(pool: Pool) {
         finalTotal: calc.finalTotal,
         cappedByMax: calc.cappedByMax,
       });
-    } catch {
+    } catch (err) {
+      logger.error('coupons.validate_failed', 'Failed to validate coupon', err);
       return res.status(503).json({ error: 'بررسی کد تخفیف ناموفق بود.' });
     }
   });

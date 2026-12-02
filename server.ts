@@ -9,12 +9,27 @@ import crypto from "node:crypto";
 import { ZipArchive } from "archiver";
 import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import {
+  clearAccountLoginLockout,
   localAuthEnabled,
   localAuthRouter,
   localPool,
   localSessionToken,
   setLocalSessionCookie,
 } from "./backend/localAuthRoutes";
+import {
+  checkActorUploadPolicy,
+  getTrustedClientIp,
+  isOriginAllowed as isSharedOriginAllowed,
+  isUnsafeSvgImage,
+  parsePositiveIntEnv,
+  resolveAppDataDir,
+} from "./backend/securityHelpers";
+import {
+  anonymizeIp,
+  getCurrentRequestId,
+  logger,
+  requestContextMiddleware,
+} from "./backend/logger";
 import {
   activateLocalEmailAccount,
   changeLocalEmail,
@@ -78,18 +93,12 @@ const GEMINI_SEO_MODEL = (process.env.GEMINI_SEO_MODEL || "").trim() || "gemini-
 const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
 const SEO_SITE_NAME_FA = (process.env.SEO_SITE_NAME_FA || "").trim() || "dotVisionX";
 const SEO_SITE_NAME_EN = (process.env.SEO_SITE_NAME_EN || "").trim() || "dotVisionX";
-const DATA_DIR = process.env.APP_DATA_DIR
-  ? path.resolve(process.env.APP_DATA_DIR)
-  : process.env.VERCEL
-  ? path.join("/tmp", "npv-data")
-  : localAuthEnabled
-  ? path.join(process.cwd(), ".local-data")
-  : process.cwd();
+const DATA_DIR = resolveAppDataDir(localAuthEnabled);
 if (process.env.APP_DATA_DIR || process.env.VERCEL || localAuthEnabled) {
   try {
     fs.mkdirSync(DATA_DIR, { recursive: true });
-  } catch {
-    // non-fatal on read-only environments
+  } catch (err) {
+    logger.warn("system.data_dir_mkdir_failed", "Non-fatal error ensuring data directory exists", err, { dataDir: DATA_DIR });
   }
 }
 
@@ -125,7 +134,7 @@ function getDiskEncryptionKey(): Buffer {
   return crypto.createHash("sha256").update(fallbackSeed).digest();
 }
 
-function writeEncryptedJsonFile(filePath: string, data: unknown): void {
+function buildEncryptedJsonPayload(data: unknown): string {
   const key = getDiskEncryptionKey();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
@@ -139,10 +148,27 @@ function writeEncryptedJsonFile(filePath: string, data: unknown): void {
     tag: tag.toString("base64"),
     ct: encrypted.toString("base64"),
   };
+  return JSON.stringify(envelope, null, 2);
+}
+
+function writeEncryptedJsonFile(filePath: string, data: unknown): void {
+  const serialized = buildEncryptedJsonPayload(data);
   try {
-    fs.writeFileSync(filePath, JSON.stringify(envelope, null, 2), { encoding: "utf-8", mode: 0o600 });
+    fs.writeFileSync(filePath, serialized, { encoding: "utf-8", mode: 0o600 });
   } catch (err) {
-    console.warn(`[Disk Persistence] Skipping write for ${path.basename(filePath)}:`, (err as Error)?.message);
+    logger.warn("disk.write_failed", `Skipping sync write for ${path.basename(filePath)}`, err);
+  }
+}
+
+async function writeEncryptedJsonFileAsync(filePath: string, data: unknown): Promise<void> {
+  const serialized = buildEncryptedJsonPayload(data);
+  const tempPath = `${filePath}.tmp-${process.pid}-${crypto.randomUUID()}`;
+  try {
+    await fs.promises.writeFile(tempPath, serialized, { encoding: "utf-8", mode: 0o600 });
+    await fs.promises.rename(tempPath, filePath);
+  } catch (err) {
+    await fs.promises.rm(tempPath, { force: true }).catch(() => {});
+    logger.warn("disk.async_write_failed", `Skipping async write for ${path.basename(filePath)}`, err);
   }
 }
 
@@ -393,6 +419,7 @@ interface ServerAuditLogEntry {
   id: string;
   createdAt: number;
   isoTimestamp: string;
+  requestId?: string;
   level: "info" | "warn" | "error";
   category: "auth" | "catalog" | "admin" | "chat" | "storage" | "order" | "review" | "system";
   action: string;
@@ -414,42 +441,75 @@ function loadServerLogsFromDisk(): ServerAuditLogEntry[] {
       return parsed.slice(0, MAX_SERVER_LOGS);
     }
   } catch (e) {
-    console.warn("Error reading server logs from disk:", e);
+    logger.warn("logs.disk_read_failed", "Error reading server logs from disk", e);
   }
   return [];
 }
 
-function saveServerLogsToDisk(logs: ServerAuditLogEntry[]) {
+let serverLogsDb: ServerAuditLogEntry[] = loadServerLogsFromDisk();
+let serverLogDirty = false;
+let serverLogFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let serverLogFlushChain: Promise<void> = Promise.resolve();
+
+function flushServerLogsSync(): void {
+  if (serverLogFlushTimer) {
+    clearTimeout(serverLogFlushTimer);
+    serverLogFlushTimer = null;
+  }
+  if (!serverLogDirty) return;
+  serverLogDirty = false;
   try {
-    writeEncryptedJsonFile(SERVER_LOGS_FILE, logs.slice(0, MAX_SERVER_LOGS));
+    writeEncryptedJsonFile(SERVER_LOGS_FILE, serverLogsDb.slice(0, MAX_SERVER_LOGS));
   } catch (e) {
-    console.warn("Error saving server logs to disk:", e);
+    logger.warn("logs.disk_sync_flush_failed", "Error flushing server logs synchronously", e);
   }
 }
 
-let serverLogsDb: ServerAuditLogEntry[] = loadServerLogsFromDisk();
+function scheduleServerLogsFlush(): void {
+  serverLogDirty = true;
+  if (serverLogFlushTimer) return;
+  serverLogFlushTimer = setTimeout(() => {
+    serverLogFlushTimer = null;
+    if (!serverLogDirty) return;
+    serverLogDirty = false;
+    const snapshot = serverLogsDb.slice(0, MAX_SERVER_LOGS);
+    serverLogFlushChain = serverLogFlushChain
+      .then(() => writeEncryptedJsonFileAsync(SERVER_LOGS_FILE, snapshot))
+      .catch((e) => {
+        logger.warn("logs.disk_async_flush_failed", "Error flushing server logs asynchronously", e);
+      });
+  }, 150);
+  if (typeof serverLogFlushTimer.unref === "function") {
+    serverLogFlushTimer.unref();
+  }
+}
 
 function appendServerLog(
   entry: Omit<ServerAuditLogEntry, "id" | "createdAt" | "isoTimestamp">,
   req?: express.Request
 ): ServerAuditLogEntry {
   const now = Date.now();
+  const reqWithId = req as (express.Request & { requestId?: string }) | undefined;
+  const rawIp = req ? getTrustedClientIp(req) : undefined;
   const fullEntry: ServerAuditLogEntry = {
     id: `srvlog-${now}-${Math.random().toString(36).substring(2, 7)}`,
     createdAt: now,
     isoTimestamp: new Date(now).toISOString(),
-    ip: req?.ip || req?.socket?.remoteAddress || undefined,
+    requestId: reqWithId?.requestId || getCurrentRequestId(),
+    ip: anonymizeIp(rawIp),
     ...entry,
   };
   serverLogsDb = [fullEntry, ...serverLogsDb].slice(0, MAX_SERVER_LOGS);
-  saveServerLogsToDisk(serverLogsDb);
+  scheduleServerLogsFlush();
   return fullEntry;
 }
 
 
   // ==========================================
-  // Phase B: Security Headers, Controlled CORS, Rate Limiter, SSRF Guard & Auth Middlewares
+  // Phase B: Request Context, Security Headers, Controlled CORS, Rate Limiter, SSRF Guard & Auth Middlewares
   // ==========================================
+
+  app.use(requestContextMiddleware);
 
   // 1) HTTP Security Headers Middleware (AI Studio & production iframe-compatible)
   app.use((req, res, next) => {
@@ -470,66 +530,9 @@ function appendServerLog(
     next();
   });
 
-  // 2) Controlled CORS Middleware (replaces wildcard *)
-  function parseAllowedOrigins(): string[] {
-    const raw = (process.env.ALLOWED_ORIGINS || "").trim();
-    if (!raw) return [];
-    return raw
-      .split(",")
-      .map((item) => item.trim().replace(/\/+$/, ""))
-      .filter(Boolean);
-  }
-
+  // 2) Controlled CORS Middleware (single shared source of truth with localAuthRoutes)
   function isOriginAllowed(req: express.Request, origin: string): boolean {
-    const normalized = origin.trim().replace(/\/+$/, "");
-    if (!normalized) return false;
-
-    const explicitAllowlist = parseAllowedOrigins();
-    if (explicitAllowlist.includes(normalized)) {
-      return true;
-    }
-
-    let parsedOrigin: URL;
-    try {
-      parsedOrigin = new URL(normalized);
-    } catch {
-      return false;
-    }
-
-    const reqHost = (req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim().toLowerCase();
-    const reqProto = (req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim().toLowerCase();
-    if (localAuthEnabled) {
-      if (
-        reqHost &&
-        (parsedOrigin.host.toLowerCase() === reqHost ||
-          parsedOrigin.origin.toLowerCase() === `${reqProto}://${reqHost}` ||
-          parsedOrigin.origin.toLowerCase() === `${req.protocol}://${reqHost}`)
-      ) {
-        return true;
-      }
-      return false;
-    }
-
-    if (reqHost && parsedOrigin.host.toLowerCase() === reqHost) {
-      return true;
-    }
-
-    const hostname = parsedOrigin.hostname.toLowerCase();
-    // Always allow local development origins
-    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]") {
-      return true;
-    }
-
-    // Allow AI Studio preview & Google Cloud Run preview iframes unless locked down strictly
-    if (
-      hostname.endsWith(".run.app") ||
-      hostname.endsWith(".usercontent.goog") ||
-      hostname === "aistudio.google.com"
-    ) {
-      return true;
-    }
-
-    return false;
+    return isSharedOriginAllowed(req, origin, localAuthEnabled);
   }
 
   app.use((req, res, next) => {
@@ -578,15 +581,7 @@ function appendServerLog(
   }
 
   function getClientIp(req: express.Request): string {
-    const trustProxy = Boolean(req.app?.get("trust proxy"));
-    if (trustProxy) {
-      const cfIp = typeof req.headers["cf-connecting-ip"] === "string" ? req.headers["cf-connecting-ip"].trim() : "";
-      if (cfIp && req.headers["cf-ray"] && net.isIP(cfIp)) {
-        return cfIp;
-      }
-      if (req.ip) return req.ip;
-    }
-    return req.ip || req.socket?.remoteAddress || "unknown";
+    return getTrustedClientIp(req);
   }
 
   function createRateLimiter(opts: RateLimitOptions): express.RequestHandler {
@@ -650,6 +645,29 @@ function appendServerLog(
     windowMs: 5 * 60_000,
     max: 20,
     keyPrefix: "ai-ops",
+  });
+  const orderWriteLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 25,
+    keyPrefix: "orders-write",
+    message: "تعداد درخواست‌های ثبت یا تغییر سفارش بیش از حد مجاز است. لطفاً چند لحظه بعد تلاش کنید.",
+  });
+  const couponEndpointLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 35,
+    keyPrefix: "coupons-ops",
+    message: "تعداد درخواست‌های بررسی یا تغییر کد تخفیف بیش از حد مجاز است. لطفاً چند لحظه بعد تلاش کنید.",
+  });
+  const storageUploadLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 60,
+    keyPrefix: "storage-ops",
+  });
+  const clientErrorReportLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 30,
+    keyPrefix: "client-errors",
+    message: "تعداد گزارش‌های خطای کلاینت بیش از حد مجاز است.",
   });
 
   // 4) SSRF Validation Helpers (Blocks loopback, private RFC1918, CGNAT, link-local / cloud metadata)
@@ -783,7 +801,7 @@ function appendServerLog(
         headers: {
           "User-Agent":
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-          Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+          Accept: "image/avif,image/webp,image/apng,image/png,image/jpeg,image/*;q=0.8",
         },
       });
 
@@ -811,8 +829,11 @@ function appendServerLog(
     }
 
     const rawContentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (isUnsafeSvgImage(rawContentType, currentUrl)) {
+      throw new SsrfBlockedError("فرمت SVG به دلایل امنیتی پشتیبانی نمی‌شود.", 415);
+    }
     const isImageMime = rawContentType.startsWith("image/");
-    const looksLikeImageExt = /\.(png|jpe?g|webp|gif|avif|bmp|svg)(\?|$)/i.test(currentUrl);
+    const looksLikeImageExt = /\.(png|jpe?g|webp|gif|avif|bmp)(\?|$)/i.test(currentUrl);
     if (!isImageMime && !(rawContentType === "application/octet-stream" && looksLikeImageExt)) {
       throw new SsrfBlockedError("فایل مقصد یک تصویر معتبر نیست.", 415);
     }
@@ -925,7 +946,8 @@ function appendServerLog(
             allowDirectChat: Boolean(profile.allow_direct_chat),
           },
         };
-      } catch {
+      } catch (err) {
+        logger.error("auth.resolve_session_failed", "Failed verifying local session in auth context", err);
         return { status: "misconfigured", error: "Local database is unavailable." };
       }
     }
@@ -1065,7 +1087,10 @@ function appendServerLog(
         if (!stat.isFile() || stat.size > CHAT_ATTACHMENT_MAX_BYTES) {
           return { ok: false, error: 'حجم تصویر در چت نباید بیشتر از ۱ مگابایت باشد.' };
         }
-      } catch {
+      } catch (err: any) {
+        if (err?.code !== "ENOENT") {
+          logger.warn("chat.attachment_stat_failed", "Failed validating chat attachment file", err, { ownerUid, fileName });
+        }
         return { ok: false, error: 'فایل تصویر پیوست‌شده یافت نشد.' };
       }
       return { ok: true, url: `/media/${ownerUid}/${fileName}` };
@@ -1078,9 +1103,10 @@ function appendServerLog(
     return { ok: false, error: 'فرمت آدرس تصویر پیوست معتبر نیست.' };
   }
 
-  // Middleware for body parsing
-  app.use(express.json({ limit: "25mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "25mb" }));
+  // Middleware for body parsing (scoped 15mb JSON limit only for furniture mask image payload, 1mb globally)
+  app.use("/api/detect-furniture-masks", express.json({ limit: "15mb" }));
+  app.use(express.json({ limit: "1mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
   if (localAuthEnabled) app.use('/api/local-auth', localAuthRouter);
   if (localAuthEnabled && localPool) app.use('/api/local-catalog/categories', localCategoriesRouter(localPool));
 
@@ -1106,10 +1132,24 @@ function appendServerLog(
   });
 
   if (localAuthEnabled && localPool) app.use('/api/local-catalog', localCatalogRouter(localPool));
-  if (localAuthEnabled && localPool) app.use('/api/local-orders', localOrdersRouter(localPool));
+  if (localAuthEnabled && localPool) {
+    app.use('/api/local-orders', (req, res, next) => {
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return orderWriteLimiter(req, res, next);
+      }
+      return next();
+    }, localOrdersRouter(localPool));
+  }
   if (localAuthEnabled && localPool) app.use('/api/local-reviews', localReviewsRouter(localPool));
   if (localAuthEnabled && localPool) app.use('/api/local-addresses', localAddressesRouter(localPool));
-  if (localAuthEnabled && localPool) app.use('/api/local-coupons', localCouponsRouter(localPool));
+  if (localAuthEnabled && localPool) {
+    app.use('/api/local-coupons', (req, res, next) => {
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+        return couponEndpointLimiter(req, res, next);
+      }
+      return next();
+    }, localCouponsRouter(localPool));
+  }
   if (localAuthEnabled && localPool) app.use('/api/local-questions', localQuestionsRouter(localPool));
   function detectPreviewImageExt(buf: Buffer): "jpg" | "png" | "webp" | null {
     if (buf.length >= 12 && buf.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpg";
@@ -1118,11 +1158,28 @@ function appendServerLog(
     return null;
   }
 
+  interface StorageActorContext extends AuthenticatedUser {
+    maxImageSizeMb?: number;
+    uploadLimit?: number;
+    sculptureArEnabled?: boolean;
+    sculptureArLimit?: number;
+    existingRegularCount?: number;
+    existingSculptureCount?: number;
+  }
+
   async function resolveSupabaseStorageActor(req: express.Request): Promise<
-    | { ok: true; actor: AuthenticatedUser | null }
+    | { ok: true; actor: StorageActorContext | null }
     | { ok: false; status: number; error: string }
   > {
+    const cfg = getSupabaseStorageConfig();
     if (!localAuthEnabled) {
+      if (process.env.NODE_ENV === "production" || cfg.enabled) {
+        return {
+          ok: false,
+          status: 401,
+          error: "برای آپلود یا مدیریت فایل‌ها ابتدا وارد حساب کاربری شوید.",
+        };
+      }
       return { ok: true, actor: null };
     }
     const resolved = await resolveAuthContext(req);
@@ -1136,22 +1193,81 @@ function appendServerLog(
     if (resolved.authUser.isSuspended) {
       return { ok: false, status: 403, error: "حساب کاربری شما مسدود شده است." };
     }
-    if (localPool && resolved.authUser.role === "seller") {
+    const actorCtx: StorageActorContext = { ...resolved.authUser };
+    if (localPool && actorCtx.role === "seller") {
       try {
-        const { rows } = await localPool.query(
-          "SELECT membership_expires_at, sculpture_ar_enabled FROM public.users WHERE uid = $1 LIMIT 1",
-          [resolved.authUser.uid]
-        );
+        const [{ rows }, countRes] = await Promise.all([
+          localPool.query(
+            "SELECT membership_expires_at, max_image_size_mb, upload_limit, sculpture_ar_enabled, sculpture_ar_limit FROM public.users WHERE uid = $1 LIMIT 1",
+            [actorCtx.uid]
+          ),
+          localPool.query(
+            `SELECT
+               COUNT(*) FILTER (WHERE COALESCE(c.base_type, p.category) = 'sculpture')::int AS sculpture_count,
+               COUNT(*) FILTER (WHERE COALESCE(c.base_type, p.category) <> 'sculpture')::int AS regular_count
+             FROM public.products p
+             LEFT JOIN public.categories c ON c.slug = COALESCE(NULLIF(p.category_slug, ''), p.category)
+             WHERE p.seller_id = $1`,
+            [actorCtx.uid]
+          ),
+        ]);
         const row = rows[0];
         if (row?.membership_expires_at && Number(row.membership_expires_at) < Date.now()) {
           return { ok: false, status: 403, error: "اعتبار عضویت غرفه به پایان رسیده است." };
         }
-        (resolved.authUser as any).__sculptureArEnabled = Boolean(row?.sculpture_ar_enabled);
-      } catch {
+        actorCtx.maxImageSizeMb = row?.max_image_size_mb != null ? Number(row.max_image_size_mb) : undefined;
+        actorCtx.uploadLimit = row?.upload_limit != null ? Number(row.upload_limit) : undefined;
+        actorCtx.sculptureArEnabled = Boolean(row?.sculpture_ar_enabled);
+        actorCtx.sculptureArLimit = row?.sculpture_ar_limit != null ? Number(row.sculpture_ar_limit) : 0;
+        actorCtx.existingRegularCount = Number(countRes.rows[0]?.regular_count ?? 0);
+        actorCtx.existingSculptureCount = Number(countRes.rows[0]?.sculpture_count ?? 0);
+      } catch (err) {
+        logger.error("storage.actor_policy_query_failed", "Failed loading seller storage quotas", err, { uid: actorCtx.uid });
         return { ok: false, status: 503, error: "خطا در بررسی وضعیت حساب کاربری." };
       }
     }
-    return { ok: true, actor: resolved.authUser };
+    return { ok: true, actor: actorCtx };
+  }
+
+  async function evaluateStorageActorUploadPolicy(
+    actor: StorageActorContext | null,
+    category: "catalog" | "chat-attachment" | "sculpture-glb",
+    sizeBytes: number,
+    rawPurpose: unknown,
+    rawProductId: unknown
+  ): Promise<{ ok: true; maxAllowedBytes?: number } | { ok: false; status: number; error: string }> {
+    if (!actor) {
+      return { ok: true };
+    }
+    let isEditingExistingOwnedProduct = false;
+    const productId = typeof rawProductId === "string" ? rawProductId.trim() : "";
+    if (productId && actor.role === "seller" && localPool) {
+      try {
+        const ownRes = await localPool.query(
+          "SELECT 1 FROM public.products WHERE id = $1 AND seller_id = $2 LIMIT 1",
+          [productId, actor.uid]
+        );
+        isEditingExistingOwnedProduct = Boolean(ownRes.rowCount);
+      } catch (err) {
+        logger.error("storage.product_ownership_check_failed", "Failed checking product ownership for upload policy", err, { productId });
+        return { ok: false, status: 503, error: "خطا در بررسی مالکیت اثر برای آپلود." };
+      }
+    }
+    const purposeStr = typeof rawPurpose === "string" ? rawPurpose.trim() : "";
+    return checkActorUploadPolicy({
+      role: actor.role,
+      category,
+      sizeBytes,
+      maxImageSizeMb: actor.maxImageSizeMb,
+      sculptureArEnabled: actor.sculptureArEnabled,
+      sculptureArLimit: actor.sculptureArLimit,
+      uploadLimit: actor.uploadLimit,
+      existingSculptureCount: actor.existingSculptureCount,
+      existingRegularCount: actor.existingRegularCount,
+      isEditingExistingOwnedProduct,
+      isProfileAsset: purposeStr === "profile-asset",
+      isSculptureCover: purposeStr === "sculpture-cover",
+    });
   }
 
   app.get("/api/storage/config", (_req, res) => {
@@ -1164,7 +1280,7 @@ function appendServerLog(
     });
   });
 
-  app.post("/api/storage/signed-upload", async (req, res) => {
+  app.post("/api/storage/signed-upload", storageUploadLimiter, async (req, res) => {
     if (req.get("x-requested-with") !== "XMLHttpRequest") {
       return res.status(403).json({ error: "Invalid upload request header." });
     }
@@ -1173,16 +1289,6 @@ function appendServerLog(
       return res.status(authCheck.status).json({ error: authCheck.error });
     }
     const actor = authCheck.actor;
-    const rawCat = typeof req.body?.category === "string" ? req.body.category.trim() : "catalog";
-    if (actor) {
-      if (actor.role === "visitor" && rawCat !== "chat-attachment") {
-        return res.status(403).json({ error: "آپلود فایل کاتالوگ فقط برای هنرمندان و مدیر مجاز است." });
-      }
-      if (rawCat === "sculpture-glb" && actor.role === "seller" && !(actor as any).__sculptureArEnabled) {
-        return res.status(403).json({ error: "امکان بارگذاری مدل سه‌بعدی مجسمه (GLB) برای حساب شما فعال نشده است." });
-      }
-    }
-
     const cfg = getSupabaseStorageConfig();
     if (!cfg.enabled) {
       return res.json({
@@ -1190,13 +1296,34 @@ function appendServerLog(
         bucket: cfg.bucket,
       });
     }
+
+    const rawCat = typeof req.body?.category === "string" ? req.body.category.trim() : "catalog";
+    const category =
+      rawCat === "chat-attachment"
+        ? "chat-attachment"
+        : rawCat === "sculpture-glb"
+        ? "sculpture-glb"
+        : "catalog";
+    const sizeBytes = Number(req.body?.sizeBytes);
+    const policy = await evaluateStorageActorUploadPolicy(
+      actor,
+      category,
+      Number.isFinite(sizeBytes) ? sizeBytes : 0,
+      req.body?.purpose,
+      req.body?.productId
+    );
+    if ("error" in policy) {
+      return res.status(policy.status).json({ error: policy.error });
+    }
+
     try {
-      const ownerScope = actor?.uid || (typeof req.body?.ownerScope === "string" ? req.body.ownerScope : "gallery");
+      const ownerScope = actor?.uid || "gallery";
       const result = await createSupabaseSignedUpload({
         category: req.body?.category,
         ext: req.body?.ext,
         sizeBytes: req.body?.sizeBytes,
         ownerScope,
+        maxBytesOverride: policy.maxAllowedBytes,
       });
       if ("error" in result) {
         return res.status(result.status).json({ error: result.error });
@@ -1209,6 +1336,7 @@ function appendServerLog(
 
   app.post(
     "/api/storage/upload",
+    storageUploadLimiter,
     express.raw({ type: "application/octet-stream", limit: "4mb" }),
     async (req, res) => {
       if (req.get("x-requested-with") !== "XMLHttpRequest") {
@@ -1234,13 +1362,15 @@ function appendServerLog(
           ? "sculpture-glb"
           : "catalog";
 
-      if (actor) {
-        if (actor.role === "visitor" && category !== "chat-attachment") {
-          return res.status(403).json({ error: "آپلود فایل کاتالوگ مجاز نیست." });
-        }
-        if (category === "sculpture-glb" && actor.role === "seller" && !(actor as any).__sculptureArEnabled) {
-          return res.status(403).json({ error: "امکان بارگذاری مدل سه‌بعدی مجسمه فعال نیست." });
-        }
+      const policy = await evaluateStorageActorUploadPolicy(
+        actor,
+        category,
+        req.body.length,
+        req.query.purpose,
+        req.query.productId
+      );
+      if ("error" in policy) {
+        return res.status(policy.status).json({ error: policy.error });
       }
 
       let ext: "jpg" | "png" | "webp" | "glb" | null = null;
@@ -1267,6 +1397,7 @@ function appendServerLog(
           ext,
           buffer: req.body,
           ownerScope: actor?.uid || "gallery",
+          maxBytesOverride: policy.maxAllowedBytes,
         });
         return res.status(201).json(uploaded);
       } catch (err: any) {
@@ -1275,7 +1406,7 @@ function appendServerLog(
     }
   );
 
-  app.delete("/api/storage/object", async (req, res) => {
+  app.delete("/api/storage/object", storageUploadLimiter, async (req, res) => {
     if (req.get("x-requested-with") !== "XMLHttpRequest") {
       return res.status(403).json({ error: "Invalid delete request header." });
     }
@@ -1308,7 +1439,8 @@ function appendServerLog(
           if (used.rowCount) {
             return res.status(409).json({ ok: false, error: "Asset is still in use." });
           }
-        } catch {
+        } catch (err) {
+          logger.error("storage.usage_check_failed", "Failed checking Supabase object references in database", err);
           return res.status(503).json({ ok: false, error: "خطا در بررسی استفاده فایل در دیتابیس." });
         }
       }
@@ -1370,7 +1502,8 @@ function appendServerLog(
           }
           await fs.promises.writeFile(targetPath, req.body, { flag: "wx", mode: 0o600 });
           return res.status(201).json({ url: `/media/preview/${fileName}`, sizeBytes: req.body.length });
-        } catch {
+        } catch (err) {
+          logger.error("preview_media.image_save_failed", "Failed saving preview image file", err);
           return res.status(503).json({ error: "ذخیره موقت تصویر با خطا مواجه شد." });
         }
       }
@@ -1417,7 +1550,8 @@ function appendServerLog(
           }
           await fs.promises.writeFile(targetPath, req.body, { flag: 'wx', mode: 0o600 });
           return res.status(201).json({ url: `/media/preview/${fileName}`, sizeBytes: req.body.length });
-        } catch {
+        } catch (err) {
+          logger.error("preview_media.glb_save_failed", "Failed saving preview GLB file", err);
           return res.status(503).json({ error: 'ذخیره فایل GLB با خطا مواجه شد.' });
         }
       }
@@ -1512,7 +1646,8 @@ function appendServerLog(
       }
       res.locals.chatSettings = { ccSellerChatsToAdmin: row?.cc_seller_chats_to_admin ?? true, updatedAt: Number(row?.updated_at || 0), sellerDirectChatMap, suspendedUsersMap };
       next();
-    } catch {
+    } catch (err) {
+      logger.error("chat.settings_middleware_failed", "Failed loading chat settings from PostgreSQL", err);
       return res.status(503).json({ error: 'Chat service unavailable.' });
     }
   });
@@ -1536,7 +1671,8 @@ function appendServerLog(
         message.attachmentUrl || null, message.attachmentExpiresAt ?? null, message.broadcastScope || null, message.broadcastTitle || null,
         message.createdAt, message.readByAdmin, message.readByUser, Boolean(message.readBySeller)]);
       return true;
-    } catch {
+    } catch (err) {
+      logger.error("chat.persist_failed", "Failed saving chat message to PostgreSQL", err, { threadId: message.threadId });
       res.status(503).json({ error: 'Chat message could not be saved.' });
       return false;
     }
@@ -1563,7 +1699,10 @@ function appendServerLog(
             ? await localPool.query('SELECT i.id, NULL::text AS user_id, i.product_id, i.product_title, i.category, i.tags, i.action, i.timestamp FROM public.interactions i JOIN public.products p ON p.id = i.product_id WHERE p.seller_id = $1 ORDER BY i.timestamp DESC LIMIT 10000', [authCtx.authUser.uid])
             : await localPool.query('SELECT * FROM public.interactions WHERE user_id = $1 ORDER BY timestamp DESC LIMIT 10000', [authCtx.authUser.uid]);
         return res.json({ interactions: result.rows });
-      } catch { return res.status(503).json({ error: 'Interactions unavailable.' }); }
+      } catch (err) {
+        logger.error("interactions.list_failed", "Failed loading interactions", err);
+        return res.status(503).json({ error: 'Interactions unavailable.' });
+      }
     });
     app.post('/api/local-interactions', async (req, res) => {
       const { authUser, suspendedError } = await resolveOptionalAuthUser(req);
@@ -1577,13 +1716,19 @@ function appendServerLog(
         const item = product.rows[0];
         await localPool.query('INSERT INTO public.interactions (id,user_id,product_id,product_title,category,tags,action,timestamp) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [`interaction-${crypto.randomUUID()}`, authUser?.uid || null, item.id, item.title_fa, item.category, item.tags || [], action, Date.now()]);
         return res.status(201).json({ status: 'success' });
-      } catch { return res.status(503).json({ error: 'Interaction could not be saved.' }); }
+      } catch (err) {
+        logger.error("interactions.create_failed", "Failed saving interaction", err, { productId, action });
+        return res.status(503).json({ error: 'Interaction could not be saved.' });
+      }
     });
     app.get('/api/local-hero', async (_req, res) => {
       try {
         if (!localPool) throw new Error('Database unavailable');
         return res.json({ slides: (await localPool.query('SELECT * FROM public.hero_slides ORDER BY sort_order, created_at')).rows });
-      } catch { return res.status(503).json({ error: 'Hero slides unavailable.' }); }
+      } catch (err) {
+        logger.error("hero.list_failed", "Failed loading hero slides", err);
+        return res.status(503).json({ error: 'Hero slides unavailable.' });
+      }
     });
     app.put('/api/local-hero/:id', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -1596,7 +1741,10 @@ function appendServerLog(
           ON CONFLICT (id) DO UPDATE SET label=EXCLUDED.label,title=EXCLUDED.title,description=EXCLUDED.description,action_label=EXCLUDED.action_label,target_type=EXCLUDED.target_type,target_value=EXCLUDED.target_value,image_url=EXCLUDED.image_url,overlay_enabled=EXCLUDED.overlay_enabled,overlay_color=EXCLUDED.overlay_color,sort_order=EXCLUDED.sort_order,is_active=EXCLUDED.is_active RETURNING *`,
           [req.params.id, String(slide.label || '').slice(0, 200), slide.title.trim(), String(slide.description || '').slice(0, 2000), String(slide.action_label || '').slice(0, 200), slide.target_type, String(slide.target_value || '').slice(0, 2000), slide.image_url, slide.overlay_enabled !== false, String(slide.overlay_color || '#14271e').slice(0, 30), slide.sort_order, slide.is_active !== false, Number.isSafeInteger(slide.created_at) ? slide.created_at : Date.now()]);
         return res.json({ slide: result.rows[0] });
-      } catch { return res.status(503).json({ error: 'Hero slide could not be saved.' }); }
+      } catch (err) {
+        logger.error("hero.save_failed", "Failed saving hero slide", err, { slideId: req.params.id });
+        return res.status(503).json({ error: 'Hero slide could not be saved.' });
+      }
     });
     app.delete('/api/local-hero/:id', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -1604,7 +1752,10 @@ function appendServerLog(
         if (!localPool) throw new Error('Database unavailable');
         const result = await localPool.query('DELETE FROM public.hero_slides WHERE id = $1 RETURNING id', [req.params.id]);
         return result.rowCount ? res.json({ status: 'success' }) : res.status(404).json({ error: 'Slide not found.' });
-      } catch { return res.status(503).json({ error: 'Hero slide could not be deleted.' }); }
+      } catch (err) {
+        logger.error("hero.delete_failed", "Failed deleting hero slide", err, { slideId: req.params.id });
+        return res.status(503).json({ error: 'Hero slide could not be deleted.' });
+      }
     });
     app.get('/api/local-contact', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -1612,7 +1763,10 @@ function appendServerLog(
         if (!localPool) throw new Error('Database unavailable');
         const result = await localPool.query('SELECT * FROM public.contact_messages ORDER BY created_at DESC LIMIT 1000');
         return res.json({ messages: result.rows });
-      } catch { return res.status(503).json({ error: 'Contact service unavailable.' }); }
+      } catch (err) {
+        logger.error("contact.list_failed", "Failed listing contact messages", err);
+        return res.status(503).json({ error: 'Contact service unavailable.' });
+      }
     });
     app.post('/api/local-contact', chatMessageLimiter, async (req, res) => {
       const { authUser, suspendedError } = await resolveOptionalAuthUser(req);
@@ -1627,7 +1781,10 @@ function appendServerLog(
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
           [id, authUser?.uid || guestChatId(req) || null, authUser?.displayName || name.trim(), authUser?.email || email || '', name.trim(), phone || '', email || '', message.trim(), type === 'price_inquiry' ? 'price_inquiry' : 'contact', productRef && typeof productRef === 'object' ? productRef : null]);
         return res.status(201).json({ message: result.rows[0] });
-      } catch { return res.status(503).json({ error: 'Contact message could not be saved.' }); }
+      } catch (err) {
+        logger.error("contact.create_failed", "Failed saving contact message", err);
+        return res.status(503).json({ error: 'Contact message could not be saved.' });
+      }
     });
     app.post('/api/local-contact/:id', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -1637,7 +1794,10 @@ function appendServerLog(
         if (!localPool) throw new Error('Database unavailable');
         const result = await localPool.query('UPDATE public.contact_messages SET status = $1, reply = CASE WHEN $1 = $2 THEN $3 ELSE reply END, replied_at = CASE WHEN $1 = $2 THEN $4 ELSE replied_at END WHERE id = $5 RETURNING id', [status, 'replied', reply || null, Date.now(), req.params.id]);
         return result.rowCount ? res.json({ status: 'success' }) : res.status(404).json({ error: 'Message not found.' });
-      } catch { return res.status(503).json({ error: 'Contact message could not be updated.' }); }
+      } catch (err) {
+        logger.error("contact.update_failed", "Failed updating contact message", err, { messageId: req.params.id });
+        return res.status(503).json({ error: 'Contact message could not be updated.' });
+      }
     });
     app.delete('/api/local-contact/:id', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -1645,7 +1805,10 @@ function appendServerLog(
         if (!localPool) throw new Error('Database unavailable');
         const result = await localPool.query('DELETE FROM public.contact_messages WHERE id = $1 RETURNING id', [req.params.id]);
         return result.rowCount ? res.json({ status: 'success' }) : res.status(404).json({ error: 'Message not found.' });
-      } catch { return res.status(503).json({ error: 'Contact message could not be deleted.' }); }
+      } catch (err) {
+        logger.error("contact.delete_failed", "Failed deleting contact message", err, { messageId: req.params.id });
+        return res.status(503).json({ error: 'Contact message could not be deleted.' });
+      }
     });
   }
   app.get("/api/health", async (_req, res) => {
@@ -1666,8 +1829,9 @@ function appendServerLog(
         console.error("[/api/health] PostgreSQL check failed:", { dbCode, dbError });
       }
     }
-    res.json({
-      status: "ok",
+    const isHealthy = !localAuthEnabled || dbConnected;
+    res.status(isHealthy ? 200 : 503).json({
+      status: isHealthy ? "ok" : "degraded",
       mode: localAuthEnabled ? "postgres" : "preview",
       nodeEnv: process.env.NODE_ENV,
       runtime: process.env.VERCEL ? "vercel-serverless" : "docker-node",
@@ -1682,9 +1846,12 @@ function appendServerLog(
   // ==========================================
   // Phase C: Mobile OTP Authentication Endpoints (Anti-SMS-Bombing + Constant-Time Verification)
   // ==========================================
+  const PHONE_OTP_ENABLED = process.env.PHONE_OTP_ENABLED === "true";
   const OTP_TTL_MS = 120_000; // 2 minutes expiry
   const OTP_COOLDOWN_MS = 60_000; // 60 seconds between requests for the same phone
   const OTP_HOURLY_MAX = 5; // max 5 codes per hour per phone
+  const OTP_DAILY_PHONE_MAX = parsePositiveIntEnv(process.env.OTP_DAILY_PHONE_MAX, 10);
+  const OTP_DAILY_GLOBAL_MAX = parsePositiveIntEnv(process.env.OTP_DAILY_GLOBAL_MAX, 500);
   const OTP_MAX_ATTEMPTS = 5;
   const OTP_HASH_SECRET = (
     process.env.OTP_HASH_SECRET ||
@@ -1759,6 +1926,8 @@ function appendServerLog(
 
   const otpMemoryStore = new Map<string, OtpChallengeRecord>();
   const otpHourlyHistory = new Map<string, number[]>();
+  const otpDailyPhoneHistory = new Map<string, number[]>();
+  let otpDailyGlobalHistory: number[] = [];
 
   function toAsciiDigits(input: string): string {
     return input
@@ -1997,6 +2166,8 @@ function appendServerLog(
   ): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number; reason: string }> {
     const now = Date.now();
     const oneHourAgo = now - 60 * 60_000;
+    const oneDayAgo = now - 24 * 60 * 60_000;
+    const isPhoneSmsChallenge = !challengeKey.startsWith("email:") && !challengeKey.startsWith("pwreset:");
     let recentTimestamps: number[] = [];
 
     if (localAuthEnabled && localPool) {
@@ -2027,6 +2198,57 @@ function appendServerLog(
         retryAfterSec: 900,
         reason: "سقف مجاز دریافت کد تایید در یک ساعت تکمیل شده است. لطفاً بعداً تلاش کنید.",
       };
+    }
+
+    if (isPhoneSmsChallenge) {
+      if (localAuthEnabled && localPool) {
+        const [phoneDailyRes, globalDailyRes] = await Promise.all([
+          localPool.query(
+            `SELECT COUNT(*)::int AS count FROM public.otp_challenges
+             WHERE phone_e164 = $1 AND created_at >= $2`,
+            [challengeKey, oneDayAgo]
+          ),
+          localPool.query(
+            `SELECT COUNT(*)::int AS count FROM public.otp_challenges
+             WHERE created_at >= $1
+               AND phone_e164 NOT LIKE 'email:%'
+               AND phone_e164 NOT LIKE 'pwreset:%'`,
+            [oneDayAgo]
+          ),
+        ]);
+        if (Number(phoneDailyRes.rows[0]?.count ?? 0) >= OTP_DAILY_PHONE_MAX) {
+          return {
+            allowed: false,
+            retryAfterSec: 3600,
+            reason: "سقف مجاز دریافت کد تایید پیامکی برای این شماره در ۲۴ ساعت تکمیل شده است.",
+          };
+        }
+        if (Number(globalDailyRes.rows[0]?.count ?? 0) >= OTP_DAILY_GLOBAL_MAX) {
+          return {
+            allowed: false,
+            retryAfterSec: 3600,
+            reason: "ظرفیت ارسال پیامک روزانه سیستم موقتاً تکمیل شده است. لطفاً از ورود با ایمیل استفاده کنید.",
+          };
+        }
+      } else {
+        otpDailyGlobalHistory = otpDailyGlobalHistory.filter((ts) => ts >= oneDayAgo);
+        const dailyPhone = (otpDailyPhoneHistory.get(challengeKey) || []).filter((ts) => ts >= oneDayAgo);
+        otpDailyPhoneHistory.set(challengeKey, dailyPhone);
+        if (dailyPhone.length >= OTP_DAILY_PHONE_MAX) {
+          return {
+            allowed: false,
+            retryAfterSec: 3600,
+            reason: "سقف مجاز دریافت کد تایید پیامکی برای این شماره در ۲۴ ساعت تکمیل شده است.",
+          };
+        }
+        if (otpDailyGlobalHistory.length >= OTP_DAILY_GLOBAL_MAX) {
+          return {
+            allowed: false,
+            retryAfterSec: 3600,
+            reason: "ظرفیت ارسال پیامک روزانه سیستم موقتاً تکمیل شده است. لطفاً از ورود با ایمیل استفاده کنید.",
+          };
+        }
+      }
     }
 
     return { allowed: true };
@@ -2078,6 +2300,11 @@ function appendServerLog(
   }
 
   app.post("/api/auth/otp/request", otpRequestLimiter, async (req, res) => {
+    if (!PHONE_OTP_ENABLED) {
+      return res.status(403).json({
+        error: "ورود با کد تایید پیامکی در حال حاضر غیرفعال است. لطفاً از ورود با ایمیل استفاده کنید.",
+      });
+    }
     try {
       const phone = normalizeMobileNumber(req.body?.phone);
       if (!phone) {
@@ -2139,6 +2366,14 @@ function appendServerLog(
           now,
           ...(otpHourlyHistory.get(phone.e164) || []).filter((ts) => ts >= now - 3600_000),
         ]);
+        otpDailyPhoneHistory.set(phone.e164, [
+          now,
+          ...(otpDailyPhoneHistory.get(phone.e164) || []).filter((ts) => ts >= now - 24 * 3600_000),
+        ]);
+        otpDailyGlobalHistory = [
+          now,
+          ...otpDailyGlobalHistory.filter((ts) => ts >= now - 24 * 3600_000),
+        ];
       }
 
       appendServerLog(
@@ -2174,6 +2409,11 @@ function appendServerLog(
   });
 
   app.post("/api/auth/otp/verify", otpVerifyLimiter, async (req, res) => {
+    if (!PHONE_OTP_ENABLED) {
+      return res.status(403).json({
+        error: "ورود با کد تایید پیامکی در حال حاضر غیرفعال است. لطفاً از ورود با ایمیل استفاده کنید.",
+      });
+    }
     try {
       const phone = normalizeMobileNumber(req.body?.phone);
       const rawCode = toAsciiDigits(String(req.body?.code || "")).replace(/\D/g, "");
@@ -3112,6 +3352,7 @@ function appendServerLog(
         });
       }
 
+      clearAccountLoginLockout(emailInfo.email);
       setLocalSessionCookie(req, res, resetResult.session.token, resetResult.session.expiresAt);
       appendServerLog(
         {
@@ -3453,6 +3694,54 @@ function appendServerLog(
     res.json({ status: "success" });
   });
 
+  app.post("/api/client-errors", clientErrorReportLimiter, async (req, res) => {
+    const { message, name, stack, componentStack, url, source } = req.body || {};
+    if (typeof message !== "string" || !message.trim()) {
+      return res.status(400).json({ error: "Error message is required." });
+    }
+
+    const { authUser } = await resolveOptionalAuthUser(req);
+    const safeSource =
+      source === "error-boundary" || source === "window-error" || source === "unhandled-rejection"
+        ? source
+        : "client";
+    const safeName = typeof name === "string" ? name.trim().slice(0, 100) : "ClientError";
+    const safeMessage = message.trim().slice(0, 500);
+    const safeUrl = typeof url === "string" ? url.trim().slice(0, 400) : undefined;
+    const safeStack = typeof stack === "string" ? stack.slice(0, 2000) : undefined;
+    const safeComponentStack =
+      typeof componentStack === "string" ? componentStack.slice(0, 1500) : undefined;
+
+    logger.error("client.runtime_error", safeMessage, undefined, {
+      source: safeSource,
+      name: safeName,
+      url: safeUrl,
+      actorId: authUser?.uid || "guest",
+      ...(safeStack ? { stack: safeStack } : {}),
+      ...(safeComponentStack ? { componentStack: safeComponentStack } : {}),
+    });
+
+    appendServerLog(
+      {
+        level: "error",
+        category: "system",
+        action: "CLIENT_RUNTIME_ERROR",
+        message: `[${safeSource}] ${safeName}: ${safeMessage}`,
+        actorId: authUser?.uid || "guest",
+        actorName: authUser?.displayName,
+        actorRole: authUser?.role || "guest",
+        metadata: {
+          source: safeSource,
+          url: safeUrl,
+        },
+      },
+      req
+    );
+
+    const requestId = (req as express.Request & { requestId?: string }).requestId || getCurrentRequestId();
+    return res.status(202).json({ status: "accepted", requestId });
+  });
+
   // SSRF-Hardened Image Proxy Endpoint for canvas/AR textures on approved external hosts
   app.get("/api/proxy-image", proxyImageLimiter, async (req, res) => {
     try {
@@ -3589,7 +3878,10 @@ Sitemap: ${baseUrl}/sitemap.xml
         productUrls = sitemapProducts.map((prod) =>
           `<url><loc>${escapeXml(baseUrl)}${escapeXml(productPath(prod, sellerProfiles, sitemapProducts))}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`
         );
-      } catch { return res.status(503).send('Sitemap unavailable.'); }
+      } catch (err) {
+        logger.error("seo.sitemap_failed", "Failed building dynamic sitemap XML", err);
+        return res.status(503).send('Sitemap unavailable.');
+      }
     }
 
     const articleUrls = sitemapArticles.map(art =>
@@ -3601,6 +3893,9 @@ Sitemap: ${baseUrl}/sitemap.xml
       `<url><loc>${escapeXml(baseUrl)}/dotgallery</loc><lastmod>${now}</lastmod><changefreq>daily</changefreq><priority>0.95</priority></url>`,
       `<url><loc>${escapeXml(baseUrl)}/about</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
       `<url><loc>${escapeXml(baseUrl)}/contact</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
+      `<url><loc>${escapeXml(baseUrl)}/terms</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
+      `<url><loc>${escapeXml(baseUrl)}/privacy</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
+      `<url><loc>${escapeXml(baseUrl)}/return-policy</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
       `<url><loc>${escapeXml(baseUrl)}/blog</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.85</priority></url>`,
       ...categorySlugs.map(cat => `<url><loc>${escapeXml(baseUrl)}/dotgallery/dotvisionx/${encodeURIComponent(cat)}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`),
       ...categorySlugs.map(cat => `<url><loc>${escapeXml(baseUrl)}/${encodeURIComponent(cat)}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
@@ -3629,8 +3924,8 @@ Sitemap: ${baseUrl}/sitemap.xml
       try {
         const rows = await localPool.query("SELECT id, slug, title_fa, summary_fa, article_data FROM public.magazine_articles ORDER BY created_at DESC LIMIT 30");
         feedArticles = rows.rows.map((row: any) => row.article_data || { id: row.id, slug: row.slug, titleFa: row.title_fa, summaryFa: row.summary_fa });
-      } catch {
-        // Fallback to cached articles if DB read temporarily unavailable
+      } catch (err) {
+        logger.warn("seo.rss_db_fallback", "Falling back to cached articles for RSS feed after PostgreSQL read failure", err);
       }
     }
 
@@ -3968,6 +4263,9 @@ ${articleItems.join("\n")}
         { loc: `${baseUrl}/dotgallery`, changefreq: "daily", priority: "0.95" },
         { loc: `${baseUrl}/about`, changefreq: "monthly", priority: "0.7" },
         { loc: `${baseUrl}/contact`, changefreq: "monthly", priority: "0.7" },
+        { loc: `${baseUrl}/terms`, changefreq: "monthly", priority: "0.6" },
+        { loc: `${baseUrl}/privacy`, changefreq: "monthly", priority: "0.6" },
+        { loc: `${baseUrl}/return-policy`, changefreq: "monthly", priority: "0.6" },
         { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.85" },
         ...sitemapCategorySlugs.map((cat) => ({ loc: `${baseUrl}/dotgallery/dotvisionx/${encodeURIComponent(cat)}`, changefreq: "daily", priority: "0.9" })),
         ...studioSlugs.map((st) => ({ loc: `${baseUrl}/${st}`, changefreq: "weekly", priority: "0.8" })),
@@ -3994,7 +4292,7 @@ ${articleItems.join("\n")}
         robotsText,
         sitemapSummary: {
           totalUrls: sitemapEntries.length,
-          staticUrls: 5 + studioSlugs.length,
+          staticUrls: 8 + studioSlugs.length,
           categoryUrls: sitemapCategorySlugs.length,
           storeUrls: sitemapStoreIds.length,
           productUrls: sitemapProductIds.length,
@@ -4339,7 +4637,8 @@ ${articleItems.join("\n")}
             publishedAt: row.published_at,
           }
         );
-      } catch {
+      } catch (err) {
+        logger.error("articles.list_failed", "Failed loading magazine articles from PostgreSQL", err);
         return res.status(503).json({ error: "Articles unavailable." });
       }
     }
@@ -4423,7 +4722,8 @@ ${articleItems.join("\n")}
         if (!result.rowCount) {
           return res.status(404).json({ error: "Article not found." });
         }
-      } catch {
+      } catch (err) {
+        logger.error("articles.delete_failed", "Failed deleting magazine article", err, { articleId: id });
         return res.status(503).json({ error: "Article could not be deleted." });
       }
     } else {
@@ -4479,7 +4779,10 @@ ${articleItems.join("\n")}
       try {
         if (!localPool) throw new Error('Database unavailable');
         await localPool.query("INSERT INTO public.chat_settings (id, cc_seller_chats_to_admin, updated_at) VALUES ('default', $1, $2) ON CONFLICT (id) DO UPDATE SET cc_seller_chats_to_admin = EXCLUDED.cc_seller_chats_to_admin, updated_at = EXCLUDED.updated_at", [updatedSettings.ccSellerChatsToAdmin, updatedSettings.updatedAt]);
-      } catch { return res.status(503).json({ error: 'Chat settings could not be saved.' }); }
+      } catch (err) {
+        logger.error("chat.settings_save_failed", "Failed saving chat settings", err);
+        return res.status(503).json({ error: 'Chat settings could not be saved.' });
+      }
     } else {
       chatSettingsDb = updatedSettings;
       saveChatSettingsToDisk(chatSettingsDb);
@@ -4633,7 +4936,8 @@ ${articleItems.join("\n")}
         try {
           const seller = await localPool.query("SELECT allow_direct_chat, is_suspended FROM public.users WHERE uid = $1 AND role = 'seller'", [rawSellerId]);
           sellerAllowsChat = Boolean(seller.rows[0]?.allow_direct_chat && !seller.rows[0]?.is_suspended);
-        } catch {
+        } catch (err) {
+          logger.error("chat.seller_access_check_failed", "Failed verifying seller direct chat permission", err, { sellerId: rawSellerId });
           return res.status(503).json({ error: 'امکان بررسی دسترسی گالری وجود ندارد.' });
         }
       } else if (hasExplicitPolicy) {
@@ -5175,7 +5479,10 @@ ${articleItems.join("\n")}
           if (!localPool) throw new Error('Database unavailable');
           const column = effectiveRole === 'admin' ? 'read_by_admin' : effectiveRole === 'seller' ? 'read_by_seller' : 'read_by_user';
           await localPool.query(`UPDATE public.chat_messages SET ${column} = true WHERE thread_id = $1`, [trimmedThreadId]);
-        } catch { return res.status(503).json({ error: 'Chat read status could not be saved.' }); }
+        } catch (err) {
+          logger.error("chat.read_status_save_failed", "Failed persisting chat read receipt", err, { threadId: trimmedThreadId });
+          return res.status(503).json({ error: 'Chat read status could not be saved.' });
+        }
       } else saveChatToDisk(chatMessagesDb);
     }
 
@@ -5219,8 +5526,8 @@ ${articleItems.join("\n")}
           liveStores = storesRes.rows.map((r: any) => String(r.display_name || '').trim()).filter(Boolean);
           liveCategories = catsRes.rows.map((r: any) => String(r.name_fa || '').trim()).filter(Boolean);
           liveProducts = prodsRes.rows.map((r: any) => String(r.title_fa || '').trim()).filter(Boolean);
-        } catch {
-          // Graceful fallback to request catalogContext if DB query fails
+        } catch (err) {
+          logger.warn("seo.catalog_context_fallback", "Falling back to request catalogContext for SEO article generation", err);
         }
       }
 
@@ -5786,7 +6093,8 @@ Return strictly JSON matching this structure:
         try {
           const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8"));
           return { exists: true, encrypted: parsed?.__npv_enc === "aes-256-gcm" };
-        } catch {
+        } catch (err) {
+          logger.warn("security_readiness.disk_check_failed", "Failed reading encrypted disk file metadata", err, { file: path.basename(filePath) });
           return { exists: true, encrypted: false };
         }
       };
@@ -5832,7 +6140,8 @@ Return strictly JSON matching this structure:
                AND column_name IN ('request_key_hash', 'request_fingerprint')`
           );
           dbStatus.orderIdempotencyReady = Number(colCheck.rows[0]?.cnt || 0) === 2;
-        } catch {
+        } catch (err) {
+          logger.warn("security_readiness.db_probe_failed", "Database probe failed during readiness check", err);
           dbStatus.postgresConnected = false;
         }
       }
@@ -5865,9 +6174,46 @@ Return strictly JSON matching this structure:
         dbStatus,
       });
     } catch (err: any) {
+      logger.error("security_readiness.failed", "Security readiness check failed", err);
       return res.status(500).json({ error: err?.message || "خطا در بررسی وضعیت امنیتی سرور." });
     }
   });
+
+  const centralErrorMiddleware: express.ErrorRequestHandler = (err, req, res, next) => {
+    const requestId = (req as express.Request & { requestId?: string }).requestId || getCurrentRequestId();
+    if (res.headersSent) {
+      return next(err);
+    }
+    if (err instanceof SyntaxError && (err as any).status === 400 && "body" in err) {
+      logger.warn("http.invalid_json", "Rejected malformed JSON request body", err, { path: req.originalUrl || req.path });
+      return res.status(400).json({
+        code: "INVALID_JSON",
+        error: "ساختار JSON درخواست نامعتبر است.",
+        requestId,
+      });
+    }
+    if (err?.type === "entity.too.large" || err?.status === 413 || err?.statusCode === 413) {
+      logger.warn("http.payload_too_large", "Rejected oversized request payload", err, { path: req.originalUrl || req.path });
+      return res.status(413).json({
+        code: "PAYLOAD_TOO_LARGE",
+        error: "حجم داده‌های ارسالی بیش از حد مجاز است.",
+        requestId,
+      });
+    }
+    const status = Number(err?.statusCode || err?.status || 500);
+    const safeStatus = Number.isInteger(status) && status >= 400 && status < 600 ? status : 500;
+    logger.error("http.unhandled_error", "Unhandled Express request error", err, {
+      status: safeStatus,
+      path: req.originalUrl || req.path,
+    });
+    return res.status(safeStatus).json({
+      code: safeStatus >= 500 ? "INTERNAL_SERVER_ERROR" : "REQUEST_ERROR",
+      error: safeStatus >= 500 ? "خطای غیرمنتظره در سرور رخ داد. لطفاً لحظاتی دیگر تلاش کنید." : (err?.message || "درخواست نامعتبر است."),
+      requestId,
+    });
+  };
+
+  app.use("/api", centralErrorMiddleware);
 
   // Vite middleware for development & listener setup (disabled inside Vercel serverless)
   if (!process.env.VERCEL && (process.env.NODE_ENV !== "production" || process.env.DISABLE_SERVER_LISTEN !== "1")) {
@@ -5930,6 +6276,13 @@ Return strictly JSON matching this structure:
           ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS return_admin_note text;
           ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS return_requested_at bigint;
           ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS return_resolved_at bigint;
+          ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS payment_method text;
+          ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS receipt_number text;
+          ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS shipping_latitude double precision;
+          ALTER TABLE IF EXISTS public.orders ADD COLUMN IF NOT EXISTS shipping_longitude double precision;
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_receipt_number_unique
+            ON public.orders(receipt_number)
+            WHERE receipt_number IS NOT NULL AND btrim(receipt_number) <> '';
           CREATE TABLE IF NOT EXISTS public.user_addresses (
             id text PRIMARY KEY,
             user_id text NOT NULL,
@@ -5940,10 +6293,14 @@ Return strictly JSON matching this structure:
             city text NOT NULL DEFAULT 'تهران',
             address text NOT NULL,
             postal_code text,
+            latitude double precision,
+            longitude double precision,
             is_default boolean NOT NULL DEFAULT false,
             created_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint,
             updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
           );
+          ALTER TABLE IF EXISTS public.user_addresses ADD COLUMN IF NOT EXISTS latitude double precision;
+          ALTER TABLE IF EXISTS public.user_addresses ADD COLUMN IF NOT EXISTS longitude double precision;
           CREATE INDEX IF NOT EXISTS idx_user_addresses_user_id ON public.user_addresses(user_id, is_default DESC, updated_at DESC);
           CREATE TABLE IF NOT EXISTS public.coupons (
             id text PRIMARY KEY,
@@ -6117,14 +6474,43 @@ Return strictly JSON matching this structure:
         });
       }
 
+      app.use(centralErrorMiddleware);
+
       const listenHost = process.env.APP_LISTEN_HOST || "0.0.0.0";
       const httpServer = app.listen(PORT, listenHost, () => {
-        console.log(`Server running on http://${listenHost}:${PORT}`);
+        logger.info("server.listening", `Server running on http://${listenHost}:${PORT}`, { listenHost, port: PORT });
       });
       httpServer.keepAliveTimeout = 65_000;
       httpServer.headersTimeout = 66_000;
       httpServer.requestTimeout = 300_000;
-    })();
+
+      const handleGracefulShutdown = (signal: string) => {
+        logger.info("process.shutdown_signal", `Received ${signal}; flushing logs and closing HTTP server`);
+        flushServerLogsSync();
+        httpServer.close(() => {
+          process.exit(0);
+        });
+        setTimeout(() => process.exit(0), 3000).unref();
+      };
+      process.once("SIGINT", () => handleGracefulShutdown("SIGINT"));
+      process.once("SIGTERM", () => handleGracefulShutdown("SIGTERM"));
+    })().catch((startupErr) => {
+      logger.error("server.startup_failed", "Failed during server startup initialization", startupErr);
+      flushServerLogsSync();
+    });
+  }
+
+  const globalHandlersKey = "__npv_global_process_handlers_registered__";
+  if (!(globalThis as any)[globalHandlersKey]) {
+    (globalThis as any)[globalHandlersKey] = true;
+    process.on("unhandledRejection", (reason) => {
+      logger.error("process.unhandled_rejection", "Unhandled Promise rejection captured", reason);
+      flushServerLogsSync();
+    });
+    process.on("uncaughtException", (err) => {
+      logger.error("process.uncaught_exception", "Uncaught exception captured", err);
+      flushServerLogsSync();
+    });
   }
 
 export default app;

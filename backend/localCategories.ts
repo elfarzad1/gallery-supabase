@@ -2,6 +2,7 @@ import express from 'express';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
 
 const columns = ['id', 'slug', 'name_fa', 'name_en', 'description_fa', 'description_en', 'base_type', 'filters_config', 'hashtags', 'materials_config', 'cover_image', 'sort_order', 'is_active', 'price_inquiry_only', 'show_last_price_on_inquiry', 'unit_label_fa', 'unit_label_en', 'max_order_qty', 'has_size_variants', 'created_at'] as const;
 const bases = ['rug', 'table-rug', 'sculpture'];
@@ -13,7 +14,10 @@ export function localCategoriesRouter(pool: Pool) {
     try {
       const { rows } = await pool.query('SELECT * FROM public.categories ORDER BY sort_order, id');
       return res.json({ categories: rows });
-    } catch { return res.status(503).json({ error: 'Category service unavailable.' }); }
+    } catch (err) {
+      logger.error('categories.list_failed', 'Failed to list categories', err);
+      return res.status(503).json({ error: 'Category service unavailable.' });
+    }
   });
   router.use(async (req, res, next) => {
     try {
@@ -21,7 +25,10 @@ export function localCategoriesRouter(pool: Pool) {
       if (!user) return res.status(401).json({ error: 'Authentication required.' });
       if (user.role !== 'admin') return res.status(403).json({ error: 'Administrator required.' });
       next();
-    } catch { return res.status(503).json({ error: 'Authentication service unavailable.' }); }
+    } catch (err) {
+      logger.error('categories.auth_failed', 'Failed to resolve admin session for categories', err);
+      return res.status(503).json({ error: 'Authentication service unavailable.' });
+    }
   });
   router.put('/:id', async (req, res) => {
     const category = req.body;
@@ -61,7 +68,10 @@ export function localCategoriesRouter(pool: Pool) {
     const values = columns.map(column => ['filters_config', 'hashtags', 'materials_config'].includes(column) ? JSON.stringify(normalizedCategory[column]) : normalizedCategory[column] ?? null);
     const placeholders = columns.map((_, index) => `$${index + 1}`).join(', ');
     const updates = columns.filter(column => column !== 'id' && column !== 'created_at').map(column => `${column} = EXCLUDED.${column}`).join(', ');
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('categories.db_connect_failed', 'Failed to acquire PostgreSQL connection for category save', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       await client.query('BEGIN');
@@ -107,8 +117,9 @@ export function localCategoriesRouter(pool: Pool) {
       await client.query('COMMIT');
       return res.json({ category: result.rows[0], previousSlug: oldSlug });
     } catch (error: any) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('categories.rollback_failed', 'Category rollback failed', rbErr));
       if (error?.code === '23505') return res.status(409).json({ error: 'این آدرس (Slug) قبلاً برای دسته‌بندی دیگری ثبت شده است.' });
+      logger.error('categories.save_failed', 'Failed to save category', error, { categoryId: req.params.id });
       return res.status(503).json({ error: 'Category could not be saved.' });
     } finally {
       client.release();
@@ -121,7 +132,10 @@ export function localCategoriesRouter(pool: Pool) {
         AND NOT EXISTS (SELECT 1 FROM public.products p WHERE COALESCE(p.category_slug, p.category) = c.slug) RETURNING c.id`, [req.params.id]);
       if (!result.rowCount) return res.status(409).json({ error: 'Category does not exist or is used by products.' });
       return res.json({ ok: true });
-    } catch { return res.status(503).json({ error: 'Category could not be deleted.' }); }
+    } catch (err) {
+      logger.error('categories.delete_failed', 'Failed to delete category', err, { categoryId: req.params.id });
+      return res.status(503).json({ error: 'Category could not be deleted.' });
+    }
   });
   return router;
 }

@@ -201,6 +201,7 @@ export function EditProductModal({
         );
         const result = await uploadImageWithDetails(file, titleEn || titleFa || 'edited-product', {
           maxBytes,
+          productId: product.id,
         });
         setImageUrl(result.url);
         if (exceededCeiling) {
@@ -244,7 +245,7 @@ export function EditProductModal({
           ? `در حال آپلود مدل سه‌بعدی (${formatGlbSizeMb(file.size)})...`
           : `Uploading 3D GLB model (${formatGlbSizeMb(file.size)})...`
       );
-      const res = await uploadGlbWithDetails(file);
+      const res = await uploadGlbWithDetails(file, { productId: product.id });
       setGlbFileUrl(res.url);
       setGlbFileSizeBytes(res.sizeBytes);
       setStatusMsg(

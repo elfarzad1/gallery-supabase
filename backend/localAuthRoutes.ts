@@ -1,5 +1,4 @@
 import express from 'express';
-import net from 'node:net';
 import pg from 'pg';
 import {
   assertUniqueStoreName,
@@ -9,6 +8,13 @@ import {
   resolveLocalSession,
   revokeLocalSession,
 } from './localAuth';
+import {
+  AccountLockoutTracker,
+  getTrustedClientIp,
+  isOriginAllowed,
+  parsePositiveIntEnv,
+} from './securityHelpers';
+import { logger } from './logger';
 
 function resolveDatabaseConnectionString(): string {
   const raw = (
@@ -27,7 +33,8 @@ function normalizePostgresSslUrl(rawUrl: string): string {
       parsed.searchParams.delete('sslmode');
     }
     return parsed.toString();
-  } catch {
+  } catch (err) {
+    logger.warn('local_auth.ssl_url_parse_failed', 'Could not parse Postgres connection URL for SSL normalization', err);
     return rawUrl;
   }
 }
@@ -37,6 +44,7 @@ export const localAuthEnabled =
 
 let createdPool: pg.Pool | null = null;
 if (localAuthEnabled) {
+  const statementTimeoutMs = parsePositiveIntEnv(process.env.PG_STATEMENT_TIMEOUT_MS, 15_000);
   try {
     const connectionString = resolveDatabaseConnectionString();
     const maxConnections = process.env.VERCEL ? 3 : 10;
@@ -44,14 +52,19 @@ if (localAuthEnabled) {
       const isLocalDb = /(?:localhost|127\.0\.0\.1|::1)/i.test(connectionString);
       const useSsl = process.env.DB_SSL === 'true' || (!isLocalDb && process.env.DB_SSL !== 'false');
       let parsedHost = 'unknown';
-      try { parsedHost = new URL(connectionString).host; } catch {}
-      console.log('[LocalAuth] Initializing pg.Pool', { parsedHost, useSsl, maxConnections, vercel: Boolean(process.env.VERCEL) });
+      try {
+        parsedHost = new URL(connectionString).host;
+      } catch (err) {
+        logger.warn('local_auth.connection_url_host_parse_failed', 'Could not parse Postgres host from connection URL', err);
+      }
+      logger.info('local_auth.pool_init', 'Initializing pg.Pool', { parsedHost, useSsl, maxConnections, statementTimeoutMs, vercel: Boolean(process.env.VERCEL) });
       createdPool = new pg.Pool({
         connectionString: useSsl ? normalizePostgresSslUrl(connectionString) : connectionString,
         ssl: useSsl ? { rejectUnauthorized: false } : undefined,
         max: maxConnections,
         idleTimeoutMillis: 20_000,
         connectionTimeoutMillis: 10_000,
+        statement_timeout: statementTimeoutMs,
       });
     } else {
       const host = process.env.KAFPOOSH_DB_HOST || '127.0.0.1';
@@ -67,21 +80,16 @@ if (localAuthEnabled) {
         max: maxConnections,
         idleTimeoutMillis: 20_000,
         connectionTimeoutMillis: 10_000,
+        statement_timeout: statementTimeoutMs,
       });
     }
   } catch (err) {
-    console.warn('[AI Studio] PostgreSQL Pool not connected — using mock', err);
-    createdPool = {
-      query: async () => ({ rows: [], rowCount: 0 }),
-      connect: async () => ({
-        query: async () => ({ rows: [], rowCount: 0 }),
-        release: () => {},
-      }),
-    } as unknown as pg.Pool;
+    logger.error('local_auth.pool_init_failed', 'Failed to initialize PostgreSQL Pool; routes will return 503', err);
+    createdPool = null;
   }
-  if (createdPool && typeof (createdPool as any).on === 'function') {
-    (createdPool as any).on('error', (err: Error) => {
-      console.warn('[AI Studio] PostgreSQL pool error — continuing without DB:', err?.message);
+  if (createdPool && typeof createdPool.on === 'function') {
+    createdPool.on('error', (err: Error) => {
+      logger.warn('local_auth.pool_background_error', 'PostgreSQL pool background error', err);
     });
   }
 }
@@ -94,15 +102,7 @@ export function localSessionToken(req: express.Request): string {
 }
 
 function getAuthClientIp(req: express.Request): string {
-  const trustProxy = Boolean(req.app?.get('trust proxy'));
-  if (trustProxy) {
-    const cfIp = typeof req.headers['cf-connecting-ip'] === 'string' ? req.headers['cf-connecting-ip'].trim() : '';
-    if (cfIp && req.headers['cf-ray'] && net.isIP(cfIp)) {
-      return cfIp;
-    }
-    if (req.ip) return req.ip;
-  }
-  return req.socket.remoteAddress || req.ip || 'unknown';
+  return getTrustedClientIp(req);
 }
 
 function consumeRateBucket(bucketMap: Map<string, number[]>, key: string, windowMs: number, max: number): boolean {
@@ -123,26 +123,18 @@ function consumeRateBucket(bucketMap: Map<string, number[]>, key: string, window
   return true;
 }
 
-function isLocalOriginAllowed(req: express.Request, origin: string): boolean {
-  try {
-    const parsed = new URL(origin);
-    const parsedOrigin = parsed.origin;
-    const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
-    const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim().toLowerCase();
-    if (host && (parsed.host.toLowerCase() === host || parsedOrigin.toLowerCase() === `${proto}://${host}` || parsedOrigin.toLowerCase() === `${req.protocol}://${host}`)) return true;
-    const allowlist = (process.env.ALLOWED_ORIGINS || '')
-      .split(',')
-      .map(s => s.trim().replace(/\/+$/, ''))
-      .filter(Boolean);
-    return allowlist.includes(parsedOrigin);
-  } catch {
-    return false;
-  }
-}
-
 export const localAuthRouter = express.Router();
 const credentialAttempts = new Map<string, number[]>();
 const adminActionAttempts = new Map<string, number[]>();
+const loginAccountLockout = new AccountLockoutTracker({
+  windowMs: 15 * 60_000,
+  maxFailures: 5,
+  lockoutMs: 15 * 60_000,
+});
+
+export function clearAccountLoginLockout(email: string): void {
+  loginAccountLockout.reset(email);
+}
 
 function credentialRateLimit(req: express.Request, res: express.Response, next: express.NextFunction) {
   const key = `${req.path}:${getAuthClientIp(req)}`;
@@ -157,8 +149,8 @@ localAuthRouter.use((req, res, next) => {
   if (!localPool) return res.status(503).json({ error: 'Local authentication is not enabled.' });
   if (req.method !== 'GET') {
     const origin = req.get('origin');
-    if (origin && !isLocalOriginAllowed(req, origin)) {
-      console.warn('[LocalAuth] Blocked origin:', {
+    if (origin && !isOriginAllowed(req, origin, localAuthEnabled)) {
+      logger.warn('local_auth.origin_blocked', 'Blocked disallowed origin on local-auth mutation', undefined, {
         origin,
         host: req.get('host'),
         xForwardedHost: req.get('x-forwarded-host'),
@@ -190,16 +182,36 @@ localAuthRouter.post('/login', credentialRateLimit, async (req, res) => {
   if (!localPool) return res.sendStatus(503);
   const { email, password } = req.body || {};
   if (typeof email !== 'string' || typeof password !== 'string') return res.status(400).json({ error: 'Invalid credentials.' });
+  const normalizedEmail = email.trim().toLowerCase();
+  const lockStatus = loginAccountLockout.isLocked(normalizedEmail);
+  if (lockStatus.locked) {
+    res.setHeader('Retry-After', String(lockStatus.retryAfterSec));
+    return res.status(429).json({
+      error: `به دلیل تلاش‌های ناموفق متوالی، ورود به این حساب موقتاً قفل شده است. لطفاً ${Math.ceil(lockStatus.retryAfterSec / 60)} دقیقه دیگر تلاش کنید.`,
+      retryAfterSec: lockStatus.retryAfterSec,
+    });
+  }
   try {
     const session = await authenticatePassword(localPool, email, password).catch(err => {
       if (err?.message === 'Invalid email') return null;
       throw err;
     });
-    if (!session) return res.status(401).json({ error: 'Invalid credentials or account unavailable.' });
+    if (!session) {
+      const failure = loginAccountLockout.recordFailure(normalizedEmail);
+      if (failure.locked) {
+        res.setHeader('Retry-After', String(failure.retryAfterSec));
+        return res.status(429).json({
+          error: `به دلیل ۵ بار ورود ناموفق، دسترسی این حساب به مدت ۱۵ دقیقه قفل شد.`,
+          retryAfterSec: failure.retryAfterSec,
+        });
+      }
+      return res.status(401).json({ error: 'Invalid credentials or account unavailable.' });
+    }
+    loginAccountLockout.reset(normalizedEmail);
     setSessionCookie(req, res, session.token, session.expiresAt);
     return res.json({ user: await resolveLocalSession(localPool, session.token) });
   } catch (err: any) {
-    console.error('[LocalAuth /login] Error:', { code: err?.code, message: err?.message });
+    logger.error('local_auth.login_failed', 'Login route failed unexpectedly', err);
     return res.status(503).json({
       error: `Authentication service unavailable (${err?.code || err?.message || 'unknown'}).`,
       code: err?.code || 'AUTH_DB_ERROR',
@@ -220,7 +232,7 @@ localAuthRouter.get('/session', async (req, res) => {
       adminEmailLocked: Boolean(getAllowedAdminEmail()),
     });
   } catch (err: any) {
-    console.error('[LocalAuth /session] Error:', { code: err?.code, message: err?.message });
+    logger.error('local_auth.session_failed', 'Session lookup failed unexpectedly', err);
     return res.status(503).json({
       error: `Authentication service unavailable (${err?.code || err?.message || 'unknown'}).`,
       code: err?.code || 'SESSION_DB_ERROR',
@@ -250,7 +262,10 @@ localAuthRouter.post('/logout', async (req, res) => {
       path: '/',
     } as any);
     return res.json({ ok: true });
-  } catch { return res.status(503).json({ error: 'Authentication service unavailable.' }); }
+  } catch (err) {
+    logger.error('local_auth.logout_failed', 'Logout failed unexpectedly', err);
+    return res.status(503).json({ error: 'Authentication service unavailable.' });
+  }
 });
 
 localAuthRouter.get('/users', async (req, res) => {
@@ -261,7 +276,10 @@ localAuthRouter.get('/users', async (req, res) => {
     if (admin.role !== 'admin') return res.sendStatus(403);
     const { rows } = await localPool.query('SELECT * FROM public.users ORDER BY created_at DESC LIMIT 1000');
     return res.json({ users: rows });
-  } catch { return res.status(503).json({ error: 'User service unavailable.' }); }
+  } catch (err) {
+    logger.error('local_auth.users_list_failed', 'Failed to load users list', err);
+    return res.status(503).json({ error: 'User service unavailable.' });
+  }
 });
 
 const adminProfileFields = ['display_name', 'display_name_en', 'allowed_categories', 'max_image_size_mb', 'upload_limit', 'max_collections', 'membership_expires_at', 'is_suspended', 'ban_reason', 'allow_direct_chat', 'location', 'company_logo', 'company_slogan', 'company_description', 'custom_menu_config', 'default_language', 'store_sort_order', 'sculpture_ar_enabled', 'sculpture_ar_limit'];
@@ -328,7 +346,7 @@ localAuthRouter.post('/users/:uid/profile', async (req, res) => {
       await client.query('COMMIT');
       return res.json({ user: updated.rows[0] });
     } catch (error: any) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Profile update rollback failed', rbErr));
       if (error?.code === 'DUPLICATE_STORE_NAME') {
         return res.status(409).json({ error: error.message });
       }
@@ -339,6 +357,7 @@ localAuthRouter.post('/users/:uid/profile', async (req, res) => {
     if (err?.code === 'DUPLICATE_STORE_NAME') {
       return res.status(409).json({ error: err.message });
     }
+    logger.error('local_auth.profile_update_failed', 'Failed to update user profile', err, { targetUid: req.params.uid });
     return res.status(503).json({ error: 'Profile could not be updated.' });
   }
 });
@@ -369,7 +388,7 @@ localAuthRouter.post('/users/:uid/role', async (req, res) => {
       await client.query('COMMIT');
       return res.json({ ok: true });
     } catch (error: any) {
-      await client.query('ROLLBACK').catch(() => {});
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('local_auth.rollback_failed', 'Role update rollback failed', rbErr));
       if (error?.code === 'DUPLICATE_STORE_NAME') {
         return res.status(409).json({ error: error.message });
       }
@@ -381,6 +400,7 @@ localAuthRouter.post('/users/:uid/role', async (req, res) => {
     if (err?.code === 'DUPLICATE_STORE_NAME') {
       return res.status(409).json({ error: err.message });
     }
+    logger.error('local_auth.role_update_failed', 'Failed to update user role', err, { targetUid: req.params.uid });
     return res.status(503).json({ error: 'User service unavailable.' });
   }
 });

@@ -5,14 +5,17 @@ import {
   BookOpen,
   Camera,
   Compass,
+  FileText,
   Grid2X2,
   Home,
   Images,
   Info,
   Layers3,
+  Lock,
   Menu,
   MessageSquare,
   Phone,
+  RotateCcw,
   Search,
   ShoppingBag,
   Sparkles,
@@ -46,11 +49,17 @@ const INFO_LINKS = [
   { path: '/about', label: 'درباره گالری', icon: Info },
   { path: '/contact', label: 'تماس با ما', icon: Phone },
   { path: '/blog', label: 'مجله هنر', icon: BookOpen },
+  { path: '/terms', label: 'قوانین و مقررات', icon: FileText },
+  { path: '/privacy', label: 'حریم خصوصی', icon: Lock },
+  { path: '/return-policy', label: 'شرایط مرجوعی', icon: RotateCcw },
 ];
 
 function getCurrentRouteLabel(pathname: string, categories: CategoryDefinition[]): string {
   if (pathname === '/about' || pathname === '/about/') return 'درباره گالری';
   if (pathname === '/contact' || pathname === '/contact/') return 'تماس با ما';
+  if (pathname === '/terms' || pathname === '/terms/') return 'قوانین و مقررات';
+  if (pathname === '/privacy' || pathname === '/privacy/') return 'حریم خصوصی';
+  if (pathname === '/return-policy' || pathname === '/return-policy/') return 'شرایط مرجوعی و لغو';
   if (pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/')) return 'مجله هنر';
   if (pathname === '/artists' || pathname === '/artists/' || pathname === '/dotgallery/artists' || pathname === '/dotgallery/artists/') return 'هنرمندان و نگارخانه‌ها';
   if (pathname === '/dotgallery' || pathname === '/dotgallery/' || pathname === '/decor' || pathname === '/decor/') return 'دات‌گالری · کاتالوگ آثار';
@@ -601,7 +610,7 @@ export default function GlobalNavigation() {
                   {/* Website Info Pages */}
                   <div className="space-y-2">
                     <p className="text-[11px] font-black text-[#6E675F]">آشنایی و ارتباط با گالری</p>
-                    <nav className="grid grid-cols-3 gap-2 text-xs font-bold">
+                    <nav className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-bold">
                       {INFO_LINKS.map((item) => {
                         const Icon = item.icon;
                         const isActive =

@@ -371,6 +371,21 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
               </div>
             </section>
           )}
+
+          <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
+            <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
+            <nav className="flex flex-wrap items-center gap-5 font-bold">
+              <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
+                {isFa ? 'قوانین و مقررات' : 'Terms'}
+              </a>
+              <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
+                {isFa ? 'حریم خصوصی' : 'Privacy'}
+              </a>
+              <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
+                {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
+              </a>
+            </nav>
+          </footer>
         </article>
       </div>
     );
@@ -605,6 +620,24 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             </button>
           </div>
         )}
+
+        <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
+          <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
+          <nav className="flex flex-wrap items-center gap-5 font-bold">
+            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'قوانین و مقررات' : 'Terms'}
+            </a>
+            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'حریم خصوصی' : 'Privacy'}
+            </a>
+            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
+            </a>
+            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'درباره گالری' : 'About'}
+            </a>
+          </nav>
+        </footer>
       </main>
     </div>
   );

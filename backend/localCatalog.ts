@@ -5,6 +5,13 @@ import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { resolveAppDataDir } from './securityHelpers';
+import { logger } from './logger';
+import {
+  extractSupabaseObjectPathFromPublicUrl,
+  getSupabaseStorageConfig,
+  verifySupabaseGlbObjectSize,
+} from './supabaseStorage';
 
 const productFields = ['title_fa', 'title_en', 'description_fa', 'description_en', 'image_url', 'glb_file_url', 'glb_file_size_bytes', 'category', 'category_slug', 'collection_id', 'tags', 'color', 'material', 'price', 'width', 'height', 'stock_status', 'out_of_stock_at', 'renewal_deadline_at', 'has_nudity', 'discount_percent', 'discount_starts_at', 'discount_ends_at', 'discount_updated_at', 'unit_label_fa', 'unit_label_en', 'max_order_qty', 'size_variants'];
 const collectionFields = ['name_fa', 'name_en', 'slug', 'description', 'sort_order', 'discount_percent', 'discount_starts_at', 'discount_ends_at', 'discount_updated_at'];
@@ -14,7 +21,7 @@ const SAFE_PUBLIC_GLB_RE = /^\/models\/([a-zA-Z0-9._-]+\.glb)$/i;
 async function resolveAuthoritativeGlbSizeBytes(glbUrl: string | null | undefined, clientSize?: number | null): Promise<number | null> {
   if (!glbUrl || typeof glbUrl !== 'string') return null;
   const trimmed = glbUrl.trim();
-  const dataDir = process.env.APP_DATA_DIR ? path.resolve(process.env.APP_DATA_DIR) : path.join(process.cwd(), '.local-data');
+  const dataDir = resolveAppDataDir(true);
   const mediaMatch = trimmed.match(SAFE_MEDIA_GLB_RE);
   if (mediaMatch) {
     const uploadsRoot = path.resolve(dataDir, 'uploads');
@@ -35,8 +42,14 @@ async function resolveAuthoritativeGlbSizeBytes(glbUrl: string | null | undefine
     }
     return null;
   }
-  if (/^https:\/\//i.test(trimmed) && typeof clientSize === 'number' && Number.isSafeInteger(clientSize) && clientSize > 0) {
-    return clientSize;
+  if (/^https:\/\//i.test(trimmed)) {
+    const supaCfg = getSupabaseStorageConfig();
+    if (supaCfg.enabled && extractSupabaseObjectPathFromPublicUrl(trimmed, supaCfg.url, supaCfg.bucket)) {
+      return await verifySupabaseGlbObjectSize(trimmed);
+    }
+    if (typeof clientSize === 'number' && Number.isSafeInteger(clientSize) && clientSize > 0 && clientSize <= 50 * 1024 * 1024) {
+      return clientSize;
+    }
   }
   return null;
 }
@@ -153,11 +166,18 @@ export function localCatalogRouter(pool: Pool) {
     try {
       const result = await pool.query("SELECT uid, display_name, display_name_en, role, allow_direct_chat, company_logo, company_slogan, company_description, location, COALESCE(store_sort_order, 1000) AS store_sort_order, created_at FROM public.users WHERE role = 'seller' AND NOT is_suspended ORDER BY COALESCE(store_sort_order, 1000) ASC, created_at ASC");
       return res.json({ sellers: result.rows });
-    } catch { return res.status(503).json({ error: 'Seller service unavailable.' }); }
+    } catch (err) {
+      logger.error('catalog.sellers_failed', 'Failed to load sellers list', err);
+      return res.status(503).json({ error: 'Seller service unavailable.' });
+    }
   });
   router.get('/collections', async (_req, res) => {
-    try { return res.json({ collections: (await pool.query('SELECT * FROM public.store_collections ORDER BY sort_order, id')).rows }); }
-    catch { return res.status(503).json({ error: 'Collection service unavailable.' }); }
+    try {
+      return res.json({ collections: (await pool.query('SELECT * FROM public.store_collections ORDER BY sort_order, id')).rows });
+    } catch (err) {
+      logger.error('catalog.collections_failed', 'Failed to load collections list', err);
+      return res.status(503).json({ error: 'Collection service unavailable.' });
+    }
   });
   router.use(async (req, res, next) => {
     try {
@@ -166,7 +186,10 @@ export function localCatalogRouter(pool: Pool) {
       if (user.role !== 'admin' && user.role !== 'seller') return res.status(403).json({ error: 'Seller or administrator required.' });
       res.locals.actor = user;
       next();
-    } catch { return res.status(503).json({ error: 'Authentication service unavailable.' }); }
+    } catch (err) {
+      logger.error('catalog.auth_failed', 'Failed to verify catalog actor session', err);
+      return res.status(503).json({ error: 'Authentication service unavailable.' });
+    }
   });
   router.post('/collections', async (req, res) => {
     const actor = res.locals.actor;
@@ -174,7 +197,10 @@ export function localCatalogRouter(pool: Pool) {
     if (!validCollection(data) || !data.name_fa?.trim() || !data.slug?.trim()) return res.status(400).json({ error: 'Invalid collection.' });
     normalizeIncomingDiscountFields(data);
     const owner = actor.role === 'admin' && typeof sellerId === 'string' && sellerId !== 'system-preset' ? sellerId : actor.uid;
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('catalog.db_connect_failed', 'Failed to acquire PostgreSQL connection for collection create', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       await client.query('BEGIN');
@@ -188,7 +214,15 @@ export function localCatalogRouter(pool: Pool) {
       );
       await client.query('COMMIT');
       return res.status(201).json({ collection: result.rows[0] });
-    } catch (error: any) { await client.query('ROLLBACK'); return res.status(error?.code === '23505' ? 409 : 503).json({ error: 'Collection could not be saved.' }); }
+    } catch (error: any) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('catalog.rollback_failed', 'Collection rollback failed', rbErr));
+      if (error?.code === '23505') {
+        logger.warn('catalog.collection_conflict', 'Collection slug conflict', error);
+        return res.status(409).json({ error: 'Collection could not be saved.' });
+      }
+      logger.error('catalog.collection_create_failed', 'Failed to create collection', error);
+      return res.status(503).json({ error: 'Collection could not be saved.' });
+    }
     finally { client.release(); }
   });
   router.put('/collections/:id', async (req, res) => {
@@ -200,10 +234,20 @@ export function localCatalogRouter(pool: Pool) {
       const result = await pool.query(`UPDATE public.store_collections SET ${keys.map((key, index) => `${key} = $${index + 1}`).join(', ')} WHERE id = $${keys.length + 1} AND ($${keys.length + 2} = 'admin' OR seller_id = $${keys.length + 3}) RETURNING *`, [...keys.map(key => data[key]), req.params.id, res.locals.actor.role, res.locals.actor.uid]);
       if (!result.rowCount) return res.status(404).json({ error: 'Collection unavailable.' });
       return res.json({ collection: result.rows[0] });
-    } catch (error: any) { return res.status(error?.code === '23505' ? 409 : 503).json({ error: 'Collection could not be updated.' }); }
+    } catch (error: any) {
+      if (error?.code === '23505') {
+        logger.warn('catalog.collection_conflict', 'Collection update conflict', error, { collectionId: req.params.id });
+        return res.status(409).json({ error: 'Collection could not be updated.' });
+      }
+      logger.error('catalog.collection_update_failed', 'Failed to update collection', error, { collectionId: req.params.id });
+      return res.status(503).json({ error: 'Collection could not be updated.' });
+    }
   });
   router.delete('/collections/:id', async (req, res) => {
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('catalog.db_connect_failed', 'Failed to acquire PostgreSQL connection for collection delete', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       await client.query('BEGIN');
@@ -212,7 +256,11 @@ export function localCatalogRouter(pool: Pool) {
       await client.query('UPDATE public.products SET collection_id = NULL WHERE collection_id = $1', [req.params.id]);
       await client.query('COMMIT');
       return res.json({ ok: true });
-    } catch { await client.query('ROLLBACK'); return res.status(503).json({ error: 'Collection could not be deleted.' }); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('catalog.rollback_failed', 'Collection delete rollback failed', rbErr));
+      logger.error('catalog.collection_delete_failed', 'Failed to delete collection', err, { collectionId: req.params.id });
+      return res.status(503).json({ error: 'Collection could not be deleted.' });
+    }
     finally { client.release(); }
   });
   router.post('/products', async (req, res) => {
@@ -223,7 +271,10 @@ export function localCatalogRouter(pool: Pool) {
     data.title_en = data.title_en.trim();
     normalizeIncomingDiscountFields(data);
     const owner = actor.role === 'admin' && typeof sellerId === 'string' && sellerId !== 'system-preset' ? sellerId : actor.uid;
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('catalog.db_connect_failed', 'Failed to acquire PostgreSQL connection for product create', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       await client.query('BEGIN');
@@ -312,7 +363,11 @@ export function localCatalogRouter(pool: Pool) {
       const result = await client.query(`INSERT INTO public.products (id, seller_id, seller_name, seller_name_en, approved, ${keys.join(', ')}) VALUES ($1,$2,$3,$4,$5,${keys.map((_, index) => `$${index + 6}`).join(', ')}) RETURNING *`, [crypto.randomUUID(), owner, profile.display_name, profile.display_name_en, actor.role === 'admin', ...serializedValues]);
       await client.query('COMMIT');
       return res.status(201).json({ product: result.rows[0] });
-    } catch { await client.query('ROLLBACK'); return res.status(503).json({ error: 'Product could not be saved.' }); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('catalog.rollback_failed', 'Product create rollback failed', rbErr));
+      logger.error('catalog.product_create_failed', 'Failed to create product', err);
+      return res.status(503).json({ error: 'Product could not be saved.' });
+    }
     finally { client.release(); }
   });
   router.put('/products/:id', async (req, res) => {
@@ -322,7 +377,10 @@ export function localCatalogRouter(pool: Pool) {
     if ('title_fa' in data && typeof data.title_fa === 'string') data.title_fa = data.title_fa.trim();
     if ('title_en' in data && typeof data.title_en === 'string') data.title_en = data.title_en.trim();
     normalizeIncomingDiscountFields(data);
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('catalog.db_connect_failed', 'Failed to acquire PostgreSQL connection for product update', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       await client.query('BEGIN');
@@ -406,7 +464,11 @@ export function localCatalogRouter(pool: Pool) {
       const updated = await client.query(`UPDATE public.products SET ${keys.map((key, index) => `${key} = $${index + 1}`).join(', ')} WHERE id = $${keys.length + 1} RETURNING *`, [...serializedValues, req.params.id]);
       await client.query('COMMIT');
       return res.json({ product: updated.rows[0] });
-    } catch { await client.query('ROLLBACK'); return res.status(503).json({ error: 'Product could not be updated.' }); }
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('catalog.rollback_failed', 'Product update rollback failed', rbErr));
+      logger.error('catalog.product_update_failed', 'Failed to update product', err, { productId: req.params.id });
+      return res.status(503).json({ error: 'Product could not be updated.' });
+    }
     finally { client.release(); }
   });
   router.delete('/products/:id', async (req, res) => {
@@ -414,7 +476,10 @@ export function localCatalogRouter(pool: Pool) {
       const result = await pool.query("DELETE FROM public.products WHERE id = $1 AND ($2 = 'admin' OR seller_id = $3) RETURNING id", [req.params.id, res.locals.actor.role, res.locals.actor.uid]);
       if (!result.rowCount) return res.status(404).json({ error: 'Product unavailable.' });
       return res.json({ ok: true });
-    } catch { return res.status(503).json({ error: 'Product could not be deleted.' }); }
+    } catch (err) {
+      logger.error('catalog.product_delete_failed', 'Failed to delete product', err, { productId: req.params.id });
+      return res.status(503).json({ error: 'Product could not be deleted.' });
+    }
   });
   return router;
 }

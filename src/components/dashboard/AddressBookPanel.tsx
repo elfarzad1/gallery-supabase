@@ -4,6 +4,8 @@ import { useAuth } from '../../contexts/AuthContext';
 import { UserAddress } from '../../types/database';
 import { secureGetItem, secureSetItem } from '../../utils/secureStorage';
 import { showAppToast, requestAppConfirm } from '../common/Toast';
+import AddressLocationMap from '../common/AddressLocationMap';
+import { validateShippingDetails } from '../../utils/orderValidation';
 
 interface AddressBookPanelProps {
   language: 'fa' | 'en';
@@ -41,6 +43,8 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
   const [city, setCity] = useState('تهران');
   const [address, setAddress] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
   const [isDefault, setIsDefault] = useState(true);
 
   const previewStorageKey = user ? `npv_addresses_${user.uid}` : '';
@@ -85,6 +89,8 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
     setCity('تهران');
     setAddress('');
     setPostalCode('');
+    setLatitude(null);
+    setLongitude(null);
     setIsDefault(addresses.length === 0);
   };
 
@@ -102,6 +108,8 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
     setCity(item.city);
     setAddress(item.address);
     setPostalCode(item.postalCode || '');
+    setLatitude(typeof item.latitude === 'number' ? item.latitude : null);
+    setLongitude(typeof item.longitude === 'number' ? item.longitude : null);
     setIsDefault(item.isDefault);
     setShowForm(true);
   };
@@ -109,10 +117,21 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    if (!recipientName.trim() || !recipientPhone.trim() || !address.trim()) {
+    const validation = validateShippingDetails({
+      recipientName,
+      recipientPhone,
+      province,
+      city,
+      address,
+      postalCode,
+      latitude,
+      longitude,
+    });
+    if (!validation.valid) {
       showAppToast({
         type: 'warning',
-        title: isFa ? 'اطلاعات آدرس ناقص است' : 'Incomplete address details',
+        title: isFa ? 'اطلاعات آدرس معتبر نیست' : 'Invalid address details',
+        message: validation.error,
       });
       return;
     }
@@ -121,12 +140,14 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
     try {
       const payload = {
         label: label.trim() || (isFa ? 'خانه' : 'Home'),
-        recipientName: recipientName.trim(),
-        recipientPhone: recipientPhone.trim(),
-        province: province.trim() || 'تهران',
-        city: city.trim() || 'تهران',
-        address: address.trim(),
-        postalCode: postalCode.trim(),
+        recipientName: validation.normalized.recipientName,
+        recipientPhone: validation.normalized.recipientPhone,
+        province: validation.normalized.province,
+        city: validation.normalized.city,
+        address: validation.normalized.address,
+        postalCode: validation.normalized.postalCode,
+        latitude: validation.normalized.latitude,
+        longitude: validation.normalized.longitude,
         isDefault,
       };
 
@@ -361,12 +382,15 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               />
             </div>
             <div>
-              <label className="block font-bold text-[#2B2623] mb-1">{isFa ? 'کد پستی' : 'Postal Code'}</label>
+              <label className="block font-bold text-[#2B2623] mb-1">
+                {isFa ? 'کد پستی ۱۰ رقمی *' : '10-Digit Postal Code *'}
+              </label>
               <input
                 type="text"
+                required
                 value={postalCode}
                 onChange={(e) => setPostalCode(e.target.value)}
-                placeholder={isFa ? '۱۰ رقمی (اختیاری)' : 'Optional'}
+                placeholder={isFa ? '۱۰ رقم بدون خط تیره' : '10-digit code'}
                 className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623] tabular-nums"
               />
             </div>
@@ -374,16 +398,28 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
 
           <div>
             <label className="block font-bold text-[#2B2623] mb-1">
-              {isFa ? 'آدرس دقیق پستی، پلاک و واحد *' : 'Full Street Address *'}
+              {isFa ? 'آدرس دقیق پستی، پلاک و واحد * (حداقل ۱۰ کاراکتر)' : 'Full Street Address *'}
             </label>
             <textarea
               rows={2}
               required
+              minLength={10}
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
             />
           </div>
+
+          <AddressLocationMap
+            language={language}
+            province={province}
+            latitude={latitude}
+            longitude={longitude}
+            onChange={({ latitude: lat, longitude: lng }) => {
+              setLatitude(lat);
+              setLongitude(lng);
+            }}
+          />
 
           <label className="inline-flex items-center gap-2 font-bold text-[#2B2623] cursor-pointer">
             <input
@@ -492,6 +528,17 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
                   <span>
                     {isFa ? `کد پستی: ${item.postalCode}` : `Postal: ${item.postalCode}`}
                   </span>
+                )}
+                {typeof item.latitude === 'number' && typeof item.longitude === 'number' && (
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${item.latitude}&mlon=${item.longitude}#map=16/${item.latitude}/${item.longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[#9C7A54] font-bold hover:underline"
+                  >
+                    <MapPin className="w-3 h-3" />
+                    <span>{isFa ? 'موقعیت نقشه ثبت شده' : 'Map pin saved'}</span>
+                  </a>
                 )}
               </div>
             </article>

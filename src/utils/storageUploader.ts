@@ -12,6 +12,8 @@ export interface StorageUploadOptions {
   maxDimension?: number;
   quality?: number;
   category?: 'catalog' | 'chat-attachment' | 'sculpture-glb';
+  purpose?: 'catalog' | 'profile-asset' | 'sculpture-cover';
+  productId?: string;
   onProgress?: (percent: number) => void;
 }
 
@@ -437,6 +439,8 @@ async function trySupabaseStorageUpload(params: {
   ext: 'jpg' | 'png' | 'webp' | 'glb';
   contentType: string;
   bytes: Uint8Array;
+  purpose?: 'catalog' | 'profile-asset' | 'sculpture-cover';
+  productId?: string;
   onProgress?: (percent: number) => void;
 }): Promise<{ url: string; sizeBytes: number } | null> {
   const initRes = await requestJsonWithRetry('/api/storage/signed-upload', {
@@ -446,6 +450,8 @@ async function trySupabaseStorageUpload(params: {
       category: params.category,
       ext: params.ext,
       sizeBytes: params.bytes.byteLength,
+      ...(params.purpose ? { purpose: params.purpose } : {}),
+      ...(params.productId ? { productId: params.productId } : {}),
     }),
   });
 
@@ -461,7 +467,10 @@ async function trySupabaseStorageUpload(params: {
     if (params.bytes.byteLength <= 3.8 * 1024 * 1024) {
       const copy = new Uint8Array(params.bytes.byteLength);
       copy.set(params.bytes);
-      const proxyRes = await fetch(`/api/storage/upload?category=${encodeURIComponent(params.category)}`, {
+      const query = new URLSearchParams({ category: params.category });
+      if (params.purpose) query.set('purpose', params.purpose);
+      if (params.productId) query.set('productId', params.productId);
+      const proxyRes = await fetch(`/api/storage/upload?${query.toString()}`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -537,6 +546,8 @@ export async function uploadImageWithDetails(
     ext,
     contentType,
     bytes,
+    purpose: options.purpose,
+    productId: options.productId,
     onProgress: options.onProgress,
   });
   if (supabaseResult) {
@@ -619,7 +630,7 @@ export async function uploadImageToStorage(
 
 export async function uploadGlbWithDetails(
   file: File | Blob,
-  options: { onProgress?: (percent: number) => void } = {}
+  options: { productId?: string; onProgress?: (percent: number) => void } = {}
 ): Promise<GlbUploadResult> {
   const fileName = file instanceof File ? file.name : 'model.glb';
   if (file instanceof File && !isValidGlbFilename(fileName)) {
@@ -646,6 +657,7 @@ export async function uploadGlbWithDetails(
     ext: 'glb',
     contentType: 'model/gltf-binary',
     bytes,
+    productId: options.productId,
     onProgress: options.onProgress,
   });
   if (supabaseResult) {

@@ -434,6 +434,7 @@ export function SculptureUploadSection({
       if (selectedImageFile) {
         const imgRes = await uploadImageWithDetails(selectedImageFile, trimmedEn || trimmedFa, {
           maxBytes: maxImageSizeBytes,
+          purpose: 'sculpture-cover',
           onProgress: (pct) => {
             setUploadProgress(Math.min(45, Math.max(5, Math.round(pct * 0.45))));
           },

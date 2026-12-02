@@ -1051,6 +1051,27 @@ export default function CategorySelection({
           >
             {isFa ? 'مجله هنر dotVisionX' : 'Art Journal'}
           </a>
+          <a
+            href="/terms"
+            onClick={(e) => { e.preventDefault(); handleNavigateRoute('/terms'); }}
+            className="hover:underline"
+          >
+            {isFa ? 'قوانین و مقررات' : 'Terms'}
+          </a>
+          <a
+            href="/privacy"
+            onClick={(e) => { e.preventDefault(); handleNavigateRoute('/privacy'); }}
+            className="hover:underline"
+          >
+            {isFa ? 'حریم خصوصی' : 'Privacy'}
+          </a>
+          <a
+            href="/return-policy"
+            onClick={(e) => { e.preventDefault(); handleNavigateRoute('/return-policy'); }}
+            className="hover:underline"
+          >
+            {isFa ? 'شرایط مرجوعی' : 'Returns'}
+          </a>
         </nav>
         <p className="tracking-widest text-[9px] opacity-80">© 2026 dotVisionX ART GALLERY ATELIER</p>
         <p className="opacity-70 text-[10px] leading-relaxed max-w-md mx-auto">

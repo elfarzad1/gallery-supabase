@@ -1,0 +1,78 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { HeroSlide } from '../types/database';
+import {
+  buildHeroGradientOverlay,
+  filterActiveHeroSlides,
+  resolveHeroSlideImage,
+} from './heroSlides';
+
+test('resolveHeroSlideImage drops legacy preset:* keys and empty URLs without returning fallback images', () => {
+  assert.equal(resolveHeroSlideImage(undefined), '');
+  assert.equal(resolveHeroSlideImage(''), '');
+  assert.equal(resolveHeroSlideImage('preset:beige'), '');
+  assert.equal(resolveHeroSlideImage('preset:ivory'), '');
+  assert.equal(resolveHeroSlideImage('preset:teal'), '');
+  assert.equal(
+    resolveHeroSlideImage(' https://cdn.example.com/banner.png '),
+    'https://cdn.example.com/banner.png'
+  );
+});
+
+test('filterActiveHeroSlides keeps only active slides sorted by sortOrder and does not inject defaults', () => {
+  assert.deepEqual(filterActiveHeroSlides([]), []);
+
+  const slides: HeroSlide[] = [
+    {
+      id: 's2',
+      title: 'Second',
+      actionLabel: 'Go',
+      targetType: 'category',
+      targetValue: 'categories',
+      imageUrl: 'https://example.com/2.png',
+      overlayEnabled: true,
+      overlayColor: '#1C1B18',
+      sortOrder: 2,
+      isActive: true,
+      createdAt: 2,
+    },
+    {
+      id: 's-inactive',
+      title: 'Hidden',
+      actionLabel: 'Go',
+      targetType: 'category',
+      targetValue: 'categories',
+      imageUrl: 'https://example.com/hidden.png',
+      overlayEnabled: true,
+      overlayColor: '#1C1B18',
+      sortOrder: 0,
+      isActive: false,
+      createdAt: 3,
+    },
+    {
+      id: 's1',
+      title: 'First',
+      actionLabel: 'Go',
+      targetType: 'category',
+      targetValue: 'categories',
+      imageUrl: 'https://example.com/1.png',
+      overlayEnabled: true,
+      overlayColor: '#1C1B18',
+      sortOrder: 1,
+      isActive: true,
+      createdAt: 1,
+    },
+  ];
+
+  assert.deepEqual(
+    filterActiveHeroSlides(slides).map((s) => s.id),
+    ['s1', 's2']
+  );
+});
+
+test('buildHeroGradientOverlay formats hex color overlays accurately', () => {
+  assert.equal(
+    buildHeroGradientOverlay('#1C1B18'),
+    'linear-gradient(to left, rgba(28, 27, 24, 0.94) 0%, rgba(28, 27, 24, 0.72) 52%, rgba(28, 27, 24, 0.22) 100%)'
+  );
+});

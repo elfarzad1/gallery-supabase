@@ -928,6 +928,15 @@ export default function DecorGateway({
             <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#9C7A54]">
               مجله و یادداشت‌ها
             </a>
+            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#9C7A54]">
+              قوانین و مقررات
+            </a>
+            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#9C7A54]">
+              حریم خصوصی
+            </a>
+            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#9C7A54]">
+              شرایط مرجوعی
+            </a>
           </nav>
         </div>
       </footer>

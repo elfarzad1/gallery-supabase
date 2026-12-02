@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
 
 export function localReviewsRouter(pool: Pool) {
   const router = express.Router();
@@ -71,7 +72,8 @@ export function localReviewsRouter(pool: Pool) {
         [req.query.productId || null]
       );
       return res.json({ reviews: result.rows });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.list_failed', 'Failed to list product reviews', err, { scope });
       return res.status(503).json({ error: 'Reviews unavailable.' });
     }
   });
@@ -106,7 +108,8 @@ export function localReviewsRouter(pool: Pool) {
       );
       if (!result.rowCount) return res.status(404).json({ error: 'Product unavailable.' });
       return res.status(201).json({ review: result.rows[0] });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.create_failed', 'Failed to save product review', err, { productId });
       return res.status(503).json({ error: 'Review could not be saved.' });
     }
   });
@@ -129,7 +132,8 @@ export function localReviewsRouter(pool: Pool) {
       );
       if (!updated.rowCount) return res.sendStatus(404);
       return res.json({ review: updated.rows[0] });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.status_update_failed', 'Failed to update review moderation status', err, { reviewId: req.params.id });
       return res.status(503).json({ error: 'Review status could not be updated.' });
     }
   });
@@ -145,7 +149,8 @@ export function localReviewsRouter(pool: Pool) {
         Date.now() - months * 30 * 86400000,
       ]);
       return res.json({ deletedCount: deleted.rowCount });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.purge_failed', 'Failed to purge old reviews', err, { months });
       return res.status(503).json({ error: 'Reviews could not be removed.' });
     }
   });
@@ -157,7 +162,8 @@ export function localReviewsRouter(pool: Pool) {
       if (actor.role !== 'admin') return res.sendStatus(403);
       const deleted = await pool.query('DELETE FROM public.product_reviews WHERE is_flagged_by_ai = true');
       return res.json({ deletedCount: deleted.rowCount });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.delete_flagged_failed', 'Failed to delete flagged reviews', err);
       return res.status(503).json({ error: 'Flagged reviews could not be removed.' });
     }
   });
@@ -179,7 +185,8 @@ export function localReviewsRouter(pool: Pool) {
       );
       if (!deleted.rowCount) return res.sendStatus(404);
       return res.json({ ok: true });
-    } catch {
+    } catch (err) {
+      logger.error('reviews.delete_failed', 'Failed to delete review', err, { reviewId: req.params.id });
       return res.status(503).json({ error: 'Review could not be removed.' });
     }
   });

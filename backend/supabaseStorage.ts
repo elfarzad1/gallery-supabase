@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
+import { logger } from './logger';
 
 export type StorageUploadCategory = 'catalog' | 'chat-attachment' | 'sculpture-glb';
 
@@ -70,6 +71,7 @@ export function validateStorageUploadRequest(params: {
   ext: unknown;
   sizeBytes: unknown;
   ownerScope?: string;
+  maxBytesOverride?: number;
 }):
   | {
       ok: true;
@@ -96,22 +98,31 @@ export function validateStorageUploadRequest(params: {
     if (ext !== 'glb') {
       return { ok: false, status: 400, error: 'برای مدل‌های سه‌بعدی فقط پسوند .glb مجاز است.' };
     }
-    if (sizeBytes > SUPABASE_MAX_GLB_BYTES) {
+    const maxGlb =
+      typeof params.maxBytesOverride === 'number' && Number.isFinite(params.maxBytesOverride) && params.maxBytesOverride > 0
+        ? Math.min(SUPABASE_MAX_GLB_BYTES, params.maxBytesOverride)
+        : SUPABASE_MAX_GLB_BYTES;
+    if (sizeBytes > maxGlb) {
       return { ok: false, status: 413, error: 'حجم فایل GLB نباید بیشتر از ۵۰ مگابایت باشد.' };
     }
   } else {
     if (!ALLOWED_IMAGE_EXTS.has(ext)) {
       return { ok: false, status: 400, error: 'فقط فرمت‌های تصویری JPG، PNG و WebP مجاز هستند.' };
     }
-    const maxAllowed = category === 'chat-attachment' ? SUPABASE_MAX_CHAT_BYTES : SUPABASE_MAX_IMAGE_BYTES;
+    const baseCap = category === 'chat-attachment' ? SUPABASE_MAX_CHAT_BYTES : SUPABASE_MAX_IMAGE_BYTES;
+    const maxAllowed =
+      typeof params.maxBytesOverride === 'number' && Number.isFinite(params.maxBytesOverride) && params.maxBytesOverride > 0
+        ? Math.min(baseCap, params.maxBytesOverride)
+        : baseCap;
     if (sizeBytes > maxAllowed) {
+      const maxMbLabel = (maxAllowed / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '');
       return {
         ok: false,
         status: 413,
         error:
           category === 'chat-attachment'
             ? 'حجم تصویر در چت نباید بیشتر از ۱ مگابایت باشد.'
-            : 'حجم تصویر نباید بیشتر از ۱۰ مگابایت باشد.',
+            : `حجم تصویر نباید بیشتر از ${maxMbLabel} مگابایت باشد.`,
       };
     }
   }
@@ -227,6 +238,7 @@ export async function createSupabaseSignedUpload(params: {
   ext: unknown;
   sizeBytes: unknown;
   ownerScope?: string;
+  maxBytesOverride?: number;
 }) {
   const validation = validateStorageUploadRequest(params);
   if ('error' in validation) {
@@ -263,12 +275,14 @@ export async function uploadBufferToSupabase(params: {
   ext: 'jpg' | 'png' | 'webp' | 'glb';
   buffer: Buffer;
   ownerScope?: string;
+  maxBytesOverride?: number;
 }) {
   const validation = validateStorageUploadRequest({
     category: params.category,
     ext: params.ext,
     sizeBytes: params.buffer.length,
     ownerScope: params.ownerScope,
+    maxBytesOverride: params.maxBytesOverride,
   });
   if ('error' in validation) {
     throw new Error(validation.error);
@@ -292,6 +306,54 @@ export async function uploadBufferToSupabase(params: {
     bucket: config.bucket,
     sizeBytes: params.buffer.length,
   };
+}
+
+/**
+ * Verifies an uploaded GLB object inside the configured Supabase Storage bucket using
+ * an authenticated/origin-confined HTTP Range probe (reads 20-byte glTF 2.0 header and exact total size).
+ */
+export async function verifySupabaseGlbObjectSize(rawUrl: string): Promise<number | null> {
+  const cfg = getSupabaseStorageConfig();
+  if (!cfg.enabled) return null;
+  const objectPath = extractSupabaseObjectPathFromPublicUrl(rawUrl, cfg.url, cfg.bucket);
+  if (!objectPath || !objectPath.toLowerCase().endsWith('.glb')) return null;
+
+  const normalizedUrl = `${cfg.url}/storage/v1/object/public/${cfg.bucket}/${objectPath.split('/').map(encodeURIComponent).join('/')}`;
+  try {
+    const rangeRes = await fetch(normalizedUrl, {
+      method: 'GET',
+      headers: { Range: 'bytes=0-19' },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (rangeRes.status === 206 || rangeRes.ok) {
+      const buf = Buffer.from(await rangeRes.arrayBuffer());
+      if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67 || buf.readUInt32LE(4) !== 2) {
+        return null;
+      }
+      const declaredTotal = buf.readUInt32LE(8);
+      const contentRange = rangeRes.headers.get('content-range') || '';
+      const rangeMatch = contentRange.match(/bytes\s+\d+-\d+\/(\d+)/i);
+      const totalBytes = rangeMatch
+        ? Number(rangeMatch[1])
+        : Number(rangeRes.headers.get('content-length') || buf.length);
+
+      if (
+        !Number.isSafeInteger(totalBytes) ||
+        totalBytes < 20 ||
+        totalBytes > SUPABASE_MAX_GLB_BYTES ||
+        declaredTotal < 20 ||
+        declaredTotal > totalBytes
+      ) {
+        return null;
+      }
+      return totalBytes;
+    }
+    return null;
+  } catch (err) {
+    logger.warn('supabase_storage.verify_glb_failed', 'Failed verifying Supabase GLB object metadata/magic bytes', err);
+    return null;
+  }
 }
 
 export async function deleteSupabaseObjectByUrl(rawUrl: string): Promise<boolean> {

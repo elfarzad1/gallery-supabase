@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
 
 const MAX_ABS_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_GLB_FILE_BYTES = 50 * 1024 * 1024;
@@ -107,7 +108,10 @@ async function readSessionMeta(tmpRoot: string, actorUid: string, uploadId: stri
       return null;
     }
     return { sessionDir, meta: parsed };
-  } catch {
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT') {
+      logger.warn('storage.meta_read_failed', 'Failed to read chunk upload session metadata', err, { uploadId });
+    }
     return null;
   }
 }
@@ -124,21 +128,26 @@ async function cleanupExpiredUserSessions(userTmpDir: string): Promise<number> {
         const metaRaw = await fs.readFile(resolveWithin(dir, 'meta.json'), 'utf-8');
         const meta = JSON.parse(metaRaw) as Partial<ChunkUploadMeta>;
         if (!meta.updatedAt || now - meta.updatedAt > CHUNK_SESSION_TTL_MS) {
-          await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+          await fs.rm(dir, { recursive: true, force: true }).catch((rmErr) => logger.warn('storage.cleanup_rm_failed', 'Failed removing expired upload session dir', rmErr));
         } else {
           activeCount++;
         }
-      } catch {
+      } catch (err: any) {
+        if (err?.code !== 'ENOENT') {
+          logger.warn('storage.cleanup_meta_failed', 'Invalid upload session metadata during cleanup', err);
+        }
         const stat = await fs.stat(dir).catch(() => null);
         if (!stat || now - stat.mtimeMs > CHUNK_SESSION_TTL_MS) {
-          await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+          await fs.rm(dir, { recursive: true, force: true }).catch((rmErr) => logger.warn('storage.cleanup_rm_failed', 'Failed removing stale upload dir', rmErr));
         } else {
           activeCount++;
         }
       }
     }
-  } catch {
-    // user temp dir may not exist yet
+  } catch (err: any) {
+    if (err?.code !== 'ENOENT') {
+      logger.warn('storage.cleanup_scan_failed', 'Failed scanning temp upload sessions', err);
+    }
   }
   return activeCount;
 }
@@ -167,7 +176,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
       }
       res.locals.actor = actor;
       next();
-    } catch {
+    } catch (err) {
+      logger.error('storage.auth_failed', 'Failed to resolve upload session actor', err);
       return res.status(503).json({ error: 'Authentication service unavailable.' });
     }
   });
@@ -256,7 +266,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
       await fs.mkdir(sessionDir, { recursive: true, mode: 0o700 });
       await fs.writeFile(resolveWithin(sessionDir, 'meta.json'), JSON.stringify(meta), { flag: 'wx', mode: 0o600 });
       return res.status(201).json({ uploadId, chunkSize, totalChunks });
-    } catch {
+    } catch (err) {
+      logger.error('storage.init_failed', 'Could not initialize chunked upload session', err, { category });
       await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
       return res.status(503).json({ error: 'Could not initialize upload session.' });
     }
@@ -277,8 +288,13 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         if (stat.isFile() && stat.size === expectedChunkBytes(meta, idx)) {
           receivedChunks.push(idx);
         }
-      } catch {
-        // chunk missing
+      } catch (err: any) {
+        if (err?.code !== 'ENOENT') {
+          logger.warn('storage.status_stat_failed', 'Unexpected error reading upload chunk status', err, {
+            uploadId: meta.uploadId,
+            chunkIdx: idx,
+          });
+        }
       }
     }
     return res.json({
@@ -334,9 +350,12 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         await fs.writeFile(tempWritePath, req.body, { flag: 'wx', mode: 0o600 });
         await fs.rename(tempWritePath, partPath);
         meta.updatedAt = Date.now();
-        await fs.writeFile(resolveWithin(sessionDir, 'meta.json'), JSON.stringify(meta), { mode: 0o600 }).catch(() => {});
+        await fs.writeFile(resolveWithin(sessionDir, 'meta.json'), JSON.stringify(meta), { mode: 0o600 }).catch((metaErr) => {
+          logger.warn('storage.meta_touch_failed', 'Failed updating chunk upload timestamp', metaErr, { uploadId });
+        });
         return res.json({ ok: true, index: chunkIdx, size: req.body.length });
-      } catch {
+      } catch (err) {
+        logger.error('storage.chunk_persist_failed', 'Failed persisting upload chunk', err, { uploadId, chunkIdx });
         await fs.rm(tempWritePath, { force: true }).catch(() => {});
         return res.status(503).json({ error: 'Could not persist chunk.' });
       }
@@ -400,7 +419,13 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
             buffers.push(buf);
             totalCollected += buf.length;
           }
-        } catch {
+        } catch (err: any) {
+          if (err?.code !== 'ENOENT') {
+            logger.warn('storage.chunk_read_failed', 'Failed reading upload chunk during assembly', err, {
+              uploadId,
+              chunkIdx: idx,
+            });
+          }
           missingChunks.push(idx);
         }
       }
@@ -449,7 +474,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
       await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
 
       return res.status(201).json({ url: `/media/${actor.uid}/${finalFileName}`, sizeBytes: assembled.length });
-    } catch {
+    } catch (err) {
+      logger.error('storage.complete_failed', 'Failed finalizing chunked upload', err, { uploadId });
       return res.status(503).json({ error: 'File could not be finalized.' });
     } finally {
       completingUploads.delete(lockKey);
@@ -465,7 +491,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
       const sessionDir = resolveWithin(tmpRoot, actor.uid, uploadId);
       await fs.rm(sessionDir, { recursive: true, force: true });
       return res.json({ ok: true });
-    } catch {
+    } catch (err) {
+      logger.warn('storage.abort_failed', 'Failed cleaning up aborted upload session', err, { uploadId });
       return res.status(503).json({ error: 'Could not clean up upload session.' });
     }
   });
@@ -497,7 +524,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         await fs.mkdir(directory, { recursive: true });
         await fs.writeFile(finalPath, req.file.buffer, { flag: 'wx', mode: 0o600 });
         return res.status(201).json({ url: `/media/${actor.uid}/${fileName}` });
-      } catch {
+      } catch (err) {
+        logger.error('storage.legacy_save_failed', 'Failed saving legacy multipart upload', err);
         return res.status(503).json({ error: 'Image could not be saved.' });
       }
     });
@@ -518,6 +546,9 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
       await fs.unlink(targetPath);
       return res.json({ ok: true });
     } catch (error: any) {
+      if (error?.code !== 'ENOENT') {
+        logger.error('storage.delete_failed', 'Failed deleting media asset', error, { owner, file });
+      }
       return res.status(error?.code === 'ENOENT' ? 404 : 503).json({ error: 'Image could not be deleted.' });
     }
   });

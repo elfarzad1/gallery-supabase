@@ -3,12 +3,23 @@ export type TransactionalEmailPurpose =
   | 'email_change'
   | 'recovery'
   | 'password_change_code'
-  | 'password_changed';
+  | 'password_changed'
+  | 'order_confirmation'
+  | 'order_status_update';
 
 export interface NormalizedEmailInfo {
   email: string;
   masked: string;
   challengeKey: string;
+}
+
+export interface OrderNotificationDetails {
+  invoiceNumber: string;
+  totalAmount?: number;
+  statusLabel?: string;
+  paymentMethodLabel?: string;
+  itemsCount?: number;
+  note?: string;
 }
 
 export interface DispatchTransactionalEmailInput {
@@ -18,6 +29,7 @@ export interface DispatchTransactionalEmailInput {
   code?: string;
   ttlMinutes?: number;
   userName?: string;
+  orderDetails?: OrderNotificationDetails;
 }
 
 export interface DispatchTransactionalEmailResult {
@@ -120,7 +132,35 @@ function buildTransactionalEmailTemplate(input: DispatchTransactionalEmailInput)
       intro = 'رمز عبور حساب کاربری شما در پلتفرم dotVisionX با موفقیت به‌روزرسانی شد و تمامی نشست‌های قبلی لغو شدند.';
       footer = 'اگر این تغییر توسط شما انجام نشده است، فوراً از بخش «بازیابی رمز عبور» اقدام به تغییر رمز کنید و با پشتیبانی تماس بگیرید.';
       break;
+    case 'order_confirmation': {
+      const inv = input.orderDetails?.invoiceNumber || '';
+      subject = `تایید ثبت سفارش ${inv} در گالری هنر dotVisionX`;
+      heading = 'سفارش شما با موفقیت ثبت شد';
+      intro = `سفارش شما به شماره فاکتور ${escapeHtml(inv)} در گالری هنر dotVisionX ثبت و در صف بررسی کیوریتور قرار گرفت.`;
+      footer = 'وضعیت سفارش خود را می‌توانید همواره از بخش «سفارش‌های من» در پنل کاربری پیگیری کنید.';
+      break;
+    }
+    case 'order_status_update': {
+      const inv = input.orderDetails?.invoiceNumber || '';
+      const statusLabel = input.orderDetails?.statusLabel || 'به‌روزرسانی‌شده';
+      subject = `تغییر وضعیت سفارش ${inv} (${statusLabel}) | dotVisionX`;
+      heading = `به‌روزرسانی وضعیت سفارش: ${escapeHtml(statusLabel)}`;
+      intro = `وضعیت سفارش شما به شماره فاکتور ${escapeHtml(inv)} به «${escapeHtml(statusLabel)}» تغییر یافت.`;
+      footer = 'در صورت نیاز به راهنمایی می‌توانید از طریق صفحه تماس با ما یا پنل کاربری با تیم پشتیبانی گالری در ارتباط باشید.';
+      break;
+    }
   }
+
+  const orderBlockHtml = input.orderDetails
+    ? `<div style="margin:16px 0;padding:14px 16px;border-radius:12px;background:#f4f6f3;border:1px solid #dce4db;font-size:13px;color:#25332d;">
+         <div><strong>شماره فاکتور:</strong> <span dir="ltr">${escapeHtml(input.orderDetails.invoiceNumber)}</span></div>
+         ${input.orderDetails.statusLabel ? `<div style="margin-top:6px;"><strong>وضعیت:</strong> ${escapeHtml(input.orderDetails.statusLabel)}</div>` : ''}
+         ${typeof input.orderDetails.itemsCount === 'number' ? `<div style="margin-top:6px;"><strong>تعداد آثار:</strong> ${input.orderDetails.itemsCount.toLocaleString('fa-IR')}</div>` : ''}
+         ${typeof input.orderDetails.totalAmount === 'number' ? `<div style="margin-top:6px;"><strong>مبلغ نهایی:</strong> ${input.orderDetails.totalAmount.toLocaleString('fa-IR')} تومان</div>` : ''}
+         ${input.orderDetails.paymentMethodLabel ? `<div style="margin-top:6px;"><strong>شیوه پرداخت:</strong> ${escapeHtml(input.orderDetails.paymentMethodLabel)}</div>` : ''}
+         ${input.orderDetails.note ? `<div style="margin-top:6px;"><strong>یادداشت:</strong> ${escapeHtml(input.orderDetails.note)}</div>` : ''}
+       </div>`
+    : '';
 
   const codeBlockHtml = input.code
     ? `<div style="margin:20px 0;padding:16px;border-radius:12px;background:#f4f6f3;border:1px solid #dce4db;text-align:center;">
@@ -136,6 +176,7 @@ function buildTransactionalEmailTemplate(input: DispatchTransactionalEmailInput)
         <p style="margin:0 0 8px;font-size:13px;">${greeting}</p>
         <p style="margin:0 0 12px;font-size:13px;color:#43534b;">${intro}</p>
         ${codeBlockHtml}
+        ${orderBlockHtml}
         <p style="margin:12px 0 0;font-size:12px;color:#5d6c64;">${footer}</p>
       </div>
     </div>
@@ -145,6 +186,9 @@ function buildTransactionalEmailTemplate(input: DispatchTransactionalEmailInput)
     heading,
     '',
     intro,
+    input.orderDetails ? `Invoice: ${input.orderDetails.invoiceNumber}` : '',
+    input.orderDetails?.statusLabel ? `Status: ${input.orderDetails.statusLabel}` : '',
+    typeof input.orderDetails?.totalAmount === 'number' ? `Total: ${input.orderDetails.totalAmount} T` : '',
     input.code ? `\nCode: ${input.code}\n` : '',
     footer,
   ]

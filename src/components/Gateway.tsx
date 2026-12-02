@@ -15,10 +15,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAuth } from '../contexts/AuthContext';
-import {
-  DEFAULT_HERO_SLIDES,
-  resolveHeroSlideImage,
-} from '../utils/heroSlides';
+import { resolveHeroSlideImage } from '../utils/heroSlides';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 
 interface GatewayProps {
@@ -245,7 +242,7 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
   const isHeaderVisible = useScrollHeaderVisible();
   const reducedMotion = useReducedMotion();
 
-  const slides = activeHeroSlides.length > 0 ? activeHeroSlides : DEFAULT_HERO_SLIDES;
+  const slides = activeHeroSlides;
 
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
   const [dotkalaExpanded, setDotkalaExpanded] = useState(true);
@@ -262,14 +259,14 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
     return () => window.clearInterval(timer);
   }, [reducedMotion, slides.length]);
 
-  const currentSlide = slides[safeIdx] || DEFAULT_HERO_SLIDES[0];
-  const leftSlide = slides[(safeIdx + 1) % slides.length] || currentSlide;
-  const rightSlide = slides[(safeIdx + 2) % slides.length] || leftSlide;
+  const currentSlide = slides[safeIdx] || null;
+  const leftSlide = slides.length > 0 ? slides[(safeIdx + 1) % slides.length] || currentSlide : null;
+  const rightSlide = slides.length > 0 ? slides[(safeIdx + 2) % slides.length] || leftSlide : null;
 
-  const currentImageSrc = resolveHeroSlideImage(currentSlide.imageUrl);
-  const leftImageSrc = resolveHeroSlideImage(leftSlide.imageUrl);
-  const rightImageSrc = resolveHeroSlideImage(rightSlide.imageUrl);
-  const dotkalaThumbSrc = resolveHeroSlideImage(slides[0]?.imageUrl);
+  const currentImageSrc = currentSlide ? resolveHeroSlideImage(currentSlide.imageUrl) : '';
+  const leftImageSrc = leftSlide ? resolveHeroSlideImage(leftSlide.imageUrl) : '';
+  const rightImageSrc = rightSlide ? resolveHeroSlideImage(rightSlide.imageUrl) : '';
+  const dotkalaThumbSrc = slides[0] ? resolveHeroSlideImage(slides[0].imageUrl) : '';
   const activeAccentHex = SLIDE_ACCENT_HEXES[safeIdx % SLIDE_ACCENT_HEXES.length];
 
   const handleLinkClick = (path: string, e: React.MouseEvent) => {
@@ -595,13 +592,15 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
                 <div className="relative grid grid-cols-12 items-center gap-3 py-3">
                   {/* Side Visual Frame 1 */}
                   <div className="relative col-span-3 hidden sm:block overflow-hidden rounded-2xl border border-white/15 bg-white/[0.04] p-1.5 backdrop-blur-xl shadow-lg">
-                    <div className="aspect-[3/4] overflow-hidden rounded-xl">
-                      <img
-                        src={leftImageSrc}
-                        alt={leftSlide.label || leftSlide.title || 'پیش‌نمایش دات‌گالری'}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
+                    <div className="aspect-[3/4] overflow-hidden rounded-xl bg-[#221F1C]">
+                      {leftImageSrc && (
+                        <img
+                          src={leftImageSrc}
+                          alt={leftSlide?.label || leftSlide?.title || 'پیش‌نمایش دات‌گالری'}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -613,49 +612,55 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
                         boxShadow: `0 22px 60px -18px ${activeAccentHex}, inset 0 1px 0 rgba(255,255,255,0.22)`,
                       }}
                     >
-                      <div className="relative aspect-[16/11] overflow-hidden rounded-[18px]">
-                        <AnimatePresence mode="wait">
-                          <motion.img
-                            key={currentSlide.id + currentImageSrc}
-                            src={currentImageSrc}
-                            alt={currentSlide.title || currentSlide.label || 'نمای دات‌گالری'}
-                            referrerPolicy="no-referrer"
-                            initial={reducedMotion ? { opacity: 1 } : { opacity: 0.35, scale: 1.03 }}
-                            animate={{ opacity: 1, scale: 1 }}
-                            exit={reducedMotion ? { opacity: 1 } : { opacity: 0.35 }}
-                            transition={{ duration: reducedMotion ? 0 : 0.35 }}
-                            className="h-full w-full object-cover"
-                          />
-                        </AnimatePresence>
+                      <div className="relative aspect-[16/11] overflow-hidden rounded-[18px] bg-[#221F1C]">
+                        {currentImageSrc && currentSlide && (
+                          <AnimatePresence mode="wait">
+                            <motion.img
+                              key={currentSlide.id + currentImageSrc}
+                              src={currentImageSrc}
+                              alt={currentSlide.title || currentSlide.label || 'نمای دات‌گالری'}
+                              referrerPolicy="no-referrer"
+                              initial={reducedMotion ? { opacity: 1 } : { opacity: 0.35, scale: 1.03 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              exit={reducedMotion ? { opacity: 1 } : { opacity: 0.35 }}
+                              transition={{ duration: reducedMotion ? 0 : 0.35 }}
+                              className="h-full w-full object-cover"
+                            />
+                          </AnimatePresence>
+                        )}
 
                         <div
                           aria-hidden="true"
                           className="absolute inset-0 bg-gradient-to-t from-[#181614]/90 via-[#181614]/20 to-transparent"
                         />
 
-                        <div className="absolute inset-x-3 bottom-3 min-w-0">
-                          <span className="block truncate text-xs sm:text-sm font-black text-[#F7F4EE]">
-                            {currentSlide.title || currentSlide.label}
-                          </span>
-                          {currentSlide.description && (
-                            <span className="mt-0.5 block truncate text-[11px] text-[#D6CEC1]">
-                              {currentSlide.description}
+                        {currentSlide && (
+                          <div className="absolute inset-x-3 bottom-3 min-w-0">
+                            <span className="block truncate text-xs sm:text-sm font-black text-[#F7F4EE]">
+                              {currentSlide.title || currentSlide.label}
                             </span>
-                          )}
-                        </div>
+                            {currentSlide.description && (
+                              <span className="mt-0.5 block truncate text-[11px] text-[#D6CEC1]">
+                                {currentSlide.description}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
 
                   {/* Side Visual Frame 2 */}
                   <div className="relative col-span-3 hidden sm:block overflow-hidden rounded-2xl border border-white/15 bg-white/[0.04] p-1.5 backdrop-blur-xl shadow-lg">
-                    <div className="aspect-[3/4] overflow-hidden rounded-xl">
-                      <img
-                        src={rightImageSrc}
-                        alt={rightSlide.label || rightSlide.title || 'پیش‌نمایش دات‌گالری'}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
+                    <div className="aspect-[3/4] overflow-hidden rounded-xl bg-[#221F1C]">
+                      {rightImageSrc && (
+                        <img
+                          src={rightImageSrc}
+                          alt={rightSlide?.label || rightSlide?.title || 'پیش‌نمایش دات‌گالری'}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      )}
                     </div>
                   </div>
                 </div>
@@ -722,13 +727,15 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
                 aria-expanded={dotkalaExpanded}
                 className="flex min-w-0 flex-1 items-center gap-4 text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C4A47C]"
               >
-                <div className="relative h-14 w-14 sm:h-16 sm:w-20 shrink-0 overflow-hidden rounded-2xl border border-white/25 shadow-md">
-                  <img
-                    src={dotkalaThumbSrc}
-                    alt="دات‌گالری"
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
+                <div className="relative h-14 w-14 sm:h-16 sm:w-20 shrink-0 overflow-hidden rounded-2xl border border-white/25 bg-[#221F1C] shadow-md">
+                  {dotkalaThumbSrc && (
+                    <img
+                      src={dotkalaThumbSrc}
+                      alt="دات‌گالری"
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  )}
                   <span
                     aria-hidden="true"
                     className="absolute inset-0 bg-gradient-to-t from-[#181614]/65 via-transparent to-transparent"
@@ -797,8 +804,8 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-center">
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:col-span-8">
                         {DOTKALA_SUBCATEGORIES.map((cat, idx) => {
-                          const slideForTile = slides[idx % slides.length] || currentSlide;
-                          const tileImageSrc = resolveHeroSlideImage(slideForTile.imageUrl);
+                          const slideForTile = slides.length > 0 ? slides[idx % slides.length] || currentSlide : null;
+                          const tileImageSrc = slideForTile ? resolveHeroSlideImage(slideForTile.imageUrl) : '';
                           return (
                             <a
                               key={cat.slug}
@@ -806,13 +813,15 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
                               onClick={(e) => handleLinkClick(cat.path, e)}
                               className="group relative overflow-hidden rounded-2xl border border-white/15 bg-white/[0.05] p-2 text-right backdrop-blur-lg transition-all duration-200 hover:-translate-y-0.5 hover:border-[#C4A47C]/65 hover:bg-white/[0.1]"
                             >
-                              <div className="relative aspect-[4/3] overflow-hidden rounded-xl">
-                                <img
-                                  src={tileImageSrc}
-                                  alt={cat.title}
-                                  referrerPolicy="no-referrer"
-                                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                />
+                              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#221F1C]">
+                                {tileImageSrc && (
+                                  <img
+                                    src={tileImageSrc}
+                                    alt={cat.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                  />
+                                )}
                                 <div
                                   aria-hidden="true"
                                   className="absolute inset-0 bg-gradient-to-t from-[#181614]/70 via-transparent to-transparent"
@@ -975,6 +984,27 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
               className="hover:text-white transition-colors"
             >
               تماس با ما
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => handleLinkClick('/terms', e)}
+              className="hover:text-white transition-colors"
+            >
+              قوانین و مقررات
+            </a>
+            <a
+              href="/privacy"
+              onClick={(e) => handleLinkClick('/privacy', e)}
+              className="hover:text-white transition-colors"
+            >
+              حریم خصوصی
+            </a>
+            <a
+              href="/return-policy"
+              onClick={(e) => handleLinkClick('/return-policy', e)}
+              className="hover:text-white transition-colors"
+            >
+              شرایط مرجوعی
             </a>
           </nav>
         </div>

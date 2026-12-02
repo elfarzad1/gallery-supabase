@@ -7,17 +7,23 @@ import { ContactMessagesProvider } from './contexts/ContactMessagesContext';
 import { CartProvider } from './contexts/CartContext';
 import GlobalNavigation from './components/GlobalNavigation';
 import { GlobalToastHost } from './components/common/Toast';
+import ErrorBoundary from './components/common/ErrorBoundary';
+import { installGlobalErrorListeners } from './utils/clientErrorReporter';
 import './index.css';
+
+installGlobalErrorListeners();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AuthProvider>
-      <ReviewsProvider>
-        <ContactMessagesProvider>
-          <CartProvider><App /><GlobalNavigation /><GlobalToastHost /></CartProvider>
-        </ContactMessagesProvider>
-      </ReviewsProvider>
-    </AuthProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <ReviewsProvider>
+          <ContactMessagesProvider>
+            <CartProvider><App /><GlobalNavigation /><GlobalToastHost /></CartProvider>
+          </ContactMessagesProvider>
+        </ReviewsProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );
 

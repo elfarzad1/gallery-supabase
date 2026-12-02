@@ -4,6 +4,7 @@ import { TicketPercent, RotateCcw, CheckCircle2, XCircle, Clock } from 'lucide-r
 import { showAppToast } from '../common/Toast';
 import { localAuthMode } from '../../lib/localAuth';
 import { secureGetItem, secureSetItem } from '../../utils/secureStorage';
+import { getAllowedNextOrderStatuses, canTransitionOrderStatus } from '../../utils/orderValidation';
 
 export function LocalOrdersPanel({ isFa, canManage = false }: { isFa: boolean; canManage?: boolean }) {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -52,6 +53,17 @@ export function LocalOrdersPanel({ isFa, canManage = false }: { isFa: boolean; c
   }, [isFa]);
 
   const updateStatus = async (id: string, status: string) => {
+    const targetOrder = orders.find((o) => o.id === id);
+    if (targetOrder) {
+      const check = canTransitionOrderStatus(targetOrder.status, status);
+      if (!check.allowed) {
+        const msg = check.error || (isFa ? 'تغییر وضعیت مجاز نیست.' : 'Transition not allowed.');
+        setError(msg);
+        showAppToast({ type: 'error', title: msg });
+        return;
+      }
+      if (check.isNoop) return;
+    }
     setUpdatingId(id);
     setError('');
     try {
@@ -61,7 +73,8 @@ export function LocalOrdersPanel({ isFa, canManage = false }: { isFa: boolean; c
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ status }),
         });
-        if (!response.ok) throw new Error('Status update failed');
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Status update failed');
         setOrders((current) => current.map((order) => (order.id === id ? { ...order, status } : order)));
       } else {
         const stored = await secureGetItem<OrderRecord[]>('npv_orders', []);
@@ -72,8 +85,10 @@ export function LocalOrdersPanel({ isFa, canManage = false }: { isFa: boolean; c
         setOrders(next.map((o) => ({ ...o, items: Array.isArray(o.items) ? o.items : [] })));
       }
       showAppToast({ type: 'success', title: isFa ? 'وضعیت سفارش بروزرسانی شد' : 'Order status updated' });
-    } catch {
-      setError(isFa ? 'تغییر وضعیت سفارش ناموفق بود.' : 'Could not update the order status.');
+    } catch (err: any) {
+      const msg = err?.message || (isFa ? 'تغییر وضعیت سفارش ناموفق بود.' : 'Could not update the order status.');
+      setError(msg);
+      showAppToast({ type: 'error', title: msg });
     } finally {
       setUpdatingId('');
     }
@@ -206,25 +221,54 @@ export function LocalOrdersPanel({ isFa, canManage = false }: { isFa: boolean; c
               {order.customer_name} — <span dir="ltr">{order.customer_phone}</span>
             </div>
             <div className="text-xs text-[#6E675F]">{order.shipping_address}</div>
+            {(typeof order.shipping_latitude === 'number' && typeof order.shipping_longitude === 'number') ||
+            order.receipt_number ? (
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6E675F] tabular-nums">
+                {order.receipt_number && (
+                  <span>
+                    {isFa ? 'کد پیگیری بانکی:' : 'Receipt:'}{' '}
+                    <strong className="font-mono text-[#1C1B18]" dir="ltr">
+                      {order.receipt_number}
+                    </strong>
+                  </span>
+                )}
+                {typeof order.shipping_latitude === 'number' && typeof order.shipping_longitude === 'number' && (
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-bold text-[#9C7A54] hover:underline"
+                  >
+                    {isFa ? 'مشاهده موقعیت روی نقشه' : 'View Map Pin'}
+                  </a>
+                )}
+              </div>
+            ) : null}
             <div className="text-xs text-[#8A8177] tabular-nums">
               {new Date(Number(order.created_at)).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
             </div>
             <div className="text-xs">
               {isFa ? 'وضعیت:' : 'Status:'}{' '}
               {canManage ? (
-                <select
-                  aria-label={isFa ? 'وضعیت سفارش' : 'Order status'}
-                  value={order.status}
-                  disabled={Boolean(updatingId)}
-                  onChange={(event) => void updateStatus(order.id, event.target.value)}
-                  className="rounded-lg border border-[#E2DBD0] p-1 text-xs"
-                >
-                  {Object.entries(labels).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                (() => {
+                  const nextStatuses = getAllowedNextOrderStatuses(order.status);
+                  const selectable = [order.status, ...nextStatuses];
+                  return (
+                    <select
+                      aria-label={isFa ? 'وضعیت سفارش' : 'Order status'}
+                      value={order.status}
+                      disabled={Boolean(updatingId) || nextStatuses.length === 0}
+                      onChange={(event) => void updateStatus(order.id, event.target.value)}
+                      className="rounded-lg border border-[#E2DBD0] p-1 text-xs disabled:opacity-60"
+                    >
+                      {selectable.map((value) => (
+                        <option key={value} value={value}>
+                          {labels[value] || value}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()
               ) : (
                 labels[order.status] || order.status
               )}

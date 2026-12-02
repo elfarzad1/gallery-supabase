@@ -31,6 +31,16 @@ interface ArtGalleryProps {
 const PAGE_SIZE = 12;
 const HOME_ARTIST_LIMIT = 6;
 
+function navigateStaticRoute(path: string, e: React.MouseEvent<HTMLAnchorElement>) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  e.preventDefault();
+  if (typeof window !== 'undefined' && window.location.pathname + window.location.search !== path) {
+    window.history.pushState({ npvNavigation: true }, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
 function ArtistCard({ artist, count, onOpen }: { artist: UserProfile; count: number; onOpen: () => void }) {
   const [imageFailed, setImageFailed] = useState(false);
   return (
@@ -151,7 +161,18 @@ export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, 
           {filteredArtworks.length ? <><div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3">{filteredArtworks.slice(0, visibleCount).map(product => <div key={product.id}><ArtworkCard product={product} onProduct={() => onProduct(product)} onPreview={() => onPreview(product)} /></div>)}</div>{visibleCount < filteredArtworks.length && <div className="mt-14 text-center"><button type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)} className="inline-flex min-h-12 items-center justify-center gap-3 border border-[#9C7A54] px-8 py-3 text-sm font-bold text-[#2B2623] transition hover:bg-[#2B2623] hover:text-[#F7F4EE] cursor-pointer">دیدن آثار بیشتر <ArrowDown size={16} /></button></div>}</> : <p role="status" className="py-20 text-center text-sm text-[#6E675F]">{query ? 'اثری با این عبارت پیدا نشد.' : selectedCollection ? 'هنوز اثری در این کالکشن منتشر نشده است.' : 'هنوز اثری از این هنرمند در گالری منتشر نشده است.'}</p>}
         </section>
       </div>
-      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-center text-xs text-[#6E675F]">گالری هنر dotVisionX · فضایی برای کشف هنر</footer>
+      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-xs text-[#6E675F]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
+          <span>گالری هنر dotVisionX · فضایی برای کشف هنر</span>
+          <nav aria-label="لینک‌های اطلاع‌رسانی و قوانین" className="flex flex-wrap items-center justify-center gap-5 font-bold text-[#2B2623]">
+            <a href="/about" onClick={(e) => navigateStaticRoute('/about', e)} className="hover:text-[#9C7A54]">درباره گالری</a>
+            <a href="/contact" onClick={(e) => navigateStaticRoute('/contact', e)} className="hover:text-[#9C7A54]">تماس با ما</a>
+            <a href="/terms" onClick={(e) => navigateStaticRoute('/terms', e)} className="hover:text-[#9C7A54]">قوانین و مقررات</a>
+            <a href="/privacy" onClick={(e) => navigateStaticRoute('/privacy', e)} className="hover:text-[#9C7A54]">حریم خصوصی</a>
+            <a href="/return-policy" onClick={(e) => navigateStaticRoute('/return-policy', e)} className="hover:text-[#9C7A54]">شرایط مرجوعی</a>
+          </nav>
+        </div>
+      </footer>
     </main>
   );
 }
@@ -356,7 +377,18 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
           {filteredArtworks.length ? <><div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3">{filteredArtworks.slice(0, visibleCount).map(product => <div key={product.id}><ArtworkCard product={product} onProduct={() => onProduct(product)} onPreview={() => onPreview(product)} /></div>)}</div>{visibleCount < filteredArtworks.length && <div className="mt-14 text-center"><button type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)} className="inline-flex min-h-12 items-center justify-center gap-3 border border-[#9C7A54] px-8 py-3 text-sm font-bold text-[#2B2623] transition hover:bg-[#2B2623] hover:text-[#F7F4EE] cursor-pointer">دیدن آثار بیشتر <ArrowDown size={16} /></button></div>}</> : <p role="status" className="py-20 text-center text-sm text-[#6E675F]">{loading ? 'در حال بارگذاری آثار...' : query ? 'اثری با این عبارت پیدا نشد.' : 'هنوز اثری در گالری منتشر نشده است.'}</p>}
         </section>
       </>}
-      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-center text-xs text-[#6E675F]">گالری هنر dotVisionX · فضایی برای کشف هنر</footer>
+      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-xs text-[#6E675F]">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
+          <span>گالری هنر dotVisionX · فضایی برای کشف هنر</span>
+          <nav aria-label="لینک‌های اطلاع‌رسانی و قوانین" className="flex flex-wrap items-center justify-center gap-5 font-bold text-[#2B2623]">
+            <a href="/about" onClick={(e) => navigateStaticRoute('/about', e)} className="hover:text-[#9C7A54]">درباره گالری</a>
+            <a href="/contact" onClick={(e) => navigateStaticRoute('/contact', e)} className="hover:text-[#9C7A54]">تماس با ما</a>
+            <a href="/terms" onClick={(e) => navigateStaticRoute('/terms', e)} className="hover:text-[#9C7A54]">قوانین و مقررات</a>
+            <a href="/privacy" onClick={(e) => navigateStaticRoute('/privacy', e)} className="hover:text-[#9C7A54]">حریم خصوصی</a>
+            <a href="/return-policy" onClick={(e) => navigateStaticRoute('/return-policy', e)} className="hover:text-[#9C7A54]">شرایط مرجوعی</a>
+          </nav>
+        </div>
+      </footer>
     </main>
   );
 }

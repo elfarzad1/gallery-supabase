@@ -403,10 +403,14 @@ create table if not exists public.user_addresses (
   city text not null default 'تهران',
   address text not null,
   postal_code text,
+  latitude double precision,
+  longitude double precision,
   is_default boolean not null default false,
   created_at bigint not null default (extract(epoch from now()) * 1000)::bigint,
   updated_at bigint not null default (extract(epoch from now()) * 1000)::bigint
 );
+alter table if exists public.user_addresses add column if not exists latitude double precision;
+alter table if exists public.user_addresses add column if not exists longitude double precision;
 create index if not exists idx_user_addresses_user_id on public.user_addresses(user_id, is_default desc, updated_at desc);
 
 create table if not exists public.coupons (
@@ -467,6 +471,13 @@ alter table if exists public.orders add column if not exists return_reason text;
 alter table if exists public.orders add column if not exists return_admin_note text;
 alter table if exists public.orders add column if not exists return_requested_at bigint;
 alter table if exists public.orders add column if not exists return_resolved_at bigint;
+alter table if exists public.orders add column if not exists payment_method text;
+alter table if exists public.orders add column if not exists receipt_number text;
+alter table if exists public.orders add column if not exists shipping_latitude double precision;
+alter table if exists public.orders add column if not exists shipping_longitude double precision;
+create unique index if not exists idx_orders_receipt_number_unique
+  on public.orders(receipt_number)
+  where receipt_number is not null and btrim(receipt_number) <> '';
 
 commit;
 

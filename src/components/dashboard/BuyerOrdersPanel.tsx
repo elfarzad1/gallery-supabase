@@ -438,6 +438,27 @@ export default function BuyerOrdersPanel({ language }: BuyerOrdersPanelProps) {
                               {order.customer_name} ({order.customer_phone}) — {order.shipping_address}
                             </span>
                           </div>
+                          {order.receipt_number && (
+                            <div className="tabular-nums">
+                              {isFa ? 'کد پیگیری بانکی:' : 'Bank Reference:'}{' '}
+                              <span className="font-mono font-bold text-[#1C1B18]" dir="ltr">
+                                {order.receipt_number}
+                              </span>
+                            </div>
+                          )}
+                          {typeof order.shipping_latitude === 'number' && typeof order.shipping_longitude === 'number' && (
+                            <div>
+                              <a
+                                href={`https://www.openstreetmap.org/?mlat=${order.shipping_latitude}&mlon=${order.shipping_longitude}#map=16/${order.shipping_latitude}/${order.shipping_longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-bold text-[#9C7A54] hover:underline"
+                              >
+                                <MapPin className="w-3 h-3" />
+                                <span>{isFa ? 'موقعیت ثبت‌شده روی نقشه' : 'Saved Map Location'}</span>
+                              </a>
+                            </div>
+                          )}
                           {order.notes && <div className="text-[#6E675F]">{order.notes}</div>}
                         </div>
                       </div>

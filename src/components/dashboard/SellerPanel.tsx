@@ -501,6 +501,7 @@ export function SellerPanel({
       });
       const result = await uploadImageWithDetails(file, `logo-${user?.uid || 'seller'}`, {
         maxBytes: maxImageSizeBytes,
+        purpose: 'profile-asset',
       });
       setCompLogo(result.url);
       showAppToast({

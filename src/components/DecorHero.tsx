@@ -4,7 +4,6 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Pause, Play, Sparkles } from 'luc
 import { Category } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import {
-  DEFAULT_HERO_SLIDES,
   buildHeroGradientOverlay,
   resolveHeroSlideImage,
 } from '../utils/heroSlides';
@@ -16,8 +15,8 @@ interface DecorHeroProps {
 }
 
 export default function DecorHero({ onSelectCategory, onOpenStudio, categoriesSectionId = 'categories' }: DecorHeroProps) {
-  const { activeHeroSlides } = useAuth();
-  const slides = activeHeroSlides.length > 0 ? activeHeroSlides : DEFAULT_HERO_SLIDES;
+  const { activeHeroSlides, heroSlidesLoading } = useAuth();
+  const slides = activeHeroSlides;
 
   const [active, setActive] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -35,10 +34,23 @@ export default function DecorHero({ onSelectCategory, onOpenStudio, categoriesSe
     return () => window.clearInterval(timer);
   }, [paused, interacting, reducedMotion, slides.length]);
 
-  const slide = slides[safeActive] || DEFAULT_HERO_SLIDES[0];
-  const slideImageSrc = resolveHeroSlideImage(slide.imageUrl);
+  const slide = slides[safeActive] || null;
+  const slideImageSrc = slide ? resolveHeroSlideImage(slide.imageUrl) : '';
   const move = (direction: number) =>
-    setActive(current => (current + direction + slides.length) % slides.length);
+    setActive(current => (slides.length > 0 ? (current + direction + slides.length) % slides.length : 0));
+
+  if (!slide) {
+    if (heroSlidesLoading) {
+      return (
+        <section
+          aria-label="برگزیده گالری"
+          aria-busy="true"
+          className="relative isolate min-h-[390px] overflow-hidden rounded-[28px] bg-[#2B2623] sm:min-h-[430px]"
+        />
+      );
+    }
+    return null;
+  }
 
   const handleSlideAction = () => {
     if (slide.targetType === 'studio') {
@@ -93,18 +105,20 @@ export default function DecorHero({ onSelectCategory, onOpenStudio, categoriesSe
           transition={{ duration: reducedMotion ? 0 : 0.65 }}
           className="absolute inset-0 -z-10"
         >
-          <img
-            src={slideImageSrc}
-            alt=""
-            referrerPolicy="no-referrer"
-            onError={() =>
-              console.warn('[NPV image] Poster failed to load', {
-                slide: slide.label || slide.title,
-                source: slideImageSrc,
-              })
-            }
-            className="h-full w-full object-cover"
-          />
+          {slideImageSrc && (
+            <img
+              src={slideImageSrc}
+              alt=""
+              referrerPolicy="no-referrer"
+              onError={() =>
+                console.warn('[NPV image] Poster failed to load', {
+                  slide: slide.label || slide.title,
+                  source: slideImageSrc,
+                })
+              }
+              className="h-full w-full object-cover"
+            />
+          )}
           {slide.overlayEnabled !== false && (
             <div
               className="absolute inset-0"

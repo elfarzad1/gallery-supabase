@@ -20,7 +20,7 @@ import { getAuthHeaders } from '../utils/authHeaders';
 import { secureGetItem, secureSetItem, purgeSensitiveClientStorage } from '../utils/secureStorage';
 import { createSlug } from '../utils/seo';
 import { isKnownNonBrandPath } from '../utils/productPath';
-import { DEFAULT_HERO_SLIDES } from '../utils/heroSlides';
+import { filterActiveHeroSlides } from '../utils/heroSlides';
 import {
   RENEWAL_WINDOW_MS,
   getEffectiveStockStatus,
@@ -60,6 +60,7 @@ interface AuthContextType {
   deleteStoreCollection: (id: string) => Promise<void>;
   heroSlides: HeroSlide[];
   activeHeroSlides: HeroSlide[];
+  heroSlidesLoading: boolean;
   createHeroSlide: (input: Omit<HeroSlide, 'id' | 'createdAt'> & { id?: string }) => Promise<HeroSlide>;
   updateHeroSlide: (id: string, updates: Partial<HeroSlide>) => Promise<void>;
   deleteHeroSlide: (id: string) => Promise<void>;
@@ -479,7 +480,7 @@ const mapDbToHeroSlide = (data: any): HeroSlide => ({
       ? data.target_type
       : 'category',
   targetValue: String(data.target_value || 'categories'),
-  imageUrl: String(data.image_url || 'preset:beige'),
+  imageUrl: typeof data.image_url === 'string' && !data.image_url.startsWith('preset:') ? data.image_url : '',
   overlayEnabled: data.overlay_enabled !== false,
   overlayColor: String(data.overlay_color || '#1C1B18'),
   sortOrder: Number(data.sort_order ?? 0),
@@ -844,12 +845,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [categories]
   );
   const [storeCollections, setStoreCollections] = useState<StoreCollection[]>([]);
-  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>(DEFAULT_HERO_SLIDES);
+  const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
+  const [heroSlidesLoading, setHeroSlidesLoading] = useState<boolean>(localAuthMode);
   const activeHeroSlides = useMemo(
-    () =>
-      [...(heroSlides.length > 0 ? heroSlides : DEFAULT_HERO_SLIDES)]
-        .filter(s => s.isActive)
-        .sort((a, b) => a.sortOrder - b.sortOrder),
+    () => filterActiveHeroSlides(heroSlides),
     [heroSlides]
   );
 
@@ -1173,6 +1172,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setHeroSlides(data.slides.map(mapDbToHeroSlide));
           } catch {
             showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت اسلایدها از پایگاه داده ناموفق بود.' });
+          } finally {
+            setHeroSlidesLoading(false);
           }
           await loadAllUserProfiles(false, []);
           await refreshProductsForProfile(resolvedProfile && !isUserBlockedFromSession(resolvedProfile) ? resolvedProfile : null, true).catch(() => {
@@ -1263,11 +1264,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const savedSlides = localStorage.getItem('npv_demo_hero_slides');
         if (savedSlides) {
           const parsedSlides = JSON.parse(savedSlides) as HeroSlide[];
-          if (Array.isArray(parsedSlides) && parsedSlides.length > 0) {
-            setHeroSlides(parsedSlides);
+          if (Array.isArray(parsedSlides)) {
+            setHeroSlides(parsedSlides.filter(s => !String(s.id || '').startsWith('slide-default-')));
           }
-        } else {
-          localStorage.setItem('npv_demo_hero_slides', JSON.stringify(DEFAULT_HERO_SLIDES));
         }
       } catch {
         // ignore local category/collection/hero storage read errors
@@ -2756,8 +2755,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!input.title.trim()) {
       throw new Error('عنوان اسلاید الزامی است.');
     }
-    if (!input.imageUrl || input.imageUrl.startsWith('data:') || input.imageUrl.startsWith('blob:')) {
-      throw new Error('تصویر بنر باید در فضای ذخیره‌سازی یا از پیش‌فرض معتبر ذخیره شود (بدون Base64).');
+    if (!input.imageUrl || input.imageUrl.startsWith('data:') || input.imageUrl.startsWith('blob:') || input.imageUrl.startsWith('preset:')) {
+      throw new Error('تصویر بنر باید در فضای ذخیره‌سازی ذخیره شود (بدون Base64).');
     }
 
     const nextSlide: HeroSlide = {
@@ -2995,6 +2994,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deleteStoreCollection,
       heroSlides,
       activeHeroSlides,
+      heroSlidesLoading,
       createHeroSlide,
       updateHeroSlide,
       deleteHeroSlide,

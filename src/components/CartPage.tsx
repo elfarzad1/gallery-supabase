@@ -44,6 +44,8 @@ import {
 import { resolveEffectiveDiscount } from '../utils/discount';
 import { calculateCouponDiscount } from '../utils/coupon';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import AddressLocationMap from './common/AddressLocationMap';
+import { validateShippingDetails, normalizeReceiptNumber } from '../utils/orderValidation';
 
 function createOrderRequestKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -312,7 +314,18 @@ export default function CartPage({
   const [city, setCity] = useState('تهران');
   const [address, setAddress] = useState('');
   const [postalCode, setPostalCode] = useState('');
+  const [latitude, setLatitude] = useState<number | null>(null);
+  const [longitude, setLongitude] = useState<number | null>(null);
   const [deliverySlot, setDeliverySlot] = useState('morning');
+  const [pendingCheckoutAfterLogin, setPendingCheckoutAfterLogin] = useState(false);
+
+  useEffect(() => {
+    if (pendingCheckoutAfterLogin && user && !user.isSuspended) {
+      setPendingCheckoutAfterLogin(false);
+      setShowCheckout(true);
+      setCheckoutStep('address');
+    }
+  }, [pendingCheckoutAfterLogin, user]);
 
   useEffect(() => {
     if (user?.displayName && !recipientName) {
@@ -355,6 +368,8 @@ export default function CartPage({
           setCity(defAddr.city);
           setAddress(defAddr.address);
           setPostalCode(defAddr.postalCode || '');
+          setLatitude(typeof defAddr.latitude === 'number' ? defAddr.latitude : null);
+          setLongitude(typeof defAddr.longitude === 'number' ? defAddr.longitude : null);
           setSaveAddressToBook(false);
         }
       } catch {}
@@ -373,6 +388,8 @@ export default function CartPage({
     setCity(item.city);
     setAddress(item.address);
     setPostalCode(item.postalCode || '');
+    setLatitude(typeof item.latitude === 'number' ? item.latitude : null);
+    setLongitude(typeof item.longitude === 'number' ? item.longitude : null);
     setSaveAddressToBook(false);
   };
 
@@ -509,26 +526,46 @@ export default function CartPage({
 
   const handleProceedToPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!recipientName.trim() || !recipientPhone.trim() || !address.trim()) {
+    const validation = validateShippingDetails({
+      recipientName,
+      recipientPhone,
+      province,
+      city,
+      address,
+      postalCode,
+      latitude,
+      longitude,
+    });
+    if (!validation.valid) {
       showAppToast({
         type: 'warning',
-        title: isFa ? 'اطلاعات ارسال ناقص است' : 'Missing shipping details',
-        message: isFa
-          ? 'لطفاً نام، شماره تماس و آدرس دقیق پستی را وارد فرمایید.'
-          : 'Please enter your name, phone number, and address.',
+        title: isFa ? 'اطلاعات ارسال معتبر نیست' : 'Invalid shipping details',
+        message: validation.error,
       });
       return;
     }
+
+    setRecipientName(validation.normalized.recipientName);
+    setRecipientPhone(validation.normalized.recipientPhone);
+    setProvince(validation.normalized.province);
+    setCity(validation.normalized.city);
+    setAddress(validation.normalized.address);
+    setPostalCode(validation.normalized.postalCode);
+    setLatitude(validation.normalized.latitude);
+    setLongitude(validation.normalized.longitude);
+
     if (user && saveAddressToBook && !selectedSavedAddressId) {
       try {
         const addrPayload = {
           label: isFa ? 'آدرس سفارش' : 'Checkout Address',
-          recipientName: recipientName.trim(),
-          recipientPhone: recipientPhone.trim(),
-          province: province.trim() || 'تهران',
-          city: city.trim() || 'تهران',
-          address: address.trim(),
-          postalCode: postalCode.trim(),
+          recipientName: validation.normalized.recipientName,
+          recipientPhone: validation.normalized.recipientPhone,
+          province: validation.normalized.province,
+          city: validation.normalized.city,
+          address: validation.normalized.address,
+          postalCode: validation.normalized.postalCode,
+          latitude: validation.normalized.latitude,
+          longitude: validation.normalized.longitude,
           isDefault: savedAddresses.length === 0,
         };
         if (localAuthMode) {
@@ -566,6 +603,20 @@ export default function CartPage({
   };
 
   const handleFinalizeOrder = async () => {
+    if (!user) {
+      setShowCheckout(false);
+      setPendingCheckoutAfterLogin(true);
+      showAppToast({
+        type: 'info',
+        title: isFa ? 'ورود به حساب کاربری الزامی است' : 'Sign in required',
+        message: isFa
+          ? 'برای ثبت رسمی سفارش و پیگیری ارسال، ابتدا وارد حساب کاربری شوید.'
+          : 'Please sign in to place and track your order.',
+      });
+      openAuthModal?.();
+      return;
+    }
+
     if (user?.isSuspended) {
       showAppToast({
         type: 'error',
@@ -592,6 +643,41 @@ export default function CartPage({
       return;
     }
 
+    const shippingCheck = validateShippingDetails({
+      recipientName,
+      recipientPhone,
+      province,
+      city,
+      address,
+      postalCode,
+      latitude,
+      longitude,
+    });
+    if (!shippingCheck.valid) {
+      setCheckoutStep('address');
+      showAppToast({
+        type: 'warning',
+        title: isFa ? 'اطلاعات ارسال نامعتبر است' : 'Invalid shipping details',
+        message: shippingCheck.error,
+      });
+      return;
+    }
+
+    let normalizedReceipt: string | null = null;
+    if (paymentMethod === 'card_to_card') {
+      normalizedReceipt = normalizeReceiptNumber(receiptNumber);
+      if (!normalizedReceipt) {
+        showAppToast({
+          type: 'warning',
+          title: isFa ? 'شماره پیگیری پرداخت الزامی است' : 'Receipt number required',
+          message: isFa
+            ? 'برای روش کارت به کارت، کد ارجاع یا پیگیری بانکی معتبر (حداقل ۶ کاراکتر) وارد کنید.'
+            : 'Enter a valid bank reference number (at least 6 characters).',
+        });
+        return;
+      }
+    }
+
     setIsSubmitting(true);
     try {
       const nowMs = Date.now();
@@ -603,17 +689,21 @@ export default function CartPage({
         hour: '2-digit',
         minute: '2-digit',
       });
-      const shippingText = `${province}، ${city} - ${address}${postalCode ? ` (کد پستی: ${postalCode})` : ''}`;
+      const shippingText = `${shippingCheck.normalized.province}، ${shippingCheck.normalized.city} - ${shippingCheck.normalized.address} (کد پستی: ${shippingCheck.normalized.postalCode})`;
 
       // Submit real orders through the local server; demo orders stay in the browser.
       const orderRecord = {
         id: `ord-${nowMs}-${Math.random().toString(36).substring(2, 6)}`,
         invoice_number: generatedOrderId,
-        user_id: user?.uid || null,
-        customer_name: recipientName.trim() || user?.displayName || 'مجموعه‌دار',
-        customer_phone: recipientPhone.trim(),
+        user_id: user.uid,
+        customer_name: shippingCheck.normalized.recipientName || user.displayName || 'مجموعه‌دار',
+        customer_phone: shippingCheck.normalized.recipientPhone,
         shipping_address: shippingText,
-        notes: `روش پرداخت: ${paymentMethod}${receiptNumber ? ` · کد رهگیری: ${receiptNumber}` : ''}`,
+        payment_method: paymentMethod,
+        receipt_number: normalizedReceipt,
+        shipping_latitude: shippingCheck.normalized.latitude,
+        shipping_longitude: shippingCheck.normalized.longitude,
+        notes: `روش پرداخت: ${paymentMethod}${normalizedReceipt ? ` · کد رهگیری: ${normalizedReceipt}` : ''}`,
         subtotal_amount: totalPrice,
         coupon_code: appliedCoupon?.coupon.code || null,
         coupon_discount_amount: couponDiscountAmount,
@@ -630,8 +720,11 @@ export default function CartPage({
           customerName: orderRecord.customer_name,
           customerPhone: orderRecord.customer_phone,
           shippingAddress: orderRecord.shipping_address,
+          postalCode: shippingCheck.normalized.postalCode,
+          latitude: shippingCheck.normalized.latitude,
+          longitude: shippingCheck.normalized.longitude,
           paymentMethod,
-          receiptNumber,
+          receiptNumber: normalizedReceipt || '',
           ...(appliedCoupon?.coupon.code ? { couponCode: appliedCoupon.coupon.code } : {}),
           items: cartProducts.map(({ line, product }) => {
             const unitRaw = resolveLineUnitPrice(line, product);
@@ -1551,6 +1644,14 @@ export default function CartPage({
                       </div>
                     )}
 
+                    {!user && (
+                      <p className="rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 py-2 text-[11px] font-medium text-[#6E675F] leading-5">
+                        {isFa
+                          ? 'برای ثبت رسمی سفارش و پیگیری ارسال، ورود به حساب کاربری پیش از تسویه الزامی است.'
+                          : 'Signing in is required before completing your order.'}
+                      </p>
+                    )}
+
                     <button
                       type="button"
                       disabled={hasInquiryOnlyItems}
@@ -1563,6 +1664,18 @@ export default function CartPage({
                               ? 'برای ادامه ثبت سفارش آنلاین، ابتدا آثار دارای استعلام ارزش را از سبد حذف کنید.'
                               : 'Remove inquiry-only artworks to proceed with direct checkout.',
                           });
+                          return;
+                        }
+                        if (!user) {
+                          setPendingCheckoutAfterLogin(true);
+                          showAppToast({
+                            type: 'info',
+                            title: isFa ? 'ورود برای ادامه تسویه' : 'Sign in to checkout',
+                            message: isFa
+                              ? 'لطفاً ابتدا وارد حساب کاربری خود شوید تا فرم نشانی و ثبت سفارش باز شود.'
+                              : 'Please sign in first to proceed with checkout.',
+                          });
+                          openAuthModal?.();
                           return;
                         }
                         if (user?.isSuspended) {
@@ -1590,6 +1703,10 @@ export default function CartPage({
                           ? isFa
                             ? 'ابتدا آثار استعلامی را حذف کنید'
                             : 'Remove Inquiry Artworks to Proceed'
+                          : !user
+                          ? isFa
+                            ? 'ورود و تکمیل سفارش اثر'
+                            : 'Sign In & Proceed to Checkout'
                           : isFa
                           ? 'تکمیل مشخصات و ثبت سفارش اثر'
                           : 'Proceed to Acquisition Checkout'}
@@ -1669,6 +1786,8 @@ export default function CartPage({
                           setSelectedSavedAddressId('');
                           setAddress('');
                           setPostalCode('');
+                          setLatitude(null);
+                          setLongitude(null);
                           setSaveAddressToBook(true);
                         }}
                         className="text-[11px] font-bold text-[#9C7A54] hover:underline cursor-pointer"
@@ -1784,13 +1903,14 @@ export default function CartPage({
 
                 <div>
                   <label className="block font-bold text-[#2B2623] mb-1">
-                    {isFa ? 'نشانی دقیق پستی، پلاک و واحد *' : 'Full Postal Address *'}
+                    {isFa ? 'نشانی دقیق پستی، پلاک و واحد * (حداقل ۱۰ کاراکتر)' : 'Full Postal Address *'}
                   </label>
                   <div className="relative">
                     <MapPin size={15} className="absolute start-3 top-3 text-[#8A8177]" />
                     <textarea
                       rows={2}
                       required
+                      minLength={10}
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
                       placeholder={isFa ? 'خیابان، کوچه، پلاک، واحد...' : 'Street address, building, unit...'}
@@ -1802,13 +1922,14 @@ export default function CartPage({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="block font-bold text-[#2B2623] mb-1">
-                      {isFa ? 'کد پستی ۱۰ رقمی' : 'Postal Code'}
+                      {isFa ? 'کد پستی ۱۰ رقمی *' : '10-Digit Postal Code *'}
                     </label>
                     <input
                       type="text"
+                      required
                       value={postalCode}
                       onChange={(e) => setPostalCode(e.target.value)}
-                      placeholder={isFa ? 'اختیاری' : '10-digit code'}
+                      placeholder={isFa ? '۱۰ رقم بدون خط تیره' : '10-digit code'}
                       className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums"
                     />
                   </div>
@@ -1828,6 +1949,18 @@ export default function CartPage({
                     </select>
                   </div>
                 </div>
+
+                <AddressLocationMap
+                  language={language}
+                  province={province}
+                  latitude={latitude}
+                  longitude={longitude}
+                  onChange={({ latitude: lat, longitude: lng }) => {
+                    setLatitude(lat);
+                    setLongitude(lng);
+                  }}
+                  heightClass="h-44"
+                />
 
                 {user && !selectedSavedAddressId && (
                   <label className="inline-flex items-center gap-2 font-bold text-[#2B2623] cursor-pointer">
@@ -1928,9 +2061,10 @@ export default function CartPage({
                       {paymentMethod === 'card_to_card' && (
                         <input
                           type="text"
+                          required
                           value={receiptNumber}
                           onChange={(e) => setReceiptNumber(e.target.value)}
-                          placeholder={isFa ? 'شماره پیگیری...' : 'Reference number...'}
+                          placeholder={isFa ? 'شماره پیگیری / ارجاع بانکی (حداقل ۶ کاراکتر، الزامی)...' : 'Bank reference number (min 6 chars, required)...'}
                           className="mt-3 w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] tabular-nums"
                         />
                       )}

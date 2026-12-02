@@ -27,6 +27,7 @@ import {
 } from './utils/productPath';
 import { resolveBaseType, resolveCategoryDef, getEffectiveProductCategorySlug, CORE_BASE_TYPES } from './utils/productCategories';
 import { isProductPubliclyVisible } from './utils/productVisibility';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import { Code } from 'lucide-react';
 
 const CategorySelection = lazy(() => import('./components/CategorySelection'));
@@ -45,9 +46,10 @@ const CartPage = lazy(() => import('./components/CartPage'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const ContactPage = lazy(() => import('./components/ContactPage'));
 const BlogPage = lazy(() => import('./components/BlogPage'));
+const LegalPage = lazy(() => import('./components/LegalPage'));
 const NotFoundPage = lazy(() => import('./components/NotFoundPage'));
 
-type StaticPageRoute = 'about' | 'contact' | 'blog' | null;
+type StaticPageRoute = 'about' | 'contact' | 'blog' | 'terms' | 'privacy' | 'return-policy' | null;
 type NotFoundReason = 'page' | 'product' | 'store' | 'category' | 'article';
 
 export default function App() {
@@ -170,6 +172,9 @@ export default function App() {
     const p = window.location.pathname;
     if (p === '/about' || p === '/about/') return 'about';
     if (p === '/contact' || p === '/contact/') return 'contact';
+    if (p === '/terms' || p === '/terms/') return 'terms';
+    if (p === '/privacy' || p === '/privacy/') return 'privacy';
+    if (p === '/return-policy' || p === '/return-policy/') return 'return-policy';
     if (p === '/blog' || p === '/blog/' || /^\/blog\/[^/]+\/?$/.test(p)) return 'blog';
     return null;
   });
@@ -280,6 +285,45 @@ export default function App() {
       }
       if (pathname === '/contact' || pathname === '/contact/') {
         setStaticPage('contact');
+        setBlogArticleSlug(null);
+        setShowGateway(false);
+        setShowStore(false);
+        setShowCart(false);
+        setStoreId(null);
+        setBestCategory(null);
+        setActiveCategory(null);
+        setShowSim(false);
+        setActiveModalProduct(null);
+        return;
+      }
+      if (pathname === '/terms' || pathname === '/terms/') {
+        setStaticPage('terms');
+        setBlogArticleSlug(null);
+        setShowGateway(false);
+        setShowStore(false);
+        setShowCart(false);
+        setStoreId(null);
+        setBestCategory(null);
+        setActiveCategory(null);
+        setShowSim(false);
+        setActiveModalProduct(null);
+        return;
+      }
+      if (pathname === '/privacy' || pathname === '/privacy/') {
+        setStaticPage('privacy');
+        setBlogArticleSlug(null);
+        setShowGateway(false);
+        setShowStore(false);
+        setShowCart(false);
+        setStoreId(null);
+        setBestCategory(null);
+        setActiveCategory(null);
+        setShowSim(false);
+        setActiveModalProduct(null);
+        return;
+      }
+      if (pathname === '/return-policy' || pathname === '/return-policy/') {
+        setStaticPage('return-policy');
         setBlogArticleSlug(null);
         setShowGateway(false);
         setShowStore(false);
@@ -1014,11 +1058,15 @@ export default function App() {
 
   if (galleryRoute) {
     return galleryPreview ? (
-      <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی نمایش اثر...</div>}>
-        {resolveBaseType(galleryPreview.categorySlug || galleryPreview.category, categories) === 'rug' ? <RugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} /> : <TableRugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} />}
-      </Suspense>
+      <ErrorBoundary language={language}>
+        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی نمایش اثر...</div>}>
+          {resolveBaseType(galleryPreview.categorySlug || galleryPreview.category, categories) === 'rug' ? <RugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} /> : <TableRugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} />}
+        </Suspense>
+      </ErrorBoundary>
     ) : <>
-      <ArtGallery products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => { if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod); else setGalleryPreview(prod); }} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio')} />
+      <ErrorBoundary language={language}>
+        <ArtGallery products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => { if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod); else setGalleryPreview(prod); }} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio')} />
+      </ErrorBoundary>
       <ProductActionModal isOpen={!!activeModalProduct} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setGalleryRoute(false); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setGalleryRoute(false); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setGalleryRoute(false); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setGalleryRoute(false); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setGalleryRoute(false); handleViewSellerBoutique(value); }} onOpenCart={() => { setGalleryRoute(false); openCartPage(); }} />
       {isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}{accountPanel}
       <FloatingChatWidget language={language} />
@@ -1028,9 +1076,11 @@ export default function App() {
   if (notFoundReason) {
     return (
       <>
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}>
-          <NotFoundPage language={language} reason={notFoundReason} onNavigate={navigateToPath} />
-        </Suspense>
+        <ErrorBoundary language={language}>
+          <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}>
+            <NotFoundPage language={language} reason={notFoundReason} onNavigate={navigateToPath} />
+          </Suspense>
+        </ErrorBoundary>
         {isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}
         {accountPanel}
         <FloatingChatWidget language={language} />
@@ -1041,15 +1091,19 @@ export default function App() {
   if (staticPage) {
     return (
       <>
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}>
-          {staticPage === 'about' ? (
-            <AboutPage language={language} onNavigate={navigateToPath} onOpenCart={openCartPage} />
-          ) : staticPage === 'contact' ? (
-            <ContactPage language={language} onNavigate={navigateToPath} onOpenCart={openCartPage} />
-          ) : (
-            <BlogPage language={language} articleSlug={blogArticleSlug} onNavigate={navigateToPath} onOpenCart={openCartPage} />
-          )}
-        </Suspense>
+        <ErrorBoundary language={language}>
+          <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}>
+            {staticPage === 'about' ? (
+              <AboutPage language={language} onNavigate={navigateToPath} onOpenCart={openCartPage} />
+            ) : staticPage === 'contact' ? (
+              <ContactPage language={language} onNavigate={navigateToPath} onOpenCart={openCartPage} />
+            ) : staticPage === 'terms' || staticPage === 'privacy' || staticPage === 'return-policy' ? (
+              <LegalPage page={staticPage} language={language} onNavigate={navigateToPath} onOpenCart={openCartPage} />
+            ) : (
+              <BlogPage language={language} articleSlug={blogArticleSlug} onNavigate={navigateToPath} onOpenCart={openCartPage} />
+            )}
+          </Suspense>
+        </ErrorBoundary>
         {isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}
         {accountPanel}
         <FloatingChatWidget language={language} />
@@ -1058,45 +1112,47 @@ export default function App() {
   }
 
   if (bestCategory !== null) {
-    return <><BestProducts products={publicProducts} selectedCategory={bestCategory || null} onSelectCategory={category => { window.history.pushState({ npvNavigation: true }, '', `/dotgallery/best-products/${category}`); setBestCategory(category); }} onProduct={openProductDetails} onOpenCart={openCartPage} onBack={() => { const path = bestCategory ? '/dotgallery/best-products' : '/dotgallery'; window.history.replaceState({ npvNavigation: true }, '', path); setBestCategory(bestCategory ? '' : null); if (!bestCategory) setShowStore(true); }} />
+    return <><ErrorBoundary language={language}><BestProducts products={publicProducts} selectedCategory={bestCategory || null} onSelectCategory={category => { window.history.pushState({ npvNavigation: true }, '', `/dotgallery/best-products/${category}`); setBestCategory(category); }} onProduct={openProductDetails} onOpenCart={openCartPage} onBack={() => { const path = bestCategory ? '/dotgallery/best-products' : '/dotgallery'; window.history.replaceState({ npvNavigation: true }, '', path); setBestCategory(bestCategory ? '' : null); if (!bestCategory) setShowStore(true); }} /></ErrorBoundary>
       <ProductActionModal isOpen={!!activeModalProduct} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setBestCategory(null); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setBestCategory(null); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setBestCategory(null); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setBestCategory(null); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setBestCategory(null); handleViewSellerBoutique(value); }} onOpenCart={() => { setBestCategory(null); openCartPage(); }} />
       {isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}{accountPanel}<FloatingChatWidget language={language} /></>;
   }
 
   if (showGateway) {
-    return <><Gateway onNavigate={navigateToPath} onEnterStore={() => {
+    return <ErrorBoundary language={language}><Gateway onNavigate={navigateToPath} onEnterStore={() => {
       window.history.pushState({ npvNavigation: true }, '', '/dotgallery');
       setShowGateway(false);
       setShowStore(true);
       setShowCart(false);
-    }} /></>;
+    }} /></ErrorBoundary>;
   }
 
   if (showCart) {
     return (
       <div className={`min-h-screen ${bgClass} ${theme === 'dark' ? 'dark' : ''}`}>
         <SEO category="cart" language={language} />
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی سبد انتخاب آثار...</div>}>
-          <CartPage
-            language={language}
-            onBack={leaveCartToStore}
-            onOpenProduct={openProductDetails}
-            onLaunch3DSim={(prod) => {
-              setShowCart(false);
-              handleLaunch3DSim(prod);
-            }}
-            onLaunchAtelier={(prods) => {
-              setShowCart(false);
-              handleLaunchAtelierBatch(prods);
-            }}
-            onLaunchDecor={(prods) => {
-              setShowCart(false);
-              handleLaunchDecorBatch(prods);
-            }}
-            onOpenStore={openStorefront}
-            onContinueShopping={leaveCartToStore}
-          />
-        </Suspense>
+        <ErrorBoundary language={language}>
+          <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی سبد انتخاب آثار...</div>}>
+            <CartPage
+              language={language}
+              onBack={leaveCartToStore}
+              onOpenProduct={openProductDetails}
+              onLaunch3DSim={(prod) => {
+                setShowCart(false);
+                handleLaunch3DSim(prod);
+              }}
+              onLaunchAtelier={(prods) => {
+                setShowCart(false);
+                handleLaunchAtelierBatch(prods);
+              }}
+              onLaunchDecor={(prods) => {
+                setShowCart(false);
+                handleLaunchDecorBatch(prods);
+              }}
+              onOpenStore={openStorefront}
+              onContinueShopping={leaveCartToStore}
+            />
+          </Suspense>
+        </ErrorBoundary>
         <ProductActionModal
           isOpen={!!activeModalProduct}
           onClose={closeProductDetails}
@@ -1119,38 +1175,40 @@ export default function App() {
 
   if (showStore) {
     return <>
-      <DecorGateway
-        onNavigate={navigateToPath}
-        onOpenBestProducts={() => { window.history.pushState({ npvNavigation: true }, '', '/dotgallery/best-products'); setShowStore(false); setBestCategory(''); }}
-        onOpenAccount={() => setShowAccount(true)}
-        onOpenCart={openCartPage}
-        onSelectCategory={(category) => {
-          if (brandFilter) clearBrandFilter();
-          setShowStore(false);
-          setShowCart(false);
-          setActiveCategory(category);
-          setShowSim(false);
-          if (category === 'final-selection-test') setFinalTestStep('gallery');
-          if (category === 'premade-decor') {
-            setPremadeDecorStep('select-rugs');
-            setPremadeSelectedRugs([]);
-            setPremadeDecorScene(null);
-          }
-          window.history.pushState({ category, npvNavigation: true }, '', categoryPathFor(category));
-        }}
-        onSelectBrand={(name) => {
-          openStorefront(name);
-        }}
-        onOpenStudio={() => {
-          if (brandFilter) clearBrandFilter();
-          window.history.pushState({ npvNavigation: true }, '', '/dotgallery/studio');
-          setShowStore(false);
-          setShowCart(false);
-          setActiveCategory(null);
-          setShowSim(false);
-        }}
-        onOpenProduct={openProductDetails}
-      />
+      <ErrorBoundary language={language}>
+        <DecorGateway
+          onNavigate={navigateToPath}
+          onOpenBestProducts={() => { window.history.pushState({ npvNavigation: true }, '', '/dotgallery/best-products'); setShowStore(false); setBestCategory(''); }}
+          onOpenAccount={() => setShowAccount(true)}
+          onOpenCart={openCartPage}
+          onSelectCategory={(category) => {
+            if (brandFilter) clearBrandFilter();
+            setShowStore(false);
+            setShowCart(false);
+            setActiveCategory(category);
+            setShowSim(false);
+            if (category === 'final-selection-test') setFinalTestStep('gallery');
+            if (category === 'premade-decor') {
+              setPremadeDecorStep('select-rugs');
+              setPremadeSelectedRugs([]);
+              setPremadeDecorScene(null);
+            }
+            window.history.pushState({ category, npvNavigation: true }, '', categoryPathFor(category));
+          }}
+          onSelectBrand={(name) => {
+            openStorefront(name);
+          }}
+          onOpenStudio={() => {
+            if (brandFilter) clearBrandFilter();
+            window.history.pushState({ npvNavigation: true }, '', '/dotgallery/studio');
+            setShowStore(false);
+            setShowCart(false);
+            setActiveCategory(null);
+            setShowSim(false);
+          }}
+          onOpenProduct={openProductDetails}
+        />
+      </ErrorBoundary>
       <ProductActionModal
         isOpen={!!activeModalProduct}
         onClose={closeProductDetails}
@@ -1177,7 +1235,7 @@ export default function App() {
         product.sellerId === storefront?.uid &&
         (!storeCategorySlug || getEffectiveProductCategorySlug(product, categories) === storeCategorySlug)
     );
-    return <><Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی صفحه هنرمند...</div>}>
+    return <><ErrorBoundary language={language}><Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی صفحه هنرمند...</div>}>
       {loading ? (
         <main dir="rtl" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] p-8 text-[#1C1B18]">
           <div className="flex items-center gap-3 text-sm text-[#6E675F]">
@@ -1190,7 +1248,7 @@ export default function App() {
       ) : (
         <NotFoundPage language={language} reason="store" onNavigate={navigateToPath} />
       )}
-    </Suspense><ProductActionModal isOpen={!!activeModalProduct} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} />{isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}{accountPanel}<FloatingChatWidget language={language} /></>;
+    </Suspense></ErrorBoundary><ProductActionModal isOpen={!!activeModalProduct} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} />{isAuthModalOpen && <AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} />}{accountPanel}<FloatingChatWidget language={language} /></>;
   }
 
   return (
@@ -1221,6 +1279,7 @@ export default function App() {
         onClose={() => setIsIframeModalOpen(false)}
         language={language}
       />
+      <ErrorBoundary language={language}>
       <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">{language === 'fa' ? 'در حال آماده‌سازی...' : 'Loading...'}</div>}>
       {activeCategory === null ? (
         <CategorySelection
@@ -1398,6 +1457,7 @@ export default function App() {
         );
       })()}
       </Suspense>
+      </ErrorBoundary>
 
       {/* Product Quick-Action & Visualization Studio Modal */}
       <ProductActionModal

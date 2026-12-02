@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
+import { validateShippingDetails } from '../src/utils/orderValidation';
 
 function mapAddressRow(row: any) {
   return {
@@ -15,6 +17,8 @@ function mapAddressRow(row: any) {
     city: String(row.city || 'تهران'),
     address: String(row.address),
     postalCode: row.postal_code ? String(row.postal_code) : null,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
     isDefault: Boolean(row.is_default),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -29,7 +33,7 @@ export function localAddressesRouter(pool: Pool) {
       const actor = await resolveLocalSession(pool, localSessionToken(req));
       if (!actor) return res.sendStatus(401);
       const result = await pool.query(
-        `SELECT id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, is_default, created_at, updated_at
+        `SELECT id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, latitude, longitude, is_default, created_at, updated_at
          FROM public.user_addresses
          WHERE user_id = $1
          ORDER BY is_default DESC, updated_at DESC
@@ -38,7 +42,8 @@ export function localAddressesRouter(pool: Pool) {
       );
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ addresses: result.rows.map(mapAddressRow) });
-    } catch {
+    } catch (err) {
+      logger.error('addresses.list_failed', 'Failed to list user addresses', err);
       return res.status(503).json({ error: 'Addresses unavailable.' });
     }
   });
@@ -52,31 +57,34 @@ export function localAddressesRouter(pool: Pool) {
       city = 'تهران',
       address,
       postalCode = '',
+      latitude = null,
+      longitude = null,
       isDefault = false,
     } = req.body || {};
 
-    if (
-      typeof recipientName !== 'string' ||
-      !recipientName.trim() ||
-      recipientName.length > 120 ||
-      typeof recipientPhone !== 'string' ||
-      !recipientPhone.trim() ||
-      recipientPhone.length > 40 ||
-      typeof address !== 'string' ||
-      !address.trim() ||
-      address.length > 1000 ||
-      typeof label !== 'string' ||
-      label.length > 60 ||
-      typeof province !== 'string' ||
-      province.length > 80 ||
-      typeof city !== 'string' ||
-      city.length > 80 ||
-      (postalCode != null && (typeof postalCode !== 'string' || postalCode.length > 25))
-    ) {
-      return res.status(400).json({ error: 'اطلاعات آدرس معتبر نیست.' });
+    if (typeof label !== 'string' || label.length > 60) {
+      return res.status(400).json({ error: 'عنوان آدرس معتبر نیست.' });
     }
 
-    const client = await pool.connect().catch(() => null);
+    const validation = validateShippingDetails({
+      recipientName,
+      recipientPhone,
+      province,
+      city,
+      address,
+      postalCode,
+      latitude,
+      longitude,
+    });
+    if (!validation.valid) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const clean = validation.normalized;
+
+    const client = await pool.connect().catch((err) => {
+      logger.error('addresses.db_connect_failed', 'Failed to acquire connection for creating address', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       const actor = await resolveLocalSession(client, localSessionToken(req));
@@ -103,27 +111,30 @@ export function localAddressesRouter(pool: Pool) {
       const id = crypto.randomUUID();
       const inserted = await client.query(
         `INSERT INTO public.user_addresses
-          (id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, is_default, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
-         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, is_default, created_at, updated_at`,
+          (id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, latitude, longitude, is_default, created_at, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)
+         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, latitude, longitude, is_default, created_at, updated_at`,
         [
           id,
           actor.uid,
           label.trim() || 'خانه',
-          recipientName.trim(),
-          recipientPhone.trim(),
-          province.trim() || 'تهران',
-          city.trim() || 'تهران',
-          address.trim(),
-          typeof postalCode === 'string' && postalCode.trim() ? postalCode.trim() : null,
+          clean.recipientName,
+          clean.recipientPhone,
+          clean.province,
+          clean.city,
+          clean.address,
+          clean.postalCode,
+          clean.latitude,
+          clean.longitude,
           makeDefault,
           now,
         ]
       );
       await client.query('COMMIT');
       return res.status(201).json({ address: mapAddressRow(inserted.rows[0]) });
-    } catch {
-      await client.query('ROLLBACK').catch(() => {});
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('addresses.rollback_failed', 'Address rollback failed', rbErr));
+      logger.error('addresses.create_failed', 'Failed to create address', err);
       return res.status(503).json({ error: 'ذخیره آدرس ناموفق بود.' });
     } finally {
       client.release();
@@ -139,31 +150,34 @@ export function localAddressesRouter(pool: Pool) {
       city = 'تهران',
       address,
       postalCode = '',
+      latitude = null,
+      longitude = null,
       isDefault,
     } = req.body || {};
 
-    if (
-      typeof recipientName !== 'string' ||
-      !recipientName.trim() ||
-      recipientName.length > 120 ||
-      typeof recipientPhone !== 'string' ||
-      !recipientPhone.trim() ||
-      recipientPhone.length > 40 ||
-      typeof address !== 'string' ||
-      !address.trim() ||
-      address.length > 1000 ||
-      typeof label !== 'string' ||
-      label.length > 60 ||
-      typeof province !== 'string' ||
-      province.length > 80 ||
-      typeof city !== 'string' ||
-      city.length > 80 ||
-      (postalCode != null && (typeof postalCode !== 'string' || postalCode.length > 25))
-    ) {
-      return res.status(400).json({ error: 'اطلاعات آدرس معتبر نیست.' });
+    if (typeof label !== 'string' || label.length > 60) {
+      return res.status(400).json({ error: 'عنوان آدرس معتبر نیست.' });
     }
 
-    const client = await pool.connect().catch(() => null);
+    const validation = validateShippingDetails({
+      recipientName,
+      recipientPhone,
+      province,
+      city,
+      address,
+      postalCode,
+      latitude,
+      longitude,
+    });
+    if (!validation.valid) {
+      return res.status(400).json({ error: validation.error });
+    }
+    const clean = validation.normalized;
+
+    const client = await pool.connect().catch((err) => {
+      logger.error('addresses.db_connect_failed', 'Failed to acquire connection for updating address', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       const actor = await resolveLocalSession(client, localSessionToken(req));
@@ -191,17 +205,19 @@ export function localAddressesRouter(pool: Pool) {
       const updated = await client.query(
         `UPDATE public.user_addresses
          SET label = $1, recipient_name = $2, recipient_phone = $3, province = $4, city = $5,
-             address = $6, postal_code = $7, is_default = $8, updated_at = $9
-         WHERE id = $10 AND user_id = $11
-         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, is_default, created_at, updated_at`,
+             address = $6, postal_code = $7, latitude = $8, longitude = $9, is_default = $10, updated_at = $11
+         WHERE id = $12 AND user_id = $13
+         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, latitude, longitude, is_default, created_at, updated_at`,
         [
           label.trim() || 'خانه',
-          recipientName.trim(),
-          recipientPhone.trim(),
-          province.trim() || 'تهران',
-          city.trim() || 'تهران',
-          address.trim(),
-          typeof postalCode === 'string' && postalCode.trim() ? postalCode.trim() : null,
+          clean.recipientName,
+          clean.recipientPhone,
+          clean.province,
+          clean.city,
+          clean.address,
+          clean.postalCode,
+          clean.latitude,
+          clean.longitude,
           nextDefault,
           Date.now(),
           req.params.id,
@@ -210,8 +226,9 @@ export function localAddressesRouter(pool: Pool) {
       );
       await client.query('COMMIT');
       return res.json({ address: mapAddressRow(updated.rows[0]) });
-    } catch {
-      await client.query('ROLLBACK').catch(() => {});
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('addresses.rollback_failed', 'Address rollback failed', rbErr));
+      logger.error('addresses.update_failed', 'Failed to update address', err, { addressId: req.params.id });
       return res.status(503).json({ error: 'ویرایش آدرس ناموفق بود.' });
     } finally {
       client.release();
@@ -219,7 +236,10 @@ export function localAddressesRouter(pool: Pool) {
   });
 
   router.patch('/:id/default', async (req, res) => {
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('addresses.db_connect_failed', 'Failed to acquire connection for default address update', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       const actor = await resolveLocalSession(client, localSessionToken(req));
@@ -238,13 +258,14 @@ export function localAddressesRouter(pool: Pool) {
         `UPDATE public.user_addresses
          SET is_default = true, updated_at = $1
          WHERE id = $2 AND user_id = $3
-         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, is_default, created_at, updated_at`,
+         RETURNING id, user_id, label, recipient_name, recipient_phone, province, city, address, postal_code, latitude, longitude, is_default, created_at, updated_at`,
         [Date.now(), req.params.id, actor.uid]
       );
       await client.query('COMMIT');
       return res.json({ address: mapAddressRow(updated.rows[0]) });
-    } catch {
-      await client.query('ROLLBACK').catch(() => {});
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('addresses.rollback_failed', 'Address rollback failed', rbErr));
+      logger.error('addresses.set_default_failed', 'Failed to set default address', err, { addressId: req.params.id });
       return res.status(503).json({ error: 'تغییر آدرس پیش‌فرض ناموفق بود.' });
     } finally {
       client.release();
@@ -252,7 +273,10 @@ export function localAddressesRouter(pool: Pool) {
   });
 
   router.delete('/:id', async (req, res) => {
-    const client = await pool.connect().catch(() => null);
+    const client = await pool.connect().catch((err) => {
+      logger.error('addresses.db_connect_failed', 'Failed to acquire connection for deleting address', err);
+      return null;
+    });
     if (!client) return res.status(503).json({ error: 'Database unavailable.' });
     try {
       const actor = await resolveLocalSession(client, localSessionToken(req));
@@ -278,8 +302,9 @@ export function localAddressesRouter(pool: Pool) {
       }
       await client.query('COMMIT');
       return res.json({ ok: true });
-    } catch {
-      await client.query('ROLLBACK').catch(() => {});
+    } catch (err) {
+      await client.query('ROLLBACK').catch((rbErr) => logger.warn('addresses.rollback_failed', 'Address rollback failed', rbErr));
+      logger.error('addresses.delete_failed', 'Failed to delete address', err, { addressId: req.params.id });
       return res.status(503).json({ error: 'حذف آدرس ناموفق بود.' });
     } finally {
       client.release();

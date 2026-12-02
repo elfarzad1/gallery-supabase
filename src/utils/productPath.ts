@@ -17,6 +17,9 @@ export const RESERVED_GALLERY_SLUGS = new Set([
   'about',
   'contact',
   'blog',
+  'terms',
+  'privacy',
+  'return-policy',
   '404',
 ]);
 
@@ -36,6 +39,9 @@ export const SYSTEM_TOP_LEVEL_ROUTES = new Set([
   'about',
   'contact',
   'blog',
+  'terms',
+  'privacy',
+  'return-policy',
   'store',
   'product',
   'p',

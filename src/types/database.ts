@@ -322,6 +322,8 @@ export interface UserAddress {
   city: string;
   address: string;
   postalCode?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   isDefault: boolean;
   createdAt: number;
   updatedAt: number;
@@ -350,6 +352,10 @@ export interface OrderRecord {
   customer_name: string;
   customer_phone: string;
   shipping_address: string;
+  payment_method?: string | null;
+  receipt_number?: string | null;
+  shipping_latitude?: number | null;
+  shipping_longitude?: number | null;
   notes?: string | null;
   status: OrderStatus | string;
   subtotal_amount?: number | string | null;

@@ -42,7 +42,6 @@ import {
 } from '../../utils/sculptureHelpers';
 import { findDuplicateProductInStore } from '../../utils/productTitleUniqueness';
 import {
-  HERO_PRESET_IMAGES,
   resolveHeroSlideImage,
   buildHeroGradientOverlay,
 } from '../../utils/heroSlides';
@@ -277,7 +276,7 @@ export default function AdminPanel({
   const [bannerActionLabel, setBannerActionLabel] = useState('دیدن دسته‌بندی‌ها');
   const [bannerTargetType, setBannerTargetType] = useState<HeroSlideTargetType>('category');
   const [bannerTargetValue, setBannerTargetValue] = useState('categories');
-  const [bannerImageUrl, setBannerImageUrl] = useState('preset:beige');
+  const [bannerImageUrl, setBannerImageUrl] = useState('');
   const [bannerSelectedFile, setBannerSelectedFile] = useState<File | null>(null);
   const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
   const [bannerOverlayEnabled, setBannerOverlayEnabled] = useState(true);
@@ -1314,7 +1313,7 @@ export default function AdminPanel({
     setBannerActionLabel('مشاهده');
     setBannerTargetType('category');
     setBannerTargetValue('categories');
-    setBannerImageUrl('preset:beige');
+    setBannerImageUrl('');
     setBannerSelectedFile(null);
     setBannerPreviewUrl(null);
     setBannerOverlayEnabled(true);
@@ -1335,7 +1334,7 @@ export default function AdminPanel({
     setBannerActionLabel(slide.actionLabel || 'مشاهده');
     setBannerTargetType(slide.targetType || 'category');
     setBannerTargetValue(slide.targetValue || 'categories');
-    setBannerImageUrl(slide.imageUrl || 'preset:beige');
+    setBannerImageUrl(resolveHeroSlideImage(slide.imageUrl));
     setBannerSelectedFile(null);
     setBannerPreviewUrl(null);
     setBannerOverlayEnabled(slide.overlayEnabled !== false);
@@ -1374,9 +1373,9 @@ export default function AdminPanel({
         finalImage = uploadRes.url;
       }
 
-      if (!finalImage || finalImage.startsWith('data:') || finalImage.startsWith('blob:')) {
+      if (!finalImage || finalImage.startsWith('data:') || finalImage.startsWith('blob:') || finalImage.startsWith('preset:')) {
         triggerFeedback(
-          isFa ? 'لطفاً تصویر بنر را آپلود کنید یا از گالری پیش‌فرض انتخاب نمایید.' : 'Please select or upload a banner image.',
+          isFa ? 'لطفاً تصویر بنر را آپلود کنید یا آدرس تصویر معتبر وارد نمایید.' : 'Please upload or provide a banner image URL.',
           true
         );
         return;
@@ -4415,12 +4414,14 @@ export default function AdminPanel({
 
                     {/* Live Hero Preview */}
                     <div className="relative isolate min-h-[210px] overflow-hidden rounded-2xl bg-[#1C1B18] border border-[#E2DBD0]">
-                      <img
-                        src={bannerPreviewUrl || resolveHeroSlideImage(bannerImageUrl)}
-                        alt=""
-                        referrerPolicy="no-referrer"
-                        className="absolute inset-0 w-full h-full object-cover"
-                      />
+                      {(bannerPreviewUrl || resolveHeroSlideImage(bannerImageUrl)) && (
+                        <img
+                          src={bannerPreviewUrl || resolveHeroSlideImage(bannerImageUrl)}
+                          alt=""
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover"
+                        />
+                      )}
                       {bannerOverlayEnabled && (
                         <div
                           className="absolute inset-0"
@@ -4640,11 +4641,11 @@ export default function AdminPanel({
                         )}
                       </div>
 
-                      {/* Image Upload / Preset Selector */}
+                      {/* Image Upload / URL Input */}
                       <div className="rounded-xl border border-[#E2DBD0] bg-white p-3.5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-black text-[#1C1B18]">
-                            {isFa ? 'تصویر پس‌زمینه بنر (آپلود محلی یا پیش‌فرض)' : 'Banner Image (Local Storage or Preset)'}
+                            {isFa ? 'تصویر پس‌زمینه بنر (آپلود یا آدرس تصویر)' : 'Banner Image (Upload or URL)'}
                           </span>
                           <button
                             type="button"
@@ -4663,40 +4664,6 @@ export default function AdminPanel({
                           />
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          {Object.keys(HERO_PRESET_IMAGES).map((presetKey) => (
-                            <button
-                              key={presetKey}
-                              type="button"
-                              onClick={() => {
-                                if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-                                  URL.revokeObjectURL(bannerPreviewUrl);
-                                }
-                                setBannerSelectedFile(null);
-                                setBannerPreviewUrl(null);
-                                setBannerImageUrl(presetKey);
-                              }}
-                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
-                                !bannerSelectedFile && bannerImageUrl === presetKey
-                                  ? 'border-[#2B2623] bg-[#EFE5D8] text-[#2F684E]'
-                                  : 'border-[#E2DBD0] bg-[#F7F4EE] text-[#6E675F]'
-                              }`}
-                            >
-                              {presetKey === 'preset:beige'
-                                ? isFa
-                                  ? 'دکور بژ پیش‌فرض'
-                                  : 'Preset Beige'
-                                : presetKey === 'preset:ivory'
-                                ? isFa
-                                  ? 'دکور عاجی پیش‌فرض'
-                                  : 'Preset Ivory'
-                                : isFa
-                                ? 'دکور فیروزه‌ای پیش‌فرض'
-                                : 'Preset Teal'}
-                            </button>
-                          ))}
-                        </div>
-
                         {bannerSelectedFile ? (
                           <div className="text-[11px] font-bold text-[#2F684E]">
                             {isFa
@@ -4709,7 +4676,7 @@ export default function AdminPanel({
                             dir="ltr"
                             value={bannerImageUrl}
                             onChange={(e) => setBannerImageUrl(e.target.value)}
-                            placeholder="https://... or preset:beige"
+                            placeholder="https://..."
                             className="w-full min-h-8 rounded-lg border border-[#E2DBD0] bg-[#F7F4EE] px-2.5 text-[11px] font-mono text-[#1C1B18]"
                           />
                         )}
@@ -4757,12 +4724,14 @@ export default function AdminPanel({
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="relative w-24 h-14 rounded-xl overflow-hidden shrink-0 border border-[#E2DBD0] bg-[#1C1B18]">
-                            <img
-                              src={resolveHeroSlideImage(slide.imageUrl)}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="w-full h-full object-cover"
-                            />
+                            {resolveHeroSlideImage(slide.imageUrl) && (
+                              <img
+                                src={resolveHeroSlideImage(slide.imageUrl)}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                className="w-full h-full object-cover"
+                              />
+                            )}
                             {slide.overlayEnabled !== false && (
                               <div
                                 className="absolute inset-0"

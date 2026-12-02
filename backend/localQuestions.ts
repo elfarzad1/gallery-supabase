@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
+import { logger } from './logger';
 
 function mapQuestionRow(row: any, includeEmail = false) {
   return {
@@ -49,7 +50,8 @@ export function localQuestionsRouter(pool: Pool) {
       );
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ questions: result.rows.map((r) => mapQuestionRow(r, false)) });
-    } catch {
+    } catch (err) {
+      logger.error('questions.product_list_failed', 'Failed to load product questions', err, { productId });
       return res.status(503).json({ error: 'Questions unavailable.' });
     }
   });
@@ -71,7 +73,8 @@ export function localQuestionsRouter(pool: Pool) {
       );
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ questions: result.rows.map((r) => mapQuestionRow(r, false)) });
-    } catch {
+    } catch (err) {
+      logger.error('questions.my_list_failed', 'Failed to load user questions', err);
       return res.status(503).json({ error: 'Questions unavailable.' });
     }
   });
@@ -106,7 +109,8 @@ export function localQuestionsRouter(pool: Pool) {
       return res.json({
         questions: result.rows.map((r) => mapQuestionRow(r, actor.role === 'admin')),
       });
-    } catch {
+    } catch (err) {
+      logger.error('questions.manage_list_failed', 'Failed to load Q&A management inbox', err);
       return res.status(503).json({ error: 'Questions management unavailable.' });
     }
   });
@@ -143,7 +147,8 @@ export function localQuestionsRouter(pool: Pool) {
         return res.status(404).json({ error: 'محصول مورد نظر در دسترس نیست.' });
       }
       return res.status(201).json({ question: mapQuestionRow(inserted.rows[0], false) });
-    } catch {
+    } catch (err) {
+      logger.error('questions.create_failed', 'Failed to create question', err, { productId });
       return res.status(503).json({ error: 'ثبت پرسش ناموفق بود.' });
     }
   });
@@ -180,7 +185,8 @@ export function localQuestionsRouter(pool: Pool) {
       );
       if (!updated.rowCount) return res.sendStatus(404);
       return res.json({ question: mapQuestionRow(updated.rows[0], actor.role === 'admin') });
-    } catch {
+    } catch (err) {
+      logger.error('questions.answer_failed', 'Failed to answer question', err, { questionId: req.params.id });
       return res.status(503).json({ error: 'ثبت پاسخ ناموفق بود.' });
     }
   });
@@ -201,7 +207,8 @@ export function localQuestionsRouter(pool: Pool) {
       );
       if (!updated.rowCount) return res.sendStatus(404);
       return res.json({ question: mapQuestionRow(updated.rows[0], true) });
-    } catch {
+    } catch (err) {
+      logger.error('questions.moderate_failed', 'Failed to moderate question', err, { questionId: req.params.id });
       return res.status(503).json({ error: 'بروزرسانی وضعیت پرسش ناموفق بود.' });
     }
   });
@@ -224,7 +231,8 @@ export function localQuestionsRouter(pool: Pool) {
       );
       if (!deleted.rowCount) return res.sendStatus(404);
       return res.json({ ok: true });
-    } catch {
+    } catch (err) {
+      logger.error('questions.delete_failed', 'Failed to delete question', err, { questionId: req.params.id });
       return res.status(503).json({ error: 'حذف پرسش ناموفق بود.' });
     }
   });
