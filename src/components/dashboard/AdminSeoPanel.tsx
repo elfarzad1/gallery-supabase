@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   ExternalLink,
@@ -7,13 +8,14 @@ import {
   FileText,
   Globe,
   RefreshCw,
+  Save,
   Search,
   Sparkles,
-  Store,
   Tag,
+  Trash2,
 } from 'lucide-react';
 import { CategoryDefinition } from '../../types/database';
-import { CATEGORY_SEO_DATA } from '../../utils/seo';
+import { CATEGORY_SEO_DATA, ClientSeoOverride, setClientSeoOverrides } from '../../utils/seo';
 import { getAuthHeaders } from '../../utils/authHeaders';
 import { useAuth } from '../../contexts/AuthContext';
 import { isProductPubliclyVisible } from '../../utils/productVisibility';
@@ -171,6 +173,25 @@ export default function AdminSeoPanel({
   const [articleCategory, setArticleCategory] = useState<string>(categories[0]?.slug || 'rug');
   const [articleGenerating, setArticleGenerating] = useState(false);
 
+  const [overridesByKey, setOverridesByKey] = useState<Record<string, ClientSeoOverride>>({});
+  const [savingOverride, setSavingOverride] = useState(false);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagResult, setDiagResult] = useState<{
+    checkedAt: string;
+    targetOrigin: string;
+    hostname: string;
+    port: number;
+    isCustomBaseUrl: boolean;
+    model: string;
+    geminiKeyConfigured: boolean;
+    dnsResolved: boolean;
+    resolvedIp?: string;
+    tcpReachable: boolean;
+    tcpLatencyMs?: number;
+    httpStatus?: number | null;
+    error?: string | null;
+  } | null>(null);
+
   const buildLocalPreviewOverview = (geminiStatus?: SeoOverviewResponse['geminiConfig']): SeoOverviewResponse => {
     const baseUrl =
       geminiStatus?.publicSiteUrl ||
@@ -199,7 +220,21 @@ export default function AdminSeoPanel({
         robotsUrl: `${baseUrl}/robots.txt`,
         rssUrl: `${baseUrl}/rss.xml`,
       },
-      robotsText: `User-agent: *\nAllow: /\nDisallow: /api/\n\nUser-agent: Googlebot\nAllow: /\n\nSitemap: ${baseUrl}/sitemap.xml`,
+      robotsText: [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /cart',
+        'Disallow: /dashboard',
+        '',
+        'User-agent: Googlebot',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /cart',
+        'Disallow: /dashboard',
+        '',
+        `Sitemap: ${baseUrl}/sitemap.xml`,
+      ].join('\n'),
       sitemapSummary: {
         totalUrls: 7 + cats.length + activeStoresList.length + visible.length + magazineArticles.length,
         staticUrls: 7,
@@ -300,6 +335,23 @@ export default function AdminSeoPanel({
       }
     } catch {
       // Ignore optional status check failure
+    }
+
+    try {
+      const ovRes = await fetch('/api/seo-overrides');
+      if (ovRes.ok) {
+        const ovData = await ovRes.json().catch(() => null);
+        if (ovData?.overrides) {
+          const map: Record<string, ClientSeoOverride> = {};
+          for (const item of ovData.overrides) {
+            if (item?.entityKey) map[item.entityKey] = item;
+          }
+          setOverridesByKey(map);
+          setClientSeoOverrides(ovData.overrides);
+        }
+      }
+    } catch {
+      // Ignore optional override preload error
     }
 
     try {
@@ -457,19 +509,23 @@ export default function AdminSeoPanel({
         ? `مشاهده سه‌بعدی و AR ${p.titleFa} از گالری ${p.sellerName || 'dotVisionX Prime'}${p.price != null ? ` · قیمت ${p.price.toLocaleString('fa-IR')} تومان` : ' · استعلام قیمت'}`
         : `3D & AR preview of ${p.titleEn || p.titleFa} by ${p.sellerName || 'dotVisionX Prime'}.`;
       const url = `${cleanBase}/dotgallery/dotvisionx/${encodeURIComponent(p.categorySlug || 'rug')}/${encodeURIComponent(p.slug || p.id)}`;
+      const hasRealPrice = typeof p.price === 'number' && Number.isFinite(p.price) && p.price > 0;
+      const offer: Record<string, any> = {
+        '@type': 'Offer',
+        url,
+        availability: p.stockStatus === 'in_stock' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      };
+      if (hasRealPrice) {
+        offer.priceCurrency = 'IRR';
+        offer.price = String(Math.round(p.price! * 10));
+      }
       const schema = {
         '@context': 'https://schema.org',
         '@type': 'Product',
         name: p.titleFa,
         alternateName: p.titleEn || undefined,
         brand: { '@type': 'Brand', name: p.sellerName || 'dotVisionX Prime' },
-        offers: {
-          '@type': 'Offer',
-          url,
-          priceCurrency: 'IRR',
-          price: p.price != null ? String(p.price * 10) : '0',
-          availability: p.stockStatus === 'in_stock' ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-        },
+        offers: offer,
       };
       return { title, description, url, schema, entityNameFa: p.titleFa, entityNameEn: p.titleEn, sellerName: p.sellerName, categoryName: p.categorySlug };
     }
@@ -537,6 +593,50 @@ export default function AdminSeoPanel({
     }
   };
 
+  const currentEntityKey = useMemo(() => {
+    if (entityType === 'homepage') return 'homepage';
+    return selectedEntityId ? `${entityType}:${selectedEntityId}` : 'homepage';
+  }, [entityType, selectedEntityId]);
+
+  const savedOverrideForEntity = overridesByKey[currentEntityKey] || null;
+
+  const currentCanonicalPath = useMemo(() => {
+    try {
+      return new URL(entityPreview.url).pathname || '/';
+    } catch {
+      return '/';
+    }
+  }, [entityPreview.url]);
+
+  const handleRunDiagnostics = async () => {
+    setDiagLoading(true);
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/seo-diagnostics', {
+        method: 'POST',
+        headers,
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setDiagResult(data);
+      onNotify(
+        data.tcpReachable
+          ? isFa
+            ? `اتصال به ${data.hostname}:${data.port} برقرار است (${data.tcpLatencyMs}ms).`
+            : `Connected to ${data.hostname}:${data.port} (${data.tcpLatencyMs}ms).`
+          : isFa
+          ? `پورت ${data.port} در ${data.hostname} در دسترس نیست.`
+          : `Port ${data.port} on ${data.hostname} is unreachable.`,
+        !data.tcpReachable
+      );
+    } catch (err: any) {
+      onNotify(err?.message || (isFa ? 'تست شبکه Gemini ناموفق بود.' : 'Network test failed.'), true);
+    } finally {
+      setDiagLoading(false);
+    }
+  };
+
   const handleOptimizeMeta = async () => {
     setOptimizingMeta(true);
     try {
@@ -547,6 +647,8 @@ export default function AdminSeoPanel({
         credentials: 'same-origin',
         body: JSON.stringify({
           entityType,
+          entityId: selectedEntityId,
+          canonicalPath: currentCanonicalPath,
           currentTitle: entityPreview.title,
           currentDescription: entityPreview.description,
           url: entityPreview.url,
@@ -554,6 +656,7 @@ export default function AdminSeoPanel({
           entityNameEn: entityPreview.entityNameEn,
           sellerName: entityPreview.sellerName,
           categoryName: entityPreview.categoryName,
+          save: true,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -561,11 +664,82 @@ export default function AdminSeoPanel({
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
       setOptimizedMeta(data);
-      onNotify(isFa ? 'پیشنهاد متاتگ و کلیدواژه بهینه با Gemini تولید شد.' : 'Optimized meta tags generated via Gemini.');
+      if (data?.override) {
+        const nextMap = { ...overridesByKey, [data.override.entityKey]: data.override };
+        setOverridesByKey(nextMap);
+        setClientSeoOverrides(nextMap);
+      }
+      onNotify(
+        isFa
+          ? 'متاتگ بهینه با Gemini تولید و برای خروجی SSR و دیتابیس ذخیره شد.'
+          : 'Optimized meta tags generated via Gemini & saved to SSR store.'
+      );
     } catch (err: any) {
       onNotify(err?.message || (isFa ? 'تولید متاتگ بهینه ناموفق بود.' : 'Meta optimization failed.'), true);
     } finally {
       setOptimizingMeta(false);
+    }
+  };
+
+  const handleSaveOverride = async () => {
+    if (!optimizedMeta) return;
+    setSavingOverride(true);
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/seo-overrides', {
+        method: 'PUT',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          entityType,
+          entityId: selectedEntityId,
+          canonicalPath: currentCanonicalPath,
+          titleFa: optimizedMeta.optimizedTitleFa || entityPreview.title,
+          titleEn: optimizedMeta.optimizedTitleEn || '',
+          metaDescriptionFa: optimizedMeta.metaDescriptionFa || entityPreview.description,
+          metaDescriptionEn: optimizedMeta.metaDescriptionEn || '',
+          ogTitle: optimizedMeta.ogTitle || optimizedMeta.optimizedTitleFa || '',
+          ogDescription: optimizedMeta.ogDescription || optimizedMeta.metaDescriptionFa || '',
+          focusKeywords: optimizedMeta.focusKeywords || [],
+          improvementNotesFa: optimizedMeta.improvementNotesFa || [],
+          model: optimizedMeta.model || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      if (data?.override) {
+        const nextMap = { ...overridesByKey, [data.override.entityKey]: data.override };
+        setOverridesByKey(nextMap);
+        setClientSeoOverrides(nextMap);
+      }
+      onNotify(isFa ? 'متادیتا در دیتابیس و SSR برای این صفحه ذخیره و فعال شد.' : 'SEO override saved to DB & SSR.');
+    } catch (err: any) {
+      onNotify(err?.message || (isFa ? 'ذخیره متادیتا ناموفق بود.' : 'Failed to save override.'), true);
+    } finally {
+      setSavingOverride(false);
+    }
+  };
+
+  const handleDeleteOverride = async () => {
+    setSavingOverride(true);
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch(`/api/admin/seo-overrides?entityKey=${encodeURIComponent(currentEntityKey)}`, {
+        method: 'DELETE',
+        headers,
+        credentials: 'same-origin',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      const nextMap = { ...overridesByKey };
+      delete nextMap[currentEntityKey];
+      setOverridesByKey(nextMap);
+      setClientSeoOverrides(nextMap);
+      onNotify(isFa ? 'متای سفارشی حذف شد و صفحه به مقدار پیش‌فرض بازگشت.' : 'SEO override removed.');
+    } catch (err: any) {
+      onNotify(err?.message || (isFa ? 'حذف متای سفارشی ناموفق بود.' : 'Failed to delete override.'), true);
+    } finally {
+      setSavingOverride(false);
     }
   };
 
@@ -703,6 +877,16 @@ export default function AdminSeoPanel({
 
             <button
               type="button"
+              onClick={handleRunDiagnostics}
+              disabled={diagLoading}
+              className="min-h-10 px-3.5 py-2 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] hover:border-[#9C7A54] text-xs font-bold text-[#1C1B18] flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Activity className={`w-3.5 h-3.5 text-[#9C7A54] ${diagLoading ? 'animate-pulse' : ''}`} />
+              <span>{diagLoading ? (isFa ? 'تست پورت و شبکه...' : 'Testing Port...') : isFa ? 'تست پورت و شبکه Gemini' : 'Test Gemini Port'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleRunAudit}
               disabled={auditLoading}
               className="min-h-10 px-4 py-2 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
@@ -712,6 +896,34 @@ export default function AdminSeoPanel({
             </button>
           </div>
         </div>
+
+        {diagResult && (
+          <div className={`rounded-xl border p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 ${diagResult.tcpReachable ? 'border-[#2F684E]/30 bg-[#E8F2EC]/70 text-[#1C1B18]' : 'border-[#9E3333]/35 bg-[#FAEAEA] text-[#1C1B18]'}`}>
+            <div className="space-y-1">
+              <div className="font-black flex items-center gap-2">
+                <span>
+                  {isFa
+                    ? `نتیجه تست شبکه و پورت ${diagResult.port} برای ${diagResult.hostname}`
+                    : `Network & Port ${diagResult.port} Diagnostics for ${diagResult.hostname}`}
+                </span>
+                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-white border border-[#E2DBD0]" dir="ltr">
+                  {diagResult.model}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#6E675F]" dir="ltr">
+                DNS: {diagResult.dnsResolved ? `OK (${diagResult.resolvedIp || 'resolved'})` : 'FAIL'} · TCP Port {diagResult.port}: {diagResult.tcpReachable ? `OPEN (${diagResult.tcpLatencyMs}ms)` : 'BLOCKED'} · BaseURL: {diagResult.isCustomBaseUrl ? `Custom (${diagResult.targetOrigin})` : 'Default Google API'} · Key: {diagResult.geminiKeyConfigured ? 'Set in .env' : 'Missing'}
+                {diagResult.error ? ` · ${diagResult.error}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiagResult(null)}
+              className="text-[11px] font-bold text-[#6E675F] hover:text-[#1C1B18] cursor-pointer"
+            >
+              {isFa ? 'بستن' : 'Dismiss'}
+            </button>
+          </div>
+        )}
 
         {/* Real DB KPIs */}
         {metrics && (
@@ -1006,18 +1218,54 @@ export default function AdminSeoPanel({
               </pre>
             </div>
 
+            {savedOverrideForEntity && (
+              <div className="rounded-xl border border-[#2F684E]/35 bg-[#E8F2EC]/70 p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-black text-[#2F684E]">
+                    {isFa ? 'متای ذخیره‌شده فعال در دیتابیس و SSR برای این صفحه:' : 'Active DB/SSR Override:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDeleteOverride}
+                    disabled={savingOverride}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#9E3333]/35 bg-white px-2.5 py-1 text-[11px] font-bold text-[#9E3333] hover:bg-[#FAEAEA] cursor-pointer disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>{isFa ? 'بازگشت به پیش‌فرض' : 'Reset Override'}</span>
+                  </button>
+                </div>
+                {savedOverrideForEntity.titleFa && (
+                  <p className="font-bold text-[#1C1B18]">{savedOverrideForEntity.titleFa}</p>
+                )}
+                {savedOverrideForEntity.metaDescriptionFa && (
+                  <p className="text-[11px] text-[#6E675F] leading-5">{savedOverrideForEntity.metaDescriptionFa}</p>
+                )}
+              </div>
+            )}
+
             {optimizedMeta && (
               <div className="rounded-xl border border-[#9C7A54]/35 bg-[#EFE5D8]/50 p-4 space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-black text-[#7D5F3E] flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-[#9C7A54]" />
                     <span>{isFa ? 'خروجی بهینه‌شده Gemini برای گوگل' : 'Gemini Optimized SEO Tags'}</span>
                   </span>
-                  {optimizedMeta.model && (
-                    <span className="font-mono text-[10px] text-[#9C7A54] bg-white px-2 py-0.5 rounded-md border border-[#E2DBD0]">
-                      {optimizedMeta.model}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {optimizedMeta.model && (
+                      <span className="font-mono text-[10px] text-[#9C7A54] bg-white px-2 py-0.5 rounded-md border border-[#E2DBD0]">
+                        {optimizedMeta.model}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleSaveOverride}
+                      disabled={savingOverride}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#2F684E] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90 cursor-pointer disabled:opacity-60"
+                    >
+                      <Save className="w-3 h-3" />
+                      <span>{savingOverride ? (isFa ? 'در حال ذخیره...' : 'Saving...') : isFa ? 'تثبیت در SSR و دیتابیس' : 'Save to SSR'}</span>
+                    </button>
+                  </div>
                 </div>
                 {optimizedMeta.optimizedTitleFa && (
                   <div>

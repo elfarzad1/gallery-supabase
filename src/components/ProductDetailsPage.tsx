@@ -33,7 +33,6 @@ import ProductQASection from './ProductQASection';
 import TopHeaderTools from './TopHeaderTools';
 import AndroidAREngine from './arcamera/AndroidAREngine';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
-import { generateSingleProductAR, triggerAppleQuickLook } from '../utils/singleProductARExporter';
 import {
   resolveBaseType,
   resolveCategoryDef,
@@ -140,6 +139,15 @@ export default function ProductDetailsPage({
       loadProductReviews(product.id);
     }
   }, [product?.id, isOpen, categories, loadProductReviews]);
+
+  useEffect(() => {
+    if (!isOpen || !product) return;
+    const effectiveSlug = getEffectiveProductCategorySlug(product, categories);
+    const hasGlb = resolveBaseType(effectiveSlug, categories) === 'sculpture' && Boolean(product.glbFileUrl);
+    if (hasGlb || showSingleProductARModal) {
+      import('@google/model-viewer').catch(() => {});
+    }
+  }, [isOpen, product, categories, showSingleProductARModal]);
 
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible(product?.id);
@@ -413,6 +421,7 @@ export default function ProductDetailsPage({
     );
 
     try {
+      const { generateSingleProductAR, triggerAppleQuickLook } = await import('../utils/singleProductARExporter');
       const result = await generateSingleProductAR({
         ...product,
         width: effectiveWidthCm,

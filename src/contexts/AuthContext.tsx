@@ -926,9 +926,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, guestFavorites]);
 
   // Load public partner store profiles ONLY (non-PII view)
-  const loadAllUserProfiles = useCallback(async (_previewMode: boolean, knownProducts?: ProductItem[]) => {
+  const loadAllUserProfiles = useCallback(async (_previewMode: boolean, knownProducts?: ProductItem[], preloadedSellers?: UserProfile[]) => {
     let list: UserProfile[] = [];
-    if (localAuthMode) {
+    if (preloadedSellers) {
+      list = [...preloadedSellers];
+    } else if (localAuthMode) {
       try {
         const result = await localCatalogRequest('sellers');
         list = result.sellers.map(mapDbToUserProfile);
@@ -1135,10 +1137,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (localAuthMode) {
         setRawProducts([]);
         void checkServerConnection();
-        try {
-          const result = await localAuthRequest('session');
-          setAdminEmailLocked(Boolean(result.adminEmailLocked));
-          const resolvedProfile = result.user ? checkAndEnforceMembership(mapDbToUserProfile(result.user)) : null;
+        const applySessionPayload = async (sessionPayload: { user?: any; hasPassword?: boolean; adminEmailLocked?: boolean }) => {
+          setAdminEmailLocked(Boolean(sessionPayload.adminEmailLocked));
+          const resolvedProfile = sessionPayload.user ? checkAndEnforceMembership(mapDbToUserProfile(sessionPayload.user)) : null;
           if (resolvedProfile && isUserBlockedFromSession(resolvedProfile)) {
             await localAuthRequest('logout', {}).catch(() => {});
             setUser(null);
@@ -1148,39 +1149,102 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               title: 'دسترسی مسدود شده است',
               message: formatBanErrorMessage(resolvedProfile),
             });
-          } else {
-            setUser(resolvedProfile);
-            setHasPassword(Boolean(result.hasPassword));
+            return null;
           }
+          setUser(resolvedProfile);
+          setHasPassword(Boolean(sessionPayload.hasPassword));
+          return resolvedProfile;
+        };
+
+        try {
+          let bootstrapped = false;
           try {
-            const data = await localCategoryRequest();
-            const saved = data.categories.map(mapDbToCategory);
-            setCategories([...saved, ...DEFAULT_CATEGORIES.filter(item => !saved.some((category: CategoryDefinition) => category.id === item.id || category.slug === item.slug))].sort((first, second) => first.sortOrder - second.sortOrder));
+            const bootRes = await fetch('/api/bootstrap', { credentials: 'same-origin' });
+            if (bootRes.ok) {
+              const bootData = await bootRes.json();
+              if (bootData && bootData.session && Array.isArray(bootData.products)) {
+                const resolvedProfile = await applySessionPayload(bootData.session);
+                if (Array.isArray(bootData.categories)) {
+                  const saved = bootData.categories.map(mapDbToCategory);
+                  setCategories([...saved, ...DEFAULT_CATEGORIES.filter(item => !saved.some((category: CategoryDefinition) => category.id === item.id || category.slug === item.slug))].sort((first, second) => first.sortOrder - second.sortOrder));
+                }
+                if (Array.isArray(bootData.collections)) {
+                  setStoreCollections(bootData.collections.map(mapDbToStoreCollection));
+                }
+                if (Array.isArray(bootData.slides)) {
+                  setHeroSlides(bootData.slides.map(mapDbToHeroSlide));
+                }
+                setHeroSlidesLoading(false);
+                const mappedProducts = bootData.products.map(mapDbToProductItem);
+                productScopeRef.current = resolvedProfile?.role === 'admin' ? 'admin' : resolvedProfile?.role === 'seller' ? `seller:${resolvedProfile.uid}` : 'public';
+                setRawProducts(mappedProducts);
+                const preloadedSellers = Array.isArray(bootData.sellers) ? bootData.sellers.map(mapDbToUserProfile) : undefined;
+                await loadAllUserProfiles(false, mappedProducts, preloadedSellers);
+                bootstrapped = true;
+              }
+            }
           } catch {
-            showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت دسته‌بندی‌ها از پایگاه داده ناموفق بود.' });
+            // Fall back to parallel individual requests below
           }
-          try {
-            const data = await localCatalogRequest('collections');
-            setStoreCollections(data.collections.map(mapDbToStoreCollection));
-          } catch {
-            showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت کالکشن‌ها از پایگاه داده ناموفق بود.' });
-          }
-          try {
-            const response = await fetch('/api/local-hero');
-            if (!response.ok) throw new Error('Slides unavailable');
-            const data = await response.json();
-            setHeroSlides(data.slides.map(mapDbToHeroSlide));
-          } catch {
-            showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت اسلایدها از پایگاه داده ناموفق بود.' });
-          } finally {
+
+          if (!bootstrapped) {
+            const [sessionRes, categoriesRes, collectionsRes, slidesRes, sellersRes, productsRes] = await Promise.allSettled([
+              localAuthRequest('session'),
+              localCategoryRequest(),
+              localCatalogRequest('collections'),
+              fetch('/api/local-hero').then(async (response) => {
+                if (!response.ok) throw new Error('Slides unavailable');
+                return response.json();
+              }),
+              localCatalogRequest('sellers'),
+              fetch('/api/local-catalog/products', { credentials: 'same-origin' }).then(async (response) => {
+                if (!response.ok) throw new Error('Products unavailable');
+                return response.json();
+              }),
+            ]);
+
+            if (sessionRes.status === 'rejected') {
+              throw sessionRes.reason;
+            }
+            const resolvedProfile = await applySessionPayload(sessionRes.value);
+
+            if (categoriesRes.status === 'fulfilled') {
+              const saved = categoriesRes.value.categories.map(mapDbToCategory);
+              setCategories([...saved, ...DEFAULT_CATEGORIES.filter(item => !saved.some((category: CategoryDefinition) => category.id === item.id || category.slug === item.slug))].sort((first, second) => first.sortOrder - second.sortOrder));
+            } else {
+              showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت دسته‌بندی‌ها از پایگاه داده ناموفق بود.' });
+            }
+
+            if (collectionsRes.status === 'fulfilled') {
+              setStoreCollections(collectionsRes.value.collections.map(mapDbToStoreCollection));
+            } else {
+              showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت کالکشن‌ها از پایگاه داده ناموفق بود.' });
+            }
+
+            if (slidesRes.status === 'fulfilled') {
+              setHeroSlides(slidesRes.value.slides.map(mapDbToHeroSlide));
+            } else {
+              showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت اسلایدها از پایگاه داده ناموفق بود.' });
+            }
             setHeroSlidesLoading(false);
+
+            let mappedProducts: ProductItem[] = [];
+            if (productsRes.status === 'fulfilled' && Array.isArray(productsRes.value?.products)) {
+              productScopeRef.current = resolvedProfile?.role === 'admin' ? 'admin' : resolvedProfile?.role === 'seller' ? `seller:${resolvedProfile.uid}` : 'public';
+              mappedProducts = productsRes.value.products.map(mapDbToProductItem);
+              setRawProducts(mappedProducts);
+            } else {
+              showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت آثار گالری از پایگاه داده ناموفق بود.' });
+            }
+
+            const preloadedSellers = sellersRes.status === 'fulfilled' && Array.isArray(sellersRes.value?.sellers)
+              ? sellersRes.value.sellers.map(mapDbToUserProfile)
+              : undefined;
+            await loadAllUserProfiles(false, mappedProducts, preloadedSellers);
           }
-          await loadAllUserProfiles(false, []);
-          await refreshProductsForProfile(resolvedProfile && !isUserBlockedFromSession(resolvedProfile) ? resolvedProfile : null, true).catch(() => {
-            showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت آثار گالری از پایگاه داده ناموفق بود.' });
-          });
         } catch (err: any) {
           console.error('[AuthContext] localAuth session init failed:', err);
+          setHeroSlidesLoading(false);
           setServerStatus('offline');
           setUser(null);
           const detail = err?.message ? ` (${err.message})` : '';

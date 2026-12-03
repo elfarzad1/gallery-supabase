@@ -7,6 +7,7 @@ import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
 import { logger } from './logger';
+import { optimizeUploadedImageBuffer, type SupportedUploadImageExt } from './imageOptimizer';
 
 const MAX_ABS_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_GLB_FILE_BYTES = 50 * 1024 * 1024;
@@ -451,6 +452,7 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         }
       }
 
+      let finalBuffer: Buffer = assembled;
       let extension: string | null = null;
       if (category === 'sculpture-glb') {
         if (!isValidGlbBinary(assembled)) {
@@ -459,21 +461,24 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         }
         extension = 'glb';
       } else {
-        extension = imageType(assembled);
-        if (!extension) {
+        const detectedExt = imageType(assembled) as SupportedUploadImageExt | null;
+        if (!detectedExt) {
           await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
           return res.status(400).json({ error: 'Only JPEG, PNG and WebP images are supported.' });
         }
+        const opt = await optimizeUploadedImageBuffer(assembled, detectedExt);
+        finalBuffer = opt.buffer;
+        extension = opt.ext;
       }
 
       const finalFileName = `${crypto.randomUUID()}.${extension}`;
       const userUploadDir = resolveWithin(root, actor.uid);
       const finalPath = resolveWithin(userUploadDir, finalFileName);
       await fs.mkdir(userUploadDir, { recursive: true });
-      await fs.writeFile(finalPath, assembled, { flag: 'wx', mode: 0o600 });
+      await fs.writeFile(finalPath, finalBuffer, { flag: 'wx', mode: 0o600 });
       await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
 
-      return res.status(201).json({ url: `/media/${actor.uid}/${finalFileName}`, sizeBytes: assembled.length });
+      return res.status(201).json({ url: `/media/${actor.uid}/${finalFileName}`, sizeBytes: finalBuffer.length });
     } catch (err) {
       logger.error('storage.complete_failed', 'Failed finalizing chunked upload', err, { uploadId });
       return res.status(503).json({ error: 'File could not be finalized.' });
@@ -506,8 +511,8 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
     }
     upload.single('file')(req, res, async (error) => {
       if (error || !req.file) return res.status(400).json({ error: 'Invalid file or file exceeds 10 MB.' });
-      const extension = imageType(req.file.buffer);
-      if (!extension) return res.status(400).json({ error: 'Only JPEG, PNG and WebP images are supported.' });
+      const detectedExt = imageType(req.file.buffer) as SupportedUploadImageExt | null;
+      if (!detectedExt) return res.status(400).json({ error: 'Only JPEG, PNG and WebP images are supported.' });
       const maxSize = getActorMaxBytes(actor, category);
       if ((actor.role === 'seller' || category === 'chat-attachment') && req.file.size > maxSize) {
         return res.status(400).json({
@@ -517,12 +522,13 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
               : 'Image exceeds your account size limit.',
         });
       }
-      const fileName = `${crypto.randomUUID()}.${extension}`;
+      const opt = await optimizeUploadedImageBuffer(req.file.buffer, detectedExt);
+      const fileName = `${crypto.randomUUID()}.${opt.ext}`;
       try {
         const directory = resolveWithin(root, actor.uid);
         const finalPath = resolveWithin(directory, fileName);
         await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(finalPath, req.file.buffer, { flag: 'wx', mode: 0o600 });
+        await fs.writeFile(finalPath, opt.buffer, { flag: 'wx', mode: 0o600 });
         return res.status(201).json({ url: `/media/${actor.uid}/${fileName}` });
       } catch (err) {
         logger.error('storage.legacy_save_failed', 'Failed saving legacy multipart upload', err);

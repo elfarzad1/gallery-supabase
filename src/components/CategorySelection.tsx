@@ -392,7 +392,7 @@ export default function CategorySelection({
             {isFa ? 'گالری هنر' : 'Gallery'}
           </a>
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5 min-w-0">
-            <h1 className="text-[11px] sm:text-sm font-black tracking-wider text-[#1C1B18] dark:text-[#F7F4EE] flex items-center gap-1 whitespace-nowrap truncate max-w-[115px] sm:max-w-none">
+            <span className="text-[11px] sm:text-sm font-black tracking-wider text-[#1C1B18] dark:text-[#F7F4EE] flex items-center gap-1 whitespace-nowrap truncate max-w-[115px] sm:max-w-none">
               {brandFilter ? (
                 <span className="text-[#9C7A54] dark:text-[#C4A47C] font-extrabold flex items-center gap-1 truncate">
                   {brandFilter}
@@ -400,7 +400,7 @@ export default function CategorySelection({
               ) : (
                 'dotVisionX Art'
               )}
-            </h1>
+            </span>
             {brandFilter ? (
               <button
                 onClick={clearBrandFilter}

@@ -9,6 +9,18 @@ import GlobalNavigation from './components/GlobalNavigation';
 import { GlobalToastHost } from './components/common/Toast';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { installGlobalErrorListeners } from './utils/clientErrorReporter';
+import '@fontsource/vazirmatn/arabic-400.css';
+import '@fontsource/vazirmatn/arabic-500.css';
+import '@fontsource/vazirmatn/arabic-700.css';
+import '@fontsource/vazirmatn/arabic-800.css';
+import '@fontsource/vazirmatn/latin-400.css';
+import '@fontsource/vazirmatn/latin-700.css';
+import '@fontsource/plus-jakarta-sans/latin-400.css';
+import '@fontsource/plus-jakarta-sans/latin-600.css';
+import '@fontsource/plus-jakarta-sans/latin-700.css';
+import '@fontsource/playfair-display/latin-400.css';
+import '@fontsource/playfair-display/latin-600.css';
+import '@fontsource/anta/latin-400.css';
 import './index.css';
 
 installGlobalErrorListeners();

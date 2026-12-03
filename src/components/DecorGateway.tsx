@@ -99,7 +99,7 @@ export default function DecorGateway({
     onNavigate(path);
   };
 
-  const { allUserProfiles, allProducts, activeCategories, categories, storeCollections, loading } = useAuth();
+  const { allUserProfiles, allProducts, activeCategories, categories, storeCollections, loading, activeHeroSlides } = useAuth();
   const isHeaderVisible = useScrollHeaderVisible();
   const [search, setSearch] = useState('');
   const [brandPage, setBrandPage] = useState(0);
@@ -367,6 +367,16 @@ export default function DecorGateway({
 
       <div className="mx-auto max-w-7xl px-5 pb-16 pt-6 sm:px-8 sm:pt-9 lg:px-12">
         <DecorHero onSelectCategory={onSelectCategory} onOpenStudio={onOpenStudio} />
+        {activeHeroSlides.length === 0 && (
+          <section className="border-b border-[#E2DBD0] pb-8 pt-4 sm:pb-10">
+            <span className="text-[10px] font-bold tracking-[.2em] text-[#9C7A54]" dir="ltr">
+              DOTGALLERY COLLECTION
+            </span>
+            <h1 className="mt-2.5 max-w-2xl text-2xl font-black leading-[1.5] text-[#1C1B18] sm:text-3xl">
+              دات‌گالری dotVisionX؛ ویترین هنرمندان، آثار دیواری و کلکسیون‌های سه‌بعدی
+            </h1>
+          </section>
+        )}
 
         {/* 1. CATEGORIES / WINGS SECTION */}
         {showCategoriesSection && (

@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { useContactMessages } from '../contexts/ContactMessagesContext';
 import { useReviews } from '../contexts/ReviewsContext';
 import { ProductItem, ProductType } from '../types/database';
 import ProductCard from './dashboard/ProductCard';
-import SellerPanel, { SellerManagementSection } from './dashboard/SellerPanel';
-import AdminPanel, { AdminManagementSection } from './dashboard/AdminPanel';
+import type { SellerManagementSection } from './dashboard/SellerPanel';
+import type { AdminManagementSection } from './dashboard/AdminPanel';
+
+const SellerPanel = lazy(() => import('./dashboard/SellerPanel'));
+const AdminPanel = lazy(() => import('./dashboard/AdminPanel'));
 import BuyerOrdersPanel from './dashboard/BuyerOrdersPanel';
 import AddressBookPanel from './dashboard/AddressBookPanel';
 import BuyerQuestionsList from './dashboard/BuyerQuestionsList';
@@ -558,18 +561,20 @@ export default function DashboardPanels({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
               >
-                <AdminPanel
-                  isFa={isFa}
-                  products={allProducts}
-                  interactions={interactions}
-                  onLaunch={onLaunchSim}
-                  onOpenProduct={onOpenProduct}
-                  fetchUsers={fetchUsers}
-                  updateUserRole={updateUserRole}
-                  updateUserProfileAdmin={updateUserProfileAdmin}
-                  section={adminSection}
-                  onSectionChange={setAdminSection}
-                />
+                <Suspense fallback={<div role="status" className="py-16 text-center text-sm text-[#6E675F]">{isFa ? 'در حال بارگذاری پنل مدیریت...' : 'Loading admin workspace...'}</div>}>
+                  <AdminPanel
+                    isFa={isFa}
+                    products={allProducts}
+                    interactions={interactions}
+                    onLaunch={onLaunchSim}
+                    onOpenProduct={onOpenProduct}
+                    fetchUsers={fetchUsers}
+                    updateUserRole={updateUserRole}
+                    updateUserProfileAdmin={updateUserProfileAdmin}
+                    section={adminSection}
+                    onSectionChange={setAdminSection}
+                  />
+                </Suspense>
               </motion.div>
             )}
 
@@ -581,16 +586,18 @@ export default function DashboardPanels({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
               >
-                <SellerPanel
-                  isFa={isFa}
-                  products={allProducts}
-                  interactions={interactions}
-                  onAdd={addProduct}
-                  onLaunch={onLaunchSim}
-                  onOpenProduct={onOpenProduct}
-                  section={sellerSection}
-                  onSectionChange={setSellerSection}
-                />
+                <Suspense fallback={<div role="status" className="py-16 text-center text-sm text-[#6E675F]">{isFa ? 'در حال بارگذاری پنل هنرمند...' : 'Loading gallery workspace...'}</div>}>
+                  <SellerPanel
+                    isFa={isFa}
+                    products={allProducts}
+                    interactions={interactions}
+                    onAdd={addProduct}
+                    onLaunch={onLaunchSim}
+                    onOpenProduct={onOpenProduct}
+                    section={sellerSection}
+                    onSectionChange={setSellerSection}
+                  />
+                </Suspense>
               </motion.div>
             )}
 

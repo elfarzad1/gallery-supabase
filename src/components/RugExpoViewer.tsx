@@ -142,6 +142,10 @@ export default function RugExpoViewer({
   const [isInIframe, setIsInIframe] = useState<boolean>(false);
   const [isApple, setIsApple] = useState<boolean>(false);
 
+  useEffect(() => {
+    import('@google/model-viewer').catch(() => {});
+  }, []);
+
   const favorites = authContext?.favorites || [];
 
   const toggleFavorite = async (id: string, e?: React.MouseEvent) => {

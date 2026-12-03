@@ -7,7 +7,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Camera } from 'lucide-react';
 import { showAppToast } from '../common/Toast';
-import { triggerAppleQuickLook } from '../../utils/singleProductARExporter';
+import { triggerAppleQuickLook } from '../../utils/quickLook';
 
 export type ProductARCategory =
   | 'floor-non-repeatable'
@@ -71,6 +71,12 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
   // Derive target surface placement from category or explicit prop
   const placementMode = explicitPlacement || (category === 'wall-non-repeatable' ? 'wall' : 'floor');
   const isSculpture = category === 'sculpture';
+
+  useEffect(() => {
+    if (gltfUrl) {
+      import('@google/model-viewer').catch(() => {});
+    }
+  }, [gltfUrl]);
 
   useEffect(() => {
     if (navigator.xr && typeof navigator.xr.isSessionSupported === 'function') {

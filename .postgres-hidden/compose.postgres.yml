@@ -28,6 +28,7 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-}
       EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_BASE_URL: ${GEMINI_BASE_URL:-}
       GEMINI_SEO_MODEL: ${GEMINI_SEO_MODEL:-gemini-4-hydrogen}
       PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:-}
       SEO_SITE_NAME_FA: ${SEO_SITE_NAME_FA:-dotVisionX}
@@ -74,6 +75,8 @@ services:
       - ./postgres/006_email_verification.sql:/docker-entrypoint-initdb.d/006_email_verification.sql:ro
       - ./postgres/007_gallery_floor_art.sql:/docker-entrypoint-initdb.d/007_gallery_floor_art.sql:ro
       - ./postgres/008_sculpture_ar_and_cleanup.sql:/docker-entrypoint-initdb.d/008_sculpture_ar_and_cleanup.sql:ro
+      - ./postgres/009_phase3_orders_addresses.sql:/docker-entrypoint-initdb.d/009_phase3_orders_addresses.sql:ro
+      - ./postgres/010_phase5_seo_overrides.sql:/docker-entrypoint-initdb.d/010_phase5_seo_overrides.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s

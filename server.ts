@@ -1,6 +1,7 @@
 import "dotenv/config";
 import dotenv from "dotenv";
 import express from "express";
+import compression from "compression";
 import path from "path";
 import fs from "fs";
 import dns from "node:dns/promises";
@@ -36,6 +37,7 @@ import {
   changeLocalPassword,
   findOrCreatePhoneOtpUser,
   getAllowedAdminEmail,
+  hasLocalPassword,
   isAdminEmailAuthorized,
   issueLocalSession,
   markLocalEmailVerified,
@@ -59,6 +61,8 @@ import {
   getSupabaseStorageConfig,
   uploadBufferToSupabase,
 } from "./backend/supabaseStorage";
+import { optimizeUploadedImageBuffer } from "./backend/imageOptimizer";
+import { buildCatalogProductsEtag, isIfNoneMatchHit } from "./backend/cacheHelpers";
 import {
   dispatchTransactionalEmail,
   getEmailFromAddress,
@@ -66,7 +70,19 @@ import {
   normalizeEmailAddress,
 } from "./backend/emailService";
 import { storePath, productPath } from "./src/utils/productPath";
-import type { ProductItem, UserProfile } from "./src/types/database";
+import { isProductPubliclyVisible } from "./src/utils/productVisibility";
+import {
+  buildContentSecurityPolicy,
+  buildEntityKey,
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectSsrIntoHtml,
+  resolveSsrRoute,
+  type ReviewStatsSummary,
+  type SeoOverrideRecord,
+  type SitemapArticleInput,
+} from "./backend/seoSsr";
+import type { CategoryDefinition, ProductItem, UserProfile } from "./src/types/database";
 
 if (fs.existsSync(path.join(process.cwd(), ".env.local"))) {
   dotenv.config({ path: path.join(process.cwd(), ".env.local") });
@@ -90,6 +106,18 @@ app.set(
 );
 const PORT = Number(process.env.PORT) || 3000;
 const GEMINI_SEO_MODEL = (process.env.GEMINI_SEO_MODEL || "").trim() || "gemini-4-hydrogen";
+const GEMINI_BASE_URL = (process.env.GEMINI_BASE_URL || "").trim().replace(/\/+$/, "");
+
+function createGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      ...(GEMINI_BASE_URL ? { baseUrl: GEMINI_BASE_URL } : {}),
+      headers: { "User-Agent": "aistudio-build" },
+    },
+  });
+}
+
 const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || "").trim().replace(/\/+$/, "");
 const SEO_SITE_NAME_FA = (process.env.SEO_SITE_NAME_FA || "").trim() || "dotVisionX";
 const SEO_SITE_NAME_EN = (process.env.SEO_SITE_NAME_EN || "").trim() || "dotVisionX";
@@ -510,6 +538,7 @@ function appendServerLog(
   // ==========================================
 
   app.use(requestContextMiddleware);
+  app.use(compression());
 
   // 1) HTTP Security Headers Middleware (AI Studio & production iframe-compatible)
   app.use((req, res, next) => {
@@ -1110,6 +1139,64 @@ function appendServerLog(
   if (localAuthEnabled) app.use('/api/local-auth', localAuthRouter);
   if (localAuthEnabled && localPool) app.use('/api/local-catalog/categories', localCategoriesRouter(localPool));
 
+  if (localAuthEnabled) app.get('/api/bootstrap', async (req, res) => {
+    if (!localPool) return res.status(503).json({ error: 'Database unavailable.' });
+    try {
+      const token = localSessionToken(req);
+      const queriesBase = [
+        localPool.query('SELECT * FROM public.categories ORDER BY sort_order, id'),
+        localPool.query('SELECT * FROM public.store_collections ORDER BY sort_order, id'),
+        localPool.query('SELECT * FROM public.hero_slides ORDER BY sort_order, created_at'),
+        localPool.query("SELECT uid, display_name, display_name_en, role, allow_direct_chat, company_logo, company_slogan, company_description, location, COALESCE(store_sort_order, 1000) AS store_sort_order, created_at FROM public.users WHERE role = 'seller' AND NOT is_suspended ORDER BY COALESCE(store_sort_order, 1000) ASC, created_at ASC"),
+      ] as const;
+
+      let userRow: any = null;
+      let hasPassword = false;
+      let catRes, colRes, slidesRes, sellersRes, prodRes;
+
+      if (!token) {
+        [catRes, colRes, slidesRes, sellersRes, prodRes] = await Promise.all([
+          ...queriesBase,
+          localPool.query('SELECT * FROM public.products WHERE approved = true ORDER BY created_at DESC'),
+        ]);
+      } else {
+        const sessionPromise = resolveLocalSession(localPool, token);
+        [userRow, catRes, colRes, slidesRes, sellersRes] = await Promise.all([
+          sessionPromise,
+          ...queriesBase,
+        ]);
+        const productQueryPromise = userRow?.role === 'admin'
+          ? localPool.query('SELECT * FROM public.products ORDER BY created_at DESC')
+          : userRow?.role === 'seller'
+            ? localPool.query('SELECT * FROM public.products WHERE approved = true OR seller_id = $1 ORDER BY created_at DESC', [userRow.uid])
+            : localPool.query('SELECT * FROM public.products WHERE approved = true ORDER BY created_at DESC');
+        const passwordPromise = userRow ? hasLocalPassword(localPool, userRow.uid) : Promise.resolve(false);
+        [hasPassword, prodRes] = await Promise.all([passwordPromise, productQueryPromise]);
+      }
+
+      res.vary('Cookie');
+      res.setHeader(
+        'Cache-Control',
+        userRow ? 'private, no-store' : 'public, max-age=0, must-revalidate'
+      );
+      return res.json({
+        session: {
+          user: userRow,
+          hasPassword,
+          adminEmailLocked: Boolean(getAllowedAdminEmail()),
+        },
+        categories: catRes.rows,
+        collections: colRes.rows,
+        slides: slidesRes.rows,
+        sellers: sellersRes.rows,
+        products: prodRes.rows,
+      });
+    } catch (err: any) {
+      logger.error('bootstrap.failed', 'Failed serving bootstrap payload', err);
+      return res.status(503).json({ error: `Bootstrap unavailable (${err?.code || err?.message || 'unknown'}).` });
+    }
+  });
+
   if (localAuthEnabled) app.get('/api/local-catalog/products', async (req, res) => {
     if (!localPool) return res.status(503).json({ error: 'Database unavailable.' });
     try {
@@ -1123,8 +1210,22 @@ function appendServerLog(
         : actor?.role === 'seller'
           ? await localPool.query('SELECT * FROM public.products WHERE approved = true OR seller_id = $1 ORDER BY created_at DESC', [actor.uid])
           : await localPool.query('SELECT * FROM public.products WHERE approved = true ORDER BY created_at DESC');
-      res.setHeader('Cache-Control', 'no-store');
-      return res.json({ products: result.rows });
+
+      const bodyJson = JSON.stringify({ products: result.rows });
+      const scopeKey = actor?.role === 'admin' ? 'admin' : actor?.role === 'seller' ? `seller:${actor.uid}` : 'public';
+      const etag = buildCatalogProductsEtag(scopeKey, bodyJson);
+
+      res.vary('Cookie');
+      res.setHeader(
+        'Cache-Control',
+        actor ? 'private, no-cache' : 'public, max-age=0, must-revalidate'
+      );
+      res.setHeader('ETag', etag);
+
+      if (isIfNoneMatchHit(req.headers['if-none-match'], etag)) {
+        return res.status(304).end();
+      }
+      return res.type('application/json').send(bodyJson);
     } catch (err: any) {
       console.error('[LocalCatalog /products] Error:', { code: err?.code, message: err?.message });
       return res.status(503).json({ error: `Product service unavailable (${err?.code || err?.message || 'unknown'}).` });
@@ -1373,6 +1474,7 @@ function appendServerLog(
         return res.status(policy.status).json({ error: policy.error });
       }
 
+      let uploadBuffer: Buffer = req.body;
       let ext: "jpg" | "png" | "webp" | "glb" | null = null;
       if (category === "sculpture-glb") {
         if (
@@ -1384,7 +1486,12 @@ function appendServerLog(
           ext = "glb";
         }
       } else {
-        ext = detectPreviewImageExt(req.body);
+        const detectedExt = detectPreviewImageExt(req.body);
+        if (detectedExt) {
+          const opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
+          uploadBuffer = opt.buffer;
+          ext = opt.ext;
+        }
       }
 
       if (!ext) {
@@ -1395,7 +1502,7 @@ function appendServerLog(
         const uploaded = await uploadBufferToSupabase({
           category,
           ext,
-          buffer: req.body,
+          buffer: uploadBuffer,
           ownerScope: actor?.uid || "gallery",
           maxBytesOverride: policy.maxAllowedBytes,
         });
@@ -1465,8 +1572,11 @@ function appendServerLog(
       express.static(path.join(localData, 'uploads'), {
         dotfiles: 'deny',
         index: false,
+        maxAge: '365d',
+        immutable: true,
         setHeaders: (res, filePath) => {
           res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           if (filePath.toLowerCase().endsWith('.glb')) {
             res.setHeader('Content-Type', 'model/gltf-binary');
           } else {
@@ -1488,20 +1598,21 @@ function appendServerLog(
         if (!Buffer.isBuffer(req.body) || req.body.length < 20 || req.body.length > 10 * 1024 * 1024) {
           return res.status(400).json({ error: "حجم یا ساختار تصویر نامعتبر است (حداکثر ۱۰ مگابایت)." });
         }
-        const ext = detectPreviewImageExt(req.body);
-        if (!ext) {
+        const detectedExt = detectPreviewImageExt(req.body);
+        if (!detectedExt) {
           return res.status(400).json({ error: "فقط تصاویر استاندارد JPG، PNG و WebP مجاز هستند." });
         }
         try {
+          const opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
           const previewDir = path.resolve(DATA_DIR, "uploads", "preview");
           await fs.promises.mkdir(previewDir, { recursive: true });
-          const fileName = `${crypto.randomUUID()}.${ext}`;
+          const fileName = `${crypto.randomUUID()}.${opt.ext}`;
           const targetPath = path.resolve(previewDir, fileName);
           if (!targetPath.startsWith(previewDir + path.sep)) {
             return res.status(400).json({ error: "Invalid target path." });
           }
-          await fs.promises.writeFile(targetPath, req.body, { flag: "wx", mode: 0o600 });
-          return res.status(201).json({ url: `/media/preview/${fileName}`, sizeBytes: req.body.length });
+          await fs.promises.writeFile(targetPath, opt.buffer, { flag: "wx", mode: 0o600 });
+          return res.status(201).json({ url: `/media/preview/${fileName}`, sizeBytes: opt.buffer.length });
         } catch (err) {
           logger.error("preview_media.image_save_failed", "Failed saving preview image file", err);
           return res.status(503).json({ error: "ذخیره موقت تصویر با خطا مواجه شد." });
@@ -1575,8 +1686,11 @@ function appendServerLog(
       express.static(path.join(DATA_DIR, 'uploads'), {
         dotfiles: 'deny',
         index: false,
+        maxAge: '365d',
+        immutable: true,
         setHeaders: (res, filePath) => {
           res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           if (filePath.toLowerCase().endsWith('.glb')) {
             res.setHeader('Content-Type', 'model/gltf-binary');
           } else {
@@ -1595,62 +1709,101 @@ function appendServerLog(
     return res.status(401).json({ error: 'برای استفاده از گفت‌وگو باید ابتدا وارد حساب کاربری شوید.' });
   });
 
-  if (localAuthEnabled) app.use('/api/chat', async (req, res, next) => {
-    if (!localPool) return res.status(503).json({ error: 'Database unavailable.' });
-    try {
-      let messagesQuery = 'SELECT * FROM public.chat_messages WHERE false';
-      let messageParameters: string[] = [];
-      if (req.path === '/admin/conversations' || req.path === '/seller/conversations') {
-        messagesQuery = 'SELECT * FROM public.chat_messages WHERE broadcast_scope IS NULL ORDER BY created_at ASC';
-      } else if (req.path === '/broadcasts') {
-        messagesQuery = 'SELECT * FROM public.chat_messages WHERE broadcast_scope IS NOT NULL ORDER BY created_at ASC';
-      } else if ((req.path === '/messages' && req.method === 'GET') || req.path === '/admin/reply' || req.path === '/seller/reply' || req.path === '/mark-read') {
-        const thread = String(req.query.threadId || req.query.userId || req.body?.threadId || '');
-        messagesQuery = 'SELECT * FROM public.chat_messages WHERE thread_id = $1 OR (user_id = $1 AND target_role <> $2) ORDER BY created_at ASC';
-        messageParameters = [thread, 'seller'];
-      }
-      const [messages, settings, users] = await Promise.all([
-        localPool.query(messagesQuery, messageParameters),
-        localPool.query("SELECT * FROM public.chat_settings WHERE id = 'default'"),
-        localPool.query('SELECT uid, role, allow_direct_chat, is_suspended, ban_reason FROM public.users')
-      ]);
-      const now = Date.now();
-      res.locals.chatMessages = messages.rows.map(row => {
-        const createdAt = Number(row.created_at);
-        const expiresAt = row.attachment_expires_at != null
-          ? Number(row.attachment_expires_at)
-          : (row.attachment_url ? createdAt + CHAT_ATTACHMENT_TTL_MS : undefined);
-        const activeAttachmentUrl =
-          row.attachment_url && (!expiresAt || expiresAt > now)
-            ? row.attachment_url
-            : undefined;
-        return {
-          id: row.id, threadId: row.thread_id, userId: row.user_id, userName: row.user_name,
-          userEmail: row.user_email, senderRole: row.sender_role, senderName: row.sender_name,
-          targetRole: row.target_role, sellerId: row.seller_id, sellerName: row.seller_name,
-          routedToAdmin: row.routed_to_admin, text: row.text, type: row.type,
-          broadcastScope: row.broadcast_scope, broadcastTitle: row.broadcast_title,
-          productRef: row.product_ref,
-          attachmentUrl: activeAttachmentUrl,
-          attachmentExpiresAt: expiresAt,
-          createdAt, readByAdmin: row.read_by_admin,
-          readByUser: row.read_by_user, readBySeller: row.read_by_seller
-        };
-      }) as ServerChatMessage[];
-      const row = settings.rows[0];
-      const sellerDirectChatMap: Record<string, boolean> = {};
-      const suspendedUsersMap: NonNullable<ServerChatSettings['suspendedUsersMap']> = {};
-      for (const user of users.rows) {
-        if (user.role === 'seller') sellerDirectChatMap[user.uid] = Boolean(user.allow_direct_chat && !user.is_suspended);
-        if (user.is_suspended) suspendedUsersMap[user.uid] = { isSuspended: true, banReason: user.ban_reason || undefined };
-      }
-      res.locals.chatSettings = { ccSellerChatsToAdmin: row?.cc_seller_chats_to_admin ?? true, updatedAt: Number(row?.updated_at || 0), sellerDirectChatMap, suspendedUsersMap };
-      next();
-    } catch (err) {
-      logger.error("chat.settings_middleware_failed", "Failed loading chat settings from PostgreSQL", err);
-      return res.status(503).json({ error: 'Chat service unavailable.' });
+  function mapPgChatRow(row: any, now = Date.now()): ServerChatMessage {
+    const createdAt = Number(row.created_at);
+    const expiresAt = row.attachment_expires_at != null
+      ? Number(row.attachment_expires_at)
+      : (row.attachment_url ? createdAt + CHAT_ATTACHMENT_TTL_MS : undefined);
+    const activeAttachmentUrl =
+      row.attachment_url && (!expiresAt || expiresAt > now)
+        ? row.attachment_url
+        : undefined;
+    return {
+      id: row.id, threadId: row.thread_id, userId: row.user_id, userName: row.user_name,
+      userEmail: row.user_email, senderRole: row.sender_role, senderName: row.sender_name,
+      targetRole: row.target_role, sellerId: row.seller_id, sellerName: row.seller_name,
+      routedToAdmin: row.routed_to_admin, text: row.text, type: row.type,
+      broadcastScope: row.broadcast_scope, broadcastTitle: row.broadcast_title,
+      productRef: row.product_ref,
+      attachmentUrl: activeAttachmentUrl,
+      attachmentExpiresAt: expiresAt,
+      createdAt, readByAdmin: row.read_by_admin,
+      readByUser: row.read_by_user, readBySeller: row.read_by_seller
+    };
+  }
+
+  async function loadServerChatSettings(sellerIds: string[] = []): Promise<ServerChatSettings> {
+    if (!localAuthEnabled) return globalChatSettings();
+    if (!localPool) throw new Error('Database unavailable');
+    const cleanSellerIds = Array.from(new Set(sellerIds.map((id) => id.trim()).filter(Boolean)));
+    const [settingsRes, usersRes] = await Promise.all([
+      localPool.query("SELECT cc_seller_chats_to_admin, updated_at FROM public.chat_settings WHERE id = 'default' LIMIT 1"),
+      cleanSellerIds.length > 0
+        ? localPool.query("SELECT uid, role, allow_direct_chat, is_suspended, ban_reason FROM public.users WHERE uid = ANY($1::text[])", [cleanSellerIds])
+        : Promise.resolve({ rows: [] as any[] }),
+    ]);
+    const row = settingsRes.rows[0];
+    const sellerDirectChatMap: Record<string, boolean> = {};
+    const suspendedUsersMap: NonNullable<ServerChatSettings['suspendedUsersMap']> = {};
+    for (const user of usersRes.rows) {
+      if (user.role === 'seller') sellerDirectChatMap[user.uid] = Boolean(user.allow_direct_chat && !user.is_suspended);
+      if (user.is_suspended) suspendedUsersMap[user.uid] = { isSuspended: true, banReason: user.ban_reason || undefined };
     }
-  });
+    return {
+      ccSellerChatsToAdmin: row?.cc_seller_chats_to_admin ?? true,
+      updatedAt: Number(row?.updated_at || 0),
+      sellerDirectChatMap,
+      suspendedUsersMap,
+    };
+  }
+
+  type ChatMessageQueryFilter =
+    | { mode: 'all-non-broadcast' }
+    | { mode: 'broadcasts'; scopes: Array<'sellers' | 'customers' | 'all'> }
+    | { mode: 'seller'; sellerId?: string; isSellerCaller: boolean }
+    | { mode: 'thread'; threadId: string }
+    | { mode: 'thread-head'; threadId: string };
+
+  async function loadServerChatMessages(filter: ChatMessageQueryFilter): Promise<ServerChatMessage[]> {
+    if (!localAuthEnabled) return globalChatMessages();
+    if (!localPool) throw new Error('Database unavailable');
+
+    let result;
+    if (filter.mode === 'all-non-broadcast') {
+      result = await localPool.query('SELECT * FROM public.chat_messages WHERE broadcast_scope IS NULL ORDER BY created_at ASC');
+    } else if (filter.mode === 'broadcasts') {
+      result = await localPool.query('SELECT * FROM public.chat_messages WHERE broadcast_scope = ANY($1::text[]) ORDER BY created_at DESC', [filter.scopes]);
+    } else if (filter.mode === 'seller') {
+      if (filter.isSellerCaller && filter.sellerId) {
+        const suffixPattern = `%\_\_seller\_\_${filter.sellerId.replace(/[\\%_]/g, '\\$&')}`;
+        result = await localPool.query(
+          `SELECT * FROM public.chat_messages
+           WHERE broadcast_scope IS NULL
+             AND (target_role = 'seller' OR thread_id LIKE '%\\_\\_seller\\_\\_%' ESCAPE '\\')
+             AND (seller_id = $1 OR product_ref->>'sellerId' = $1 OR thread_id LIKE $2 ESCAPE '\\')
+           ORDER BY created_at ASC`,
+          [filter.sellerId, suffixPattern]
+        );
+      } else {
+        result = await localPool.query(
+          "SELECT * FROM public.chat_messages WHERE broadcast_scope IS NULL AND (target_role = 'seller' OR thread_id LIKE '%\\_\\_seller\\_\\_%' ESCAPE '\\') ORDER BY created_at ASC"
+        );
+      }
+    } else if (filter.mode === 'thread-head') {
+      result = await localPool.query(
+        'SELECT * FROM public.chat_messages WHERE thread_id = $1 AND broadcast_scope IS NULL ORDER BY created_at ASC LIMIT 1',
+        [filter.threadId]
+      );
+    } else {
+      result = await localPool.query(
+        "SELECT * FROM public.chat_messages WHERE broadcast_scope IS NULL AND (thread_id = $1 OR ($2::boolean AND user_id = $1 AND target_role <> 'seller')) ORDER BY created_at ASC",
+        [filter.threadId, !filter.threadId.includes('__seller__')]
+      );
+    }
+
+    const now = Date.now();
+    return result.rows.map((row) => mapPgChatRow(row, now));
+  }
 
   async function persistChatMessage(res: express.Response, message: ServerChatMessage): Promise<boolean> {
     if (!localAuthEnabled) {
@@ -3790,129 +3943,513 @@ function appendServerLog(
       .replace(/'/g, "&apos;");
   }
 
+  const SEO_OVERRIDES_FILE = path.join(DATA_DIR, "seo-overrides.json");
+  const SEO_SETTINGS_FILE = path.join(DATA_DIR, "seo-settings.json");
+
+  interface ServerSeoSettings {
+    autoScheduleDaily: boolean;
+    lastAutoRunAt: number | null;
+    lastAutoArticleId?: string | null;
+    lastAutoAuditAt?: number | null;
+    updatedAt: number;
+  }
+
+  let seoTablesEnsured = false;
+  async function ensureSeoTablesReady(): Promise<void> {
+    if (seoTablesEnsured || !localAuthEnabled || !localPool) return;
+    try {
+      await localPool.query(`
+        CREATE TABLE IF NOT EXISTS public.seo_overrides (
+          entity_key text PRIMARY KEY,
+          entity_type text NOT NULL,
+          entity_id text NOT NULL DEFAULT '',
+          canonical_path text,
+          title_fa text,
+          title_en text,
+          meta_description_fa text,
+          meta_description_en text,
+          og_title text,
+          og_description text,
+          focus_keywords jsonb NOT NULL DEFAULT '[]'::jsonb,
+          improvement_notes_fa jsonb NOT NULL DEFAULT '[]'::jsonb,
+          model text,
+          updated_by text,
+          updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+        );
+        CREATE INDEX IF NOT EXISTS idx_seo_overrides_type_id ON public.seo_overrides(entity_type, entity_id);
+        CREATE INDEX IF NOT EXISTS idx_seo_overrides_path ON public.seo_overrides(canonical_path) WHERE canonical_path IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS public.seo_settings (
+          id text PRIMARY KEY DEFAULT 'default',
+          auto_schedule_daily boolean NOT NULL DEFAULT false,
+          last_auto_run_at bigint,
+          last_auto_article_id text,
+          last_auto_audit_at bigint,
+          updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+        );
+        INSERT INTO public.seo_settings (id, auto_schedule_daily)
+        VALUES ('default', false)
+        ON CONFLICT (id) DO NOTHING;
+      `);
+      seoTablesEnsured = true;
+    } catch (err) {
+      logger.warn("seo.tables_ensure_failed", "Failed ensuring seo_overrides/seo_settings tables", err);
+    }
+  }
+
+  function loadSeoOverridesFromDisk(): SeoOverrideRecord[] {
+    try {
+      if (fs.existsSync(SEO_OVERRIDES_FILE)) {
+        const raw = JSON.parse(fs.readFileSync(SEO_OVERRIDES_FILE, "utf-8"));
+        if (Array.isArray(raw)) return raw;
+      }
+    } catch (err) {
+      logger.warn("seo.overrides_disk_read_failed", "Failed reading seo-overrides.json", err);
+    }
+    return [];
+  }
+
+  function saveSeoOverridesToDisk(records: SeoOverrideRecord[]): void {
+    try {
+      fs.writeFileSync(SEO_OVERRIDES_FILE, JSON.stringify(records, null, 2), "utf-8");
+    } catch (err) {
+      logger.warn("seo.overrides_disk_write_failed", "Failed writing seo-overrides.json", err);
+    }
+  }
+
+  async function listSeoOverrides(): Promise<SeoOverrideRecord[]> {
+    if (localAuthEnabled && localPool) {
+      try {
+        await ensureSeoTablesReady();
+        const res = await localPool.query(
+          `SELECT entity_key, entity_type, entity_id, canonical_path, title_fa, title_en, meta_description_fa, meta_description_en, og_title, og_description, focus_keywords, improvement_notes_fa, model, updated_by, updated_at
+           FROM public.seo_overrides
+           ORDER BY updated_at DESC`
+        );
+        return res.rows.map((r: any) => ({
+          entityKey: String(r.entity_key),
+          entityType: (r.entity_type || "custom") as SeoOverrideRecord["entityType"],
+          entityId: String(r.entity_id || ""),
+          canonicalPath: r.canonical_path ? String(r.canonical_path) : null,
+          titleFa: r.title_fa ? String(r.title_fa) : null,
+          titleEn: r.title_en ? String(r.title_en) : null,
+          metaDescriptionFa: r.meta_description_fa ? String(r.meta_description_fa) : null,
+          metaDescriptionEn: r.meta_description_en ? String(r.meta_description_en) : null,
+          ogTitle: r.og_title ? String(r.og_title) : null,
+          ogDescription: r.og_description ? String(r.og_description) : null,
+          focusKeywords: Array.isArray(r.focus_keywords) ? r.focus_keywords : [],
+          improvementNotesFa: Array.isArray(r.improvement_notes_fa) ? r.improvement_notes_fa : [],
+          model: r.model ? String(r.model) : null,
+          updatedBy: r.updated_by ? String(r.updated_by) : null,
+          updatedAt: Number(r.updated_at || Date.now()),
+        }));
+      } catch (err) {
+        logger.warn("seo.overrides_db_read_fallback", "Falling back to disk seo-overrides.json", err);
+      }
+    }
+    return loadSeoOverridesFromDisk();
+  }
+
+  async function upsertSeoOverrideRecord(input: Partial<SeoOverrideRecord>): Promise<SeoOverrideRecord> {
+    const entityType = String(input.entityType || "homepage").toLowerCase() as SeoOverrideRecord["entityType"];
+    const entityId = String(input.entityId || "").trim();
+    const canonicalPath = input.canonicalPath ? String(input.canonicalPath).trim() : null;
+    const entityKey = input.entityKey ? String(input.entityKey).trim() : buildEntityKey(entityType, entityId, canonicalPath);
+    const now = Date.now();
+    const record: SeoOverrideRecord = {
+      entityKey,
+      entityType,
+      entityId,
+      canonicalPath,
+      titleFa: input.titleFa ? String(input.titleFa).trim() : null,
+      titleEn: input.titleEn ? String(input.titleEn).trim() : null,
+      metaDescriptionFa: input.metaDescriptionFa ? String(input.metaDescriptionFa).trim() : null,
+      metaDescriptionEn: input.metaDescriptionEn ? String(input.metaDescriptionEn).trim() : null,
+      ogTitle: input.ogTitle ? String(input.ogTitle).trim() : null,
+      ogDescription: input.ogDescription ? String(input.ogDescription).trim() : null,
+      focusKeywords: Array.isArray(input.focusKeywords) ? input.focusKeywords.map((k) => String(k).trim()).filter(Boolean) : [],
+      improvementNotesFa: Array.isArray(input.improvementNotesFa) ? input.improvementNotesFa.map((n) => String(n).trim()).filter(Boolean) : [],
+      model: input.model ? String(input.model).trim() : null,
+      updatedBy: input.updatedBy ? String(input.updatedBy).trim() : null,
+      updatedAt: now,
+    };
+
+    if (localAuthEnabled && localPool) {
+      await ensureSeoTablesReady();
+      await localPool.query(
+        `INSERT INTO public.seo_overrides (
+           entity_key, entity_type, entity_id, canonical_path, title_fa, title_en,
+           meta_description_fa, meta_description_en, og_title, og_description,
+           focus_keywords, improvement_notes_fa, model, updated_by, updated_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15
+         )
+         ON CONFLICT (entity_key) DO UPDATE SET
+           entity_type = EXCLUDED.entity_type,
+           entity_id = EXCLUDED.entity_id,
+           canonical_path = EXCLUDED.canonical_path,
+           title_fa = EXCLUDED.title_fa,
+           title_en = EXCLUDED.title_en,
+           meta_description_fa = EXCLUDED.meta_description_fa,
+           meta_description_en = EXCLUDED.meta_description_en,
+           og_title = EXCLUDED.og_title,
+           og_description = EXCLUDED.og_description,
+           focus_keywords = EXCLUDED.focus_keywords,
+           improvement_notes_fa = EXCLUDED.improvement_notes_fa,
+           model = EXCLUDED.model,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          record.entityKey,
+          record.entityType,
+          record.entityId,
+          record.canonicalPath,
+          record.titleFa,
+          record.titleEn,
+          record.metaDescriptionFa,
+          record.metaDescriptionEn,
+          record.ogTitle,
+          record.ogDescription,
+          JSON.stringify(record.focusKeywords || []),
+          JSON.stringify(record.improvementNotesFa || []),
+          record.model,
+          record.updatedBy,
+          record.updatedAt,
+        ]
+      );
+      return record;
+    }
+
+    const existing = loadSeoOverridesFromDisk().filter((r) => r.entityKey !== record.entityKey);
+    saveSeoOverridesToDisk([record, ...existing]);
+    return record;
+  }
+
+  async function deleteSeoOverrideRecord(entityKey: string): Promise<void> {
+    if (localAuthEnabled && localPool) {
+      await ensureSeoTablesReady();
+      await localPool.query("DELETE FROM public.seo_overrides WHERE entity_key = $1", [entityKey]);
+      return;
+    }
+    const next = loadSeoOverridesFromDisk().filter((r) => r.entityKey !== entityKey);
+    saveSeoOverridesToDisk(next);
+  }
+
+  async function getSeoSettings(): Promise<ServerSeoSettings> {
+    if (localAuthEnabled && localPool) {
+      try {
+        await ensureSeoTablesReady();
+        const res = await localPool.query(
+          "SELECT auto_schedule_daily, last_auto_run_at, last_auto_article_id, last_auto_audit_at, updated_at FROM public.seo_settings WHERE id = 'default' LIMIT 1"
+        );
+        const row = res.rows[0];
+        if (row) {
+          return {
+            autoScheduleDaily: Boolean(row.auto_schedule_daily),
+            lastAutoRunAt: row.last_auto_run_at != null ? Number(row.last_auto_run_at) : null,
+            lastAutoArticleId: row.last_auto_article_id ? String(row.last_auto_article_id) : null,
+            lastAutoAuditAt: row.last_auto_audit_at != null ? Number(row.last_auto_audit_at) : null,
+            updatedAt: Number(row.updated_at || Date.now()),
+          };
+        }
+      } catch (err) {
+        logger.warn("seo.settings_db_read_fallback", "Falling back to disk seo-settings.json", err);
+      }
+    }
+    try {
+      if (fs.existsSync(SEO_SETTINGS_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(SEO_SETTINGS_FILE, "utf-8"));
+        if (parsed && typeof parsed === "object") {
+          return {
+            autoScheduleDaily: Boolean(parsed.autoScheduleDaily),
+            lastAutoRunAt: parsed.lastAutoRunAt != null ? Number(parsed.lastAutoRunAt) : null,
+            lastAutoArticleId: parsed.lastAutoArticleId ? String(parsed.lastAutoArticleId) : null,
+            lastAutoAuditAt: parsed.lastAutoAuditAt != null ? Number(parsed.lastAutoAuditAt) : null,
+            updatedAt: Number(parsed.updatedAt || Date.now()),
+          };
+        }
+      }
+    } catch (err) {
+      logger.warn("seo.settings_disk_read_failed", "Failed reading seo-settings.json", err);
+    }
+    return { autoScheduleDaily: false, lastAutoRunAt: null, lastAutoArticleId: null, lastAutoAuditAt: null, updatedAt: Date.now() };
+  }
+
+  async function saveSeoSettings(patch: Partial<ServerSeoSettings>): Promise<ServerSeoSettings> {
+    const current = await getSeoSettings();
+    const next: ServerSeoSettings = {
+      autoScheduleDaily: typeof patch.autoScheduleDaily === "boolean" ? patch.autoScheduleDaily : current.autoScheduleDaily,
+      lastAutoRunAt: patch.lastAutoRunAt !== undefined ? patch.lastAutoRunAt : current.lastAutoRunAt,
+      lastAutoArticleId: patch.lastAutoArticleId !== undefined ? patch.lastAutoArticleId : current.lastAutoArticleId,
+      lastAutoAuditAt: patch.lastAutoAuditAt !== undefined ? patch.lastAutoAuditAt : current.lastAutoAuditAt,
+      updatedAt: Date.now(),
+    };
+    if (localAuthEnabled && localPool) {
+      await ensureSeoTablesReady();
+      await localPool.query(
+        `INSERT INTO public.seo_settings (id, auto_schedule_daily, last_auto_run_at, last_auto_article_id, last_auto_audit_at, updated_at)
+         VALUES ('default', $1, $2, $3, $4, $5)
+         ON CONFLICT (id) DO UPDATE SET
+           auto_schedule_daily = EXCLUDED.auto_schedule_daily,
+           last_auto_run_at = EXCLUDED.last_auto_run_at,
+           last_auto_article_id = EXCLUDED.last_auto_article_id,
+           last_auto_audit_at = EXCLUDED.last_auto_audit_at,
+           updated_at = EXCLUDED.updated_at`,
+        [next.autoScheduleDaily, next.lastAutoRunAt, next.lastAutoArticleId || null, next.lastAutoAuditAt || null, next.updatedAt]
+      );
+      return next;
+    }
+    try {
+      fs.writeFileSync(SEO_SETTINGS_FILE, JSON.stringify(next, null, 2), "utf-8");
+    } catch (err) {
+      logger.warn("seo.settings_disk_write_failed", "Failed writing seo-settings.json", err);
+    }
+    return next;
+  }
+
+  async function loadSsrCatalogSnapshot(): Promise<{
+    categories: CategoryDefinition[];
+    sellers: UserProfile[];
+    products: ProductItem[];
+    articles: any[];
+    seoOverrides: SeoOverrideRecord[];
+    reviewStatsByProduct: Map<string, ReviewStatsSummary>;
+  }> {
+    const seoOverrides = await listSeoOverrides().catch(() => []);
+    const reviewStatsByProduct = new Map<string, ReviewStatsSummary>();
+
+    if (!localAuthEnabled || !localPool) {
+      return {
+        categories: [
+          {
+            id: "rug",
+            slug: "rug",
+            nameFa: "هنر کف و بافت",
+            nameEn: "Floor Art",
+            baseType: "rug",
+            filters: [],
+            hashtags: [],
+            materials: [],
+            sortOrder: 1,
+            isActive: true,
+            createdAt: 0,
+          },
+          {
+            id: "table-rug",
+            slug: "table-rug",
+            nameFa: "آثار دیواری و قاب‌شده",
+            nameEn: "Wall Art",
+            baseType: "table-rug",
+            filters: [],
+            hashtags: [],
+            materials: [],
+            sortOrder: 2,
+            isActive: true,
+            createdAt: 0,
+          },
+          {
+            id: "sculpture",
+            slug: "sculpture",
+            nameFa: "مجسمه و آثار حجمی",
+            nameEn: "Sculpture & 3D Works",
+            baseType: "sculpture",
+            filters: [],
+            hashtags: [],
+            materials: [],
+            sortOrder: 3,
+            isActive: true,
+            createdAt: 0,
+          },
+        ],
+        sellers: [],
+        products: [],
+        articles: magazineArticlesDb,
+        seoOverrides,
+        reviewStatsByProduct,
+      };
+    }
+
+    try {
+      const [catRes, sellerRes, prodRes, artRes, revRes] = await Promise.all([
+        localPool.query(
+          `SELECT id, slug, name_fa, name_en, description_fa, description_en, base_type, cover_image, is_active, price_inquiry_only, sort_order, created_at
+           FROM public.categories
+           ORDER BY sort_order ASC, id ASC`
+        ),
+        localPool.query(
+          `SELECT uid, display_name, display_name_en, company_logo, company_slogan, company_description, is_suspended, allow_direct_chat, created_at
+           FROM public.users
+           WHERE role = 'seller'
+           ORDER BY COALESCE(store_sort_order, 1000) ASC, created_at DESC`
+        ),
+        localPool.query(
+          `SELECT id, title_fa, title_en, category, category_slug, seller_id, seller_name, seller_name_en, description_fa, description_en, image_url, tags, color, material, price, approved, stock_status, width, height, created_at
+           FROM public.products
+           WHERE approved = true
+           ORDER BY created_at DESC`
+        ),
+        localPool.query(
+          `SELECT id, slug, title_fa, summary_fa, category_fa, cover_image, published_at, seo_score, article_data, created_at
+           FROM public.magazine_articles
+           ORDER BY created_at DESC`
+        ),
+        localPool
+          .query(
+            `SELECT product_id, user_name, comment, rating, created_at
+             FROM public.product_reviews
+             WHERE moderation_status = 'approved'
+             ORDER BY created_at DESC`
+          )
+          .catch(() => ({ rows: [] as any[] })),
+      ]);
+
+      const categories: CategoryDefinition[] = catRes.rows.map((r: any) => ({
+        id: String(r.id || r.slug || ""),
+        slug: String(r.slug || r.id || ""),
+        nameFa: String(r.name_fa || ""),
+        nameEn: String(r.name_en || ""),
+        descriptionFa: r.description_fa ? String(r.description_fa) : undefined,
+        descriptionEn: r.description_en ? String(r.description_en) : undefined,
+        baseType: (r.base_type || "rug") as CategoryDefinition["baseType"],
+        coverImage: r.cover_image ? String(r.cover_image) : undefined,
+        filters: [],
+        hashtags: [],
+        materials: [],
+        sortOrder: Number(r.sort_order || 0),
+        isActive: r.is_active !== false,
+        priceInquiryOnly: Boolean(r.price_inquiry_only),
+        createdAt: Number(r.created_at || 0),
+      }));
+
+      const sellers: UserProfile[] = sellerRes.rows.map((r: any) => ({
+        uid: String(r.uid),
+        email: "",
+        displayName: String(r.display_name || ""),
+        displayNameEn: r.display_name_en ? String(r.display_name_en) : undefined,
+        role: "seller",
+        isSuspended: Boolean(r.is_suspended),
+        companyLogo: r.company_logo ? String(r.company_logo) : undefined,
+        companySlogan: r.company_slogan ? String(r.company_slogan) : undefined,
+        companyDescription: r.company_description ? String(r.company_description) : undefined,
+        allowDirectChat: Boolean(r.allow_direct_chat),
+        favorites: [],
+        createdAt: Number(r.created_at || 0),
+      }));
+
+      const products: ProductItem[] = prodRes.rows.map((r: any) => ({
+        id: String(r.id),
+        titleFa: String(r.title_fa || ""),
+        titleEn: String(r.title_en || ""),
+        category: String(r.category || "rug"),
+        categorySlug: r.category_slug ? String(r.category_slug) : undefined,
+        sellerId: r.seller_id ? String(r.seller_id) : undefined,
+        sellerName: r.seller_name ? String(r.seller_name) : undefined,
+        sellerNameEn: r.seller_name_en ? String(r.seller_name_en) : undefined,
+        descriptionFa: String(r.description_fa || ""),
+        descriptionEn: String(r.description_en || ""),
+        imageUrl: String(r.image_url || ""),
+        tags: Array.isArray(r.tags) ? r.tags.map(String) : [],
+        color: String(r.color || ""),
+        material: String(r.material || ""),
+        price: r.price != null ? Number(r.price) : undefined,
+        approved: r.approved !== false,
+        stockStatus: (r.stock_status || "in_stock") as ProductItem["stockStatus"],
+        width: r.width != null ? Number(r.width) : undefined,
+        height: r.height != null ? Number(r.height) : undefined,
+        createdAt: Number(r.created_at || 0),
+      }));
+
+      const articles = artRes.rows.map((r: any) => {
+        const data = r.article_data && typeof r.article_data === "object" ? r.article_data : {};
+        return {
+          ...data,
+          id: String(r.id || data.id || ""),
+          slug: String(r.slug || data.slug || r.id || ""),
+          titleFa: String(r.title_fa || data.titleFa || ""),
+          summaryFa: String(r.summary_fa || data.summaryFa || ""),
+          categoryFa: String(r.category_fa || data.categoryFa || "هنر و کیوریشن"),
+          coverImage: r.cover_image || data.coverImage || undefined,
+          publishedAt: r.published_at || data.publishedAt || "",
+          seoScore: Number(r.seo_score || data.seoScore || 95),
+          createdAt: Number(r.created_at || data.createdAt || 0),
+        };
+      });
+
+      const revBuckets = new Map<string, Array<{ author: string; comment: string; rating: number; date: string }>>();
+      for (const row of revRes.rows) {
+        const pid = String(row.product_id || "");
+        if (!pid) continue;
+        const list = revBuckets.get(pid) || [];
+        list.push({
+          author: String(row.user_name || "کاربر گالری"),
+          comment: String(row.comment || ""),
+          rating: Math.max(1, Math.min(5, Number(row.rating || 5))),
+          date: new Date(Number(row.created_at || Date.now())).toISOString().split("T")[0],
+        });
+        revBuckets.set(pid, list);
+      }
+      for (const [pid, list] of revBuckets.entries()) {
+        const avg = list.reduce((acc, item) => acc + item.rating, 0) / list.length;
+        reviewStatsByProduct.set(pid, {
+          avgRating: Number(avg.toFixed(1)),
+          reviewCount: list.length,
+          reviews: list.slice(0, 5),
+        });
+      }
+
+      return { categories, sellers, products, articles, seoOverrides, reviewStatsByProduct };
+    } catch (err) {
+      logger.warn("seo.snapshot_db_fallback", "Falling back after SSR snapshot DB query warning", err);
+      return { categories: [], sellers: [], products: [], articles: magazineArticlesDb, seoOverrides, reviewStatsByProduct };
+    }
+  }
+
   // Dynamic robots.txt endpoint for Search Engines & AI Crawlers
   app.get("/robots.txt", (req, res) => {
     const baseUrl = resolvePublicBaseUrl(req);
-
-    const robots = `User-agent: *
-Allow: /
-Disallow: /api/
-
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
-
-Sitemap: ${baseUrl}/sitemap.xml
-`;
+    const robots = buildRobotsTxt(baseUrl);
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.send(robots);
   });
 
-  // Dynamic XML Sitemap Generator
+  // Dynamic XML Sitemap Generator (unlimited public catalog, active non-empty sellers only, image tags)
   app.get("/sitemap.xml", async (req, res) => {
     const baseUrl = resolvePublicBaseUrl(req);
-    const now = new Date().toISOString();
+    try {
+      const snapshot = await loadSsrCatalogSnapshot();
+      const suspendedIds = new Set(
+        snapshot.sellers.filter((s) => s.isSuspended).map((s) => s.uid)
+      );
+      const visibleProducts = snapshot.products.filter((p) => isProductPubliclyVisible(p, suspendedIds));
+      const activeCategories = snapshot.categories.filter((c) => c.isActive !== false);
 
-    let categorySlugs = ['rug', 'table-rug', 'sculpture'];
-    const studioSlugs = ['rug-expo', 'final-selection-test'];
-    let sitemapArticles = magazineArticlesDb;
-    let storeUrls: string[] = [];
-    let productUrls: string[] = [];
+      const xml = buildSitemapXml({
+        baseUrl,
+        categories: activeCategories.map((c) => ({
+          slug: c.slug,
+          coverImage: c.coverImage,
+          nameFa: c.nameFa,
+          updatedAt: c.createdAt,
+        })),
+        stores: snapshot.sellers.filter((s) => !s.isSuspended),
+        products: visibleProducts,
+        articles: snapshot.articles.map((art: any) => ({
+          id: String(art.id || ""),
+          slug: art.slug ? String(art.slug) : undefined,
+          titleFa: art.titleFa ? String(art.titleFa) : undefined,
+          coverImage: art.coverImage ? String(art.coverImage) : undefined,
+          publishedAt: art.publishedAt,
+          updatedAt: art.createdAt || undefined,
+        })) as SitemapArticleInput[],
+      });
 
-    if (localAuthEnabled) {
-      try {
-        if (!localPool) throw new Error('Database unavailable');
-        const [artRes, catRes, storeRes, prodRes] = await Promise.all([
-          localPool.query('SELECT id, slug FROM public.magazine_articles'),
-          localPool.query('SELECT slug FROM public.categories WHERE is_active = true ORDER BY sort_order, id'),
-          localPool.query("SELECT uid, display_name, display_name_en FROM public.users WHERE role = 'seller' AND NOT is_suspended ORDER BY COALESCE(store_sort_order, 1000) ASC, created_at DESC LIMIT 300"),
-          localPool.query("SELECT id, title_fa, title_en, category, category_slug, seller_id, seller_name, seller_name_en FROM public.products WHERE approved = true AND stock_status = 'in_stock' ORDER BY created_at DESC LIMIT 500"),
-        ]);
-        sitemapArticles = artRes.rows;
-        if (catRes.rows.length > 0) {
-          categorySlugs = Array.from(new Set(catRes.rows.map((r: any) => String(r.slug || '').trim()).filter(Boolean)));
-        }
-        const sellerProfiles: UserProfile[] = storeRes.rows
-          .filter((r: any) => String(r.uid || '').trim())
-          .map((r: any) => ({
-            uid: String(r.uid || '').trim(),
-            email: '',
-            displayName: String(r.display_name || ''),
-            displayNameEn: r.display_name_en ? String(r.display_name_en) : undefined,
-            role: 'seller',
-            favorites: [],
-            createdAt: 0,
-          }));
-        const sitemapProducts: ProductItem[] = prodRes.rows
-          .filter((r: any) => String(r.id || '').trim())
-          .map((r: any) => ({
-            id: String(r.id || '').trim(),
-            titleFa: String(r.title_fa || ''),
-            titleEn: String(r.title_en || ''),
-            category: String(r.category || 'rug'),
-            categorySlug: r.category_slug ? String(r.category_slug) : undefined,
-            sellerId: r.seller_id ? String(r.seller_id) : undefined,
-            sellerName: r.seller_name ? String(r.seller_name) : undefined,
-            sellerNameEn: r.seller_name_en ? String(r.seller_name_en) : undefined,
-            descriptionFa: '',
-            descriptionEn: '',
-            imageUrl: '',
-            tags: [],
-            color: '',
-            material: '',
-            createdAt: 0,
-          }));
-
-        storeUrls = sellerProfiles.map((seller) =>
-          `<url><loc>${escapeXml(baseUrl)}${escapeXml(storePath(seller, sellerProfiles))}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.85</priority></url>`
-        );
-        productUrls = sitemapProducts.map((prod) =>
-          `<url><loc>${escapeXml(baseUrl)}${escapeXml(productPath(prod, sellerProfiles, sitemapProducts))}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`
-        );
-      } catch (err) {
-        logger.error("seo.sitemap_failed", "Failed building dynamic sitemap XML", err);
-        return res.status(503).send('Sitemap unavailable.');
-      }
+      res.setHeader("Content-Type", "application/xml; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.send(xml);
+    } catch (err) {
+      logger.error("seo.sitemap_failed", "Failed building dynamic sitemap XML", err);
+      return res.status(503).send("Sitemap unavailable.");
     }
-
-    const articleUrls = sitemapArticles.map(art =>
-      `<url><loc>${escapeXml(baseUrl)}/blog/${encodeURIComponent(art.slug || art.id)}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`
-    );
-
-    const urls = [
-      `<url><loc>${escapeXml(baseUrl)}/</loc><lastmod>${now}</lastmod><changefreq>daily</changefreq><priority>1.0</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/dotgallery</loc><lastmod>${now}</lastmod><changefreq>daily</changefreq><priority>0.95</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/about</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/contact</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.7</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/terms</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/privacy</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/return-policy</loc><lastmod>${now}</lastmod><changefreq>monthly</changefreq><priority>0.6</priority></url>`,
-      `<url><loc>${escapeXml(baseUrl)}/blog</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.85</priority></url>`,
-      ...categorySlugs.map(cat => `<url><loc>${escapeXml(baseUrl)}/dotgallery/dotvisionx/${encodeURIComponent(cat)}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.9</priority></url>`),
-      ...categorySlugs.map(cat => `<url><loc>${escapeXml(baseUrl)}/${encodeURIComponent(cat)}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
-      ...studioSlugs.map(st => `<url><loc>${escapeXml(baseUrl)}/${st}</loc><lastmod>${now}</lastmod><changefreq>weekly</changefreq><priority>0.8</priority></url>`),
-      ...storeUrls,
-      ...productUrls,
-      ...articleUrls
-    ];
-
-    const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  ${urls.join("\n  ")}
-</urlset>`;
-
-    res.setHeader("Content-Type", "application/xml; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.send(xml);
   });
 
   // Dynamic RSS / Atom Feed Generator for AI Crawlers and Search Engines
@@ -4007,6 +4544,7 @@ ${articleItems.join("\n")}
     const baseUrl = resolvePublicBaseUrl(req);
     return res.json({
       geminiConfigured: Boolean(resolveGeminiApiKey()),
+      baseUrlConfigured: Boolean(GEMINI_BASE_URL),
       model: GEMINI_SEO_MODEL,
       publicSiteUrl: baseUrl,
       siteNameFa: SEO_SITE_NAME_FA,
@@ -4015,263 +4553,264 @@ ${articleItems.join("\n")}
     });
   });
 
+  // Public non-sensitive saved SEO overrides (for SPA route hydration)
+  app.get("/api/seo-overrides", async (_req, res) => {
+    try {
+      const overrides = await listSeoOverrides();
+      const byKey: Record<string, SeoOverrideRecord> = {};
+      for (const item of overrides) {
+        if (item.entityKey) byKey[item.entityKey] = item;
+      }
+      res.setHeader("Cache-Control", "no-cache");
+      return res.json({ overrides, byKey });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "خطا در خواندن متادیتای سئو." });
+    }
+  });
+
+  // Save or update SEO override for any entity/page (Admin only)
+  app.put("/api/admin/seo-overrides", async (req, res) => {
+    const authCtx = await requireAdmin(req, res);
+    if (!authCtx) return;
+    try {
+      const body = req.body || {};
+      const record = await upsertSeoOverrideRecord({
+        entityKey: body.entityKey,
+        entityType: body.entityType || "homepage",
+        entityId: body.entityId || "",
+        canonicalPath: body.canonicalPath || null,
+        titleFa: body.titleFa || null,
+        titleEn: body.titleEn || null,
+        metaDescriptionFa: body.metaDescriptionFa || null,
+        metaDescriptionEn: body.metaDescriptionEn || null,
+        ogTitle: body.ogTitle || null,
+        ogDescription: body.ogDescription || null,
+        focusKeywords: Array.isArray(body.focusKeywords) ? body.focusKeywords : [],
+        improvementNotesFa: Array.isArray(body.improvementNotesFa) ? body.improvementNotesFa : [],
+        model: body.model || GEMINI_SEO_MODEL,
+        updatedBy: authCtx.uid || authCtx.email || "admin",
+      });
+      return res.json({ status: "success", entityKey: record.entityKey, override: record });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "ذخیره متای سئو ناموفق بود." });
+    }
+  });
+
+  app.delete("/api/admin/seo-overrides", async (req, res) => {
+    const authCtx = await requireAdmin(req, res);
+    if (!authCtx) return;
+    try {
+      const entityKey = String(req.query.entityKey || req.body?.entityKey || "").trim();
+      if (!entityKey) {
+        return res.status(400).json({ error: "شناسه entityKey الزامی است." });
+      }
+      await deleteSeoOverrideRecord(entityKey);
+      return res.json({ status: "success", deleted: true, entityKey });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "حذف متای سئو ناموفق بود." });
+    }
+  });
+
+  app.get("/api/admin/seo-settings", async (req, res) => {
+    const authCtx = await requireAdmin(req, res);
+    if (!authCtx) return;
+    try {
+      const settings = await getSeoSettings();
+      return res.json({ settings });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "خواندن تنظیمات سئو ناموفق بود." });
+    }
+  });
+
+  app.put("/api/admin/seo-settings", async (req, res) => {
+    const authCtx = await requireAdmin(req, res);
+    if (!authCtx) return;
+    try {
+      const autoScheduleDaily = Boolean(req.body?.autoScheduleDaily);
+      const settings = await saveSeoSettings({ autoScheduleDaily });
+      return res.json({ status: "success", settings });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || "ذخیره تنظیمات سئو ناموفق بود." });
+    }
+  });
+
+  // Safe Gemini endpoint DNS & TCP port reachability diagnostics (Admin only; target comes strictly from server env)
+  app.post("/api/admin/seo-diagnostics", async (req, res) => {
+    const authCtx = await requireAdmin(req, res);
+    if (!authCtx) return;
+
+    const rawTarget = GEMINI_BASE_URL || "https://generativelanguage.googleapis.com";
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawTarget);
+    } catch {
+      return res.status(400).json({ error: "GEMINI_BASE_URL نامعتبر است." });
+    }
+
+    const hostname = parsedUrl.hostname;
+    const port = parsedUrl.port ? Number(parsedUrl.port) : parsedUrl.protocol === "http:" ? 80 : 443;
+    let dnsResolved = false;
+    let resolvedIp = "";
+    let tcpReachable = false;
+    let tcpLatencyMs = 0;
+    let diagError: string | null = null;
+
+    try {
+      const lookupRes = await dns.lookup(hostname);
+      dnsResolved = Boolean(lookupRes?.address);
+      resolvedIp = lookupRes?.address || "";
+    } catch (err: any) {
+      diagError = `DNS lookup failed: ${err?.message || "unknown"}`;
+    }
+
+    if (dnsResolved) {
+      const started = Date.now();
+      await new Promise<void>((resolve) => {
+        const socket = net.connect({ host: hostname, port, timeout: 4500 });
+        const finish = (ok: boolean, msg?: string) => {
+          tcpReachable = ok;
+          tcpLatencyMs = Date.now() - started;
+          if (!ok && msg) diagError = diagError || msg;
+          socket.destroy();
+          resolve();
+        };
+        socket.once("connect", () => finish(true));
+        socket.once("timeout", () => finish(false, `TCP port ${port} timeout after 4500ms`));
+        socket.once("error", (err) => finish(false, `TCP port ${port} error: ${err.message}`));
+      });
+    }
+
+    return res.json({
+      checkedAt: new Date().toISOString(),
+      targetOrigin: parsedUrl.origin,
+      hostname,
+      port,
+      isCustomBaseUrl: Boolean(GEMINI_BASE_URL),
+      model: GEMINI_SEO_MODEL,
+      geminiKeyConfigured: Boolean(resolveGeminiApiKey()),
+      dnsResolved,
+      resolvedIp,
+      tcpReachable,
+      tcpLatencyMs,
+      error: diagError,
+    });
+  });
+
   // Live Real-Data SEO Overview & Diagnostics Endpoint (Admin only)
   app.get("/api/admin/seo-overview", async (req, res) => {
     const authCtx = await requireAdmin(req, res);
     if (!authCtx) return;
 
-    const host = req.get("host") || "dotvisionx.com";
-    const protocol = req.protocol || "https";
-    const baseUrl = PUBLIC_SITE_URL || `${protocol}://${host}`;
+    const baseUrl = resolvePublicBaseUrl(req);
     const geminiConnected = Boolean(resolveGeminiApiKey());
-
-    const robotsText = `User-agent: *\nAllow: /\nDisallow: /api/\n\nUser-agent: Googlebot\nAllow: /\n\nUser-agent: Bingbot\nAllow: /\n\nUser-agent: GPTBot\nAllow: /\n\nUser-agent: PerplexityBot\nAllow: /\n\nSitemap: ${baseUrl}/sitemap.xml`;
+    const robotsText = buildRobotsTxt(baseUrl);
 
     try {
-      const studioSlugs = ["rug-expo", "final-selection-test"];
-      let approvedProducts = 0;
-      let inStockProducts = 0;
+      const snapshot = await loadSsrCatalogSnapshot();
+      const suspendedIds = new Set(snapshot.sellers.filter((s) => s.isSuspended).map((s) => s.uid));
+      const allProductsList = snapshot.products;
+      const visibleProducts = allProductsList.filter((p) => isProductPubliclyVisible(p, suspendedIds));
+      const activeCats = snapshot.categories.filter((c) => c.isActive !== false);
+      const activeStoresAll = snapshot.sellers.filter((s) => !s.isSuspended);
+      const nonEmptySellerIds = new Set(visibleProducts.map((p) => p.sellerId).filter(Boolean));
+      const sitemapEligibleStores = activeStoresAll.filter((s) => nonEmptySellerIds.has(s.uid));
+
+      let approvedProducts = allProductsList.length;
       let pendingProducts = 0;
-      let productsMissingDescFa = 0;
-      let productsMissingTitleEn = 0;
-      let productsMissingDimensions = 0;
-      let productsMissingHashtags = 0;
-      let activeStores = 0;
-      let storesMissingLogo = 0;
-      let activeCategories = 0;
-      let categoriesMissingDescFa = 0;
-      let priceInquiryCategories = 0;
-      let articlesCount = magazineArticlesDb.length;
-
-      let categoryEntries: Array<{
-        id: string;
-        slug: string;
-        nameFa: string;
-        nameEn: string;
-        descriptionFa?: string | null;
-        descriptionEn?: string | null;
-        productCount: number;
-        priceInquiryOnly: boolean;
-        unitLabelFa: string;
-      }> = [];
-      let storeEntries: Array<{
-        uid: string;
-        displayName: string;
-        displayNameEn: string;
-        slug: string;
-        hasLogo: boolean;
-        productCount: number;
-        allowDirectChat: boolean;
-      }> = [];
-      let sampleProducts: Array<{
-        id: string;
-        titleFa: string;
-        titleEn: string;
-        slug: string;
-        categorySlug: string;
-        price: number | null;
-        sellerName: string;
-        stockStatus: string;
-        hasDescriptionFa: boolean;
-        hasDimensions: boolean;
-        tagsCount: number;
-      }> = [];
-      let sampleArticles: Array<{
-        id: string;
-        title: string;
-        slug: string;
-        category: string;
-        excerpt?: string;
-        publishedAt: string | number;
-        seoScore: number;
-      }> = magazineArticlesDb.slice(0, 15).map((a: any) => ({
-        id: String(a.id || ""),
-        title: String(a.titleFa || a.title_fa || ""),
-        slug: String(a.slug || a.id || ""),
-        category: String(a.categoryFa || a.category_fa || "هنر و کیوریشن"),
-        excerpt: String(a.summaryFa || a.summary_fa || ""),
-        publishedAt: String(a.publishedAt || a.published_at || ""),
-        seoScore: Number(a.seoScore || a.seo_score || 0),
-      }));
-
-      let sitemapCategorySlugs = ["rug", "table-rug", "sculpture"];
-      let sitemapStoreIds: string[] = [];
-      let sitemapProductIds: string[] = [];
-      let sitemapArticleSlugs: string[] = sampleArticles.map((a) => a.slug || a.id).filter(Boolean);
-
       if (localAuthEnabled && localPool) {
-        const [
-          prodStatsRes,
-          storeStatsRes,
-          catRowsRes,
-          storeRowsRes,
-          sampleProdRes,
-          artRowsRes,
-        ] = await Promise.all([
-          localPool.query(`
-            SELECT
-              COUNT(*) FILTER (WHERE approved = true)::int AS approved_products,
-              COUNT(*) FILTER (WHERE approved = true AND stock_status = 'in_stock')::int AS in_stock_products,
-              COUNT(*) FILTER (WHERE approved = false)::int AS pending_products,
-              COUNT(*) FILTER (WHERE approved = true AND COALESCE(BTRIM(description_fa), '') = '')::int AS missing_desc_fa,
-              COUNT(*) FILTER (WHERE approved = true AND COALESCE(BTRIM(title_en), '') = '')::int AS missing_title_en,
-              COUNT(*) FILTER (WHERE approved = true AND (width IS NULL OR width <= 0 OR height IS NULL OR height <= 0))::int AS missing_dimensions,
-              COUNT(*) FILTER (WHERE approved = true AND (tags IS NULL OR cardinality(tags) = 0))::int AS missing_hashtags
-            FROM public.products
-          `),
-          localPool.query(`
-            SELECT
-              COUNT(*) FILTER (WHERE role = 'seller' AND NOT is_suspended)::int AS active_stores,
-              COUNT(*) FILTER (WHERE role = 'seller' AND NOT is_suspended AND COALESCE(BTRIM(company_logo), '') = '')::int AS stores_missing_logo
-            FROM public.users
-          `),
-          localPool.query(`
-            SELECT c.slug, c.name_fa, c.name_en, c.description_fa, c.description_en, c.is_active, c.price_inquiry_only, c.unit_label_fa,
-                   COUNT(p.id) FILTER (WHERE p.approved = true AND p.stock_status = 'in_stock')::int AS product_count
-            FROM public.categories c
-            LEFT JOIN public.products p ON COALESCE(p.category_slug, p.category) = c.slug
-            GROUP BY c.id
-            ORDER BY c.sort_order, c.id
-          `),
-          localPool.query(`
-            SELECT u.uid, u.display_name, u.display_name_en, u.company_logo, u.allow_direct_chat,
-                   COUNT(p.id) FILTER (WHERE p.approved = true AND p.stock_status = 'in_stock')::int AS product_count
-            FROM public.users u
-            LEFT JOIN public.products p ON p.seller_id = u.uid
-            WHERE u.role = 'seller' AND NOT u.is_suspended
-            GROUP BY u.uid
-            ORDER BY product_count DESC, u.created_at DESC
-            LIMIT 300
-          `),
-          localPool.query(`
-            SELECT id, title_fa, title_en, category, category_slug, COALESCE(category_slug, category) AS effective_cat, seller_id, seller_name, seller_name_en, description_fa, price, stock_status, width, height, tags
-            FROM public.products
-            WHERE approved = true AND stock_status = 'in_stock'
-            ORDER BY created_at DESC
-            LIMIT 500
-          `),
-          localPool.query(`
-            SELECT id, slug, title_fa, category_fa, summary_fa, published_at, seo_score
-            FROM public.magazine_articles
-            ORDER BY published_at DESC NULLS LAST, id DESC
-          `),
-        ]);
-
-        const ps = prodStatsRes.rows[0] || {};
-        approvedProducts = Number(ps.approved_products || 0);
-        inStockProducts = Number(ps.in_stock_products || 0);
-        pendingProducts = Number(ps.pending_products || 0);
-        productsMissingDescFa = Number(ps.missing_desc_fa || 0);
-        productsMissingTitleEn = Number(ps.missing_title_en || 0);
-        productsMissingDimensions = Number(ps.missing_dimensions || 0);
-        productsMissingHashtags = Number(ps.missing_hashtags || 0);
-
-        const ss = storeStatsRes.rows[0] || {};
-        activeStores = Number(ss.active_stores || 0);
-        storesMissingLogo = Number(ss.stores_missing_logo || 0);
-
-        const activeCats = catRowsRes.rows.filter((r: any) => Boolean(r.is_active));
-        activeCategories = activeCats.length;
-        categoriesMissingDescFa = activeCats.filter((r: any) => !String(r.description_fa || "").trim()).length;
-        priceInquiryCategories = activeCats.filter((r: any) => Boolean(r.price_inquiry_only)).length;
-
-        sitemapCategorySlugs = activeCats.map((r: any) => String(r.slug || "").trim()).filter(Boolean);
-        categoryEntries = activeCats.map((r: any) => ({
-          id: String(r.slug || ""),
-          slug: String(r.slug || ""),
-          nameFa: String(r.name_fa || ""),
-          nameEn: String(r.name_en || ""),
-          descriptionFa: r.description_fa ? String(r.description_fa) : null,
-          descriptionEn: r.description_en ? String(r.description_en) : null,
-          productCount: Number(r.product_count || 0),
-          priceInquiryOnly: Boolean(r.price_inquiry_only),
-          unitLabelFa: String(r.unit_label_fa || "اثر"),
-        }));
-
-        const summarySellerProfiles: UserProfile[] = storeRowsRes.rows
-          .filter((r: any) => String(r.uid || "").trim())
-          .map((r: any) => ({
-            uid: String(r.uid || "").trim(),
-            email: "",
-            displayName: String(r.display_name || ""),
-            displayNameEn: r.display_name_en ? String(r.display_name_en) : undefined,
-            role: "seller",
-            favorites: [],
-            createdAt: 0,
-          }));
-        const summaryProductsList: ProductItem[] = sampleProdRes.rows
-          .filter((r: any) => String(r.id || "").trim())
-          .map((r: any) => ({
-            id: String(r.id || "").trim(),
-            titleFa: String(r.title_fa || ""),
-            titleEn: String(r.title_en || ""),
-            category: String(r.category || "rug"),
-            categorySlug: r.category_slug ? String(r.category_slug) : undefined,
-            sellerId: r.seller_id ? String(r.seller_id) : undefined,
-            sellerName: r.seller_name ? String(r.seller_name) : undefined,
-            sellerNameEn: r.seller_name_en ? String(r.seller_name_en) : undefined,
-            descriptionFa: "",
-            descriptionEn: "",
-            imageUrl: "",
-            tags: [],
-            color: "",
-            material: "",
-            createdAt: 0,
-          }));
-
-        sitemapStoreIds = summarySellerProfiles.map((seller) => storePath(seller, summarySellerProfiles));
-        storeEntries = storeRowsRes.rows.slice(0, 25).map((r: any, idx: number) => ({
-          uid: String(r.uid || ""),
-          displayName: String(r.display_name || ""),
-          displayNameEn: String(r.display_name_en || ""),
-          slug: sitemapStoreIds[idx] || String(r.uid || ""),
-          hasLogo: Boolean(String(r.company_logo || "").trim()),
-          productCount: Number(r.product_count || 0),
-          allowDirectChat: Boolean(r.allow_direct_chat),
-        }));
-
-        sitemapProductIds = summaryProductsList.map((prod) => productPath(prod, summarySellerProfiles, summaryProductsList));
-        sampleProducts = sampleProdRes.rows.slice(0, 25).map((r: any, idx: number) => ({
-          id: String(r.id || ""),
-          titleFa: String(r.title_fa || ""),
-          titleEn: String(r.title_en || ""),
-          slug: sitemapProductIds[idx] || String(r.id || ""),
-          categorySlug: String(r.effective_cat || "rug"),
-          price: r.price != null ? Number(r.price) : null,
-          sellerName: String(r.seller_name || ""),
-          stockStatus: String(r.stock_status || "in_stock"),
-          hasDescriptionFa: Boolean(String(r.description_fa || "").trim()),
-          hasDimensions: Number(r.width || 0) > 0 && Number(r.height || 0) > 0,
-          tagsCount: Array.isArray(r.tags) ? r.tags.length : 0,
-        }));
-
-        articlesCount = artRowsRes.rows.length;
-        sitemapArticleSlugs = artRowsRes.rows.map((r: any) => String(r.slug || r.id || "").trim()).filter(Boolean);
-        sampleArticles = artRowsRes.rows.slice(0, 20).map((r: any) => ({
-          id: String(r.id || ""),
-          title: String(r.title_fa || ""),
-          slug: String(r.slug || r.id || ""),
-          category: String(r.category_fa || "هنر و کیوریشن"),
-          excerpt: String(r.summary_fa || ""),
-          publishedAt: String(r.published_at || ""),
-          seoScore: Number(r.seo_score || 0),
-        }));
+        try {
+          const pendRes = await localPool.query(
+            "SELECT COUNT(*) FILTER (WHERE approved = false)::int AS pending_products FROM public.products"
+          );
+          pendingProducts = Number(pendRes.rows[0]?.pending_products || 0);
+        } catch {
+          pendingProducts = 0;
+        }
       }
 
-      const sitemapEntries = [
+      const inStockProducts = visibleProducts.length;
+      const productsMissingDescFa = allProductsList.filter((p) => !String(p.descriptionFa || "").trim()).length;
+      const productsMissingTitleEn = allProductsList.filter((p) => !String(p.titleEn || "").trim()).length;
+      const productsMissingDimensions = allProductsList.filter(
+        (p) => !(Number(p.width || 0) > 0 && Number(p.height || 0) > 0)
+      ).length;
+      const productsMissingHashtags = allProductsList.filter((p) => !Array.isArray(p.tags) || p.tags.length === 0).length;
+
+      const activeStores = activeStoresAll.length;
+      const storesMissingLogo = activeStoresAll.filter((s) => !String(s.companyLogo || "").trim()).length;
+      const activeCategories = activeCats.length;
+      const categoriesMissingDescFa = activeCats.filter((c) => !String(c.descriptionFa || "").trim()).length;
+      const priceInquiryCategories = activeCats.filter((c) => Boolean(c.priceInquiryOnly)).length;
+      const articlesCount = snapshot.articles.length;
+
+      const categoryEntries = activeCats.map((c) => ({
+        id: c.slug,
+        slug: c.slug,
+        nameFa: c.nameFa,
+        nameEn: c.nameEn,
+        descriptionFa: c.descriptionFa || null,
+        descriptionEn: c.descriptionEn || null,
+        productCount: visibleProducts.filter((p) => (p.categorySlug || p.category) === c.slug).length,
+        priceInquiryOnly: Boolean(c.priceInquiryOnly),
+        unitLabelFa: "اثر",
+      }));
+
+      const storeEntries = sitemapEligibleStores.slice(0, 25).map((s) => ({
+        uid: s.uid,
+        displayName: s.displayName,
+        displayNameEn: s.displayNameEn || "",
+        slug: storePath(s, sitemapEligibleStores).replace(/^\/dotgallery\//, ""),
+        hasLogo: Boolean(String(s.companyLogo || "").trim()),
+        productCount: visibleProducts.filter((p) => p.sellerId === s.uid).length,
+        allowDirectChat: Boolean(s.allowDirectChat),
+      }));
+
+      const sampleProducts = visibleProducts.slice(0, 25).map((p) => ({
+        id: p.id,
+        titleFa: p.titleFa,
+        titleEn: p.titleEn,
+        slug: productPath(p, activeStoresAll, visibleProducts),
+        categorySlug: String(p.categorySlug || p.category || "rug"),
+        price: p.price != null ? Number(p.price) : null,
+        sellerName: String(p.sellerName || ""),
+        stockStatus: String(p.stockStatus || "in_stock"),
+        hasDescriptionFa: Boolean(String(p.descriptionFa || "").trim()),
+        hasDimensions: Number(p.width || 0) > 0 && Number(p.height || 0) > 0,
+        tagsCount: Array.isArray(p.tags) ? p.tags.length : 0,
+      }));
+
+      const sampleArticles = snapshot.articles.slice(0, 20).map((a: any) => ({
+        id: String(a.id || ""),
+        title: String(a.titleFa || ""),
+        slug: String(a.slug || a.id || ""),
+        category: String(a.categoryFa || "هنر و کیوریشن"),
+        excerpt: String(a.summaryFa || ""),
+        publishedAt: String(a.publishedAt || ""),
+        seoScore: Number(a.seoScore || 0),
+      }));
+
+      const staticUrlsCount = 10;
+      const sampleUrls = [
         { loc: `${baseUrl}/`, changefreq: "daily", priority: "1.0" },
         { loc: `${baseUrl}/dotgallery`, changefreq: "daily", priority: "0.95" },
-        { loc: `${baseUrl}/about`, changefreq: "monthly", priority: "0.7" },
-        { loc: `${baseUrl}/contact`, changefreq: "monthly", priority: "0.7" },
-        { loc: `${baseUrl}/terms`, changefreq: "monthly", priority: "0.6" },
-        { loc: `${baseUrl}/privacy`, changefreq: "monthly", priority: "0.6" },
-        { loc: `${baseUrl}/return-policy`, changefreq: "monthly", priority: "0.6" },
+        { loc: `${baseUrl}/dotgallery/artists`, changefreq: "daily", priority: "0.9" },
+        { loc: `${baseUrl}/dotgallery/studio`, changefreq: "weekly", priority: "0.85" },
         { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.85" },
-        ...sitemapCategorySlugs.map((cat) => ({ loc: `${baseUrl}/dotgallery/dotvisionx/${encodeURIComponent(cat)}`, changefreq: "daily", priority: "0.9" })),
-        ...studioSlugs.map((st) => ({ loc: `${baseUrl}/${st}`, changefreq: "weekly", priority: "0.8" })),
-        ...sitemapStoreIds.map((pathStr) => ({ loc: `${baseUrl}${pathStr}`, changefreq: "daily", priority: "0.85" })),
-        ...sitemapProductIds.map((pathStr) => ({ loc: `${baseUrl}${pathStr}`, changefreq: "weekly", priority: "0.8" })),
-        ...sitemapArticleSlugs.map((slug) => ({ loc: `${baseUrl}/blog/${encodeURIComponent(slug)}`, changefreq: "weekly", priority: "0.75" })),
+        ...activeCats.slice(0, 10).map((c) => ({
+          loc: `${baseUrl}/dotgallery/dotvisionx/${encodeURIComponent(c.slug)}`,
+          changefreq: "daily",
+          priority: "0.9",
+        })),
+        ...sitemapEligibleStores.slice(0, 10).map((s) => ({
+          loc: `${baseUrl}${storePath(s, sitemapEligibleStores)}`,
+          changefreq: "weekly",
+          priority: "0.85",
+        })),
+        ...visibleProducts.slice(0, 15).map((p) => ({
+          loc: `${baseUrl}${productPath(p, activeStoresAll, visibleProducts)}`,
+          changefreq: "weekly",
+          priority: "0.8",
+        })),
       ];
 
       return res.json({
@@ -4279,6 +4818,7 @@ ${articleItems.join("\n")}
         baseUrl,
         geminiConfig: {
           connected: geminiConnected,
+          baseUrlConfigured: Boolean(GEMINI_BASE_URL),
           model: GEMINI_SEO_MODEL,
           siteNameFa: SEO_SITE_NAME_FA,
           siteNameEn: SEO_SITE_NAME_EN,
@@ -4291,13 +4831,18 @@ ${articleItems.join("\n")}
         },
         robotsText,
         sitemapSummary: {
-          totalUrls: sitemapEntries.length,
-          staticUrls: 8 + studioSlugs.length,
-          categoryUrls: sitemapCategorySlugs.length,
-          storeUrls: sitemapStoreIds.length,
-          productUrls: sitemapProductIds.length,
-          articleUrls: sitemapArticleSlugs.length,
-          sampleUrls: sitemapEntries.slice(0, 40),
+          totalUrls:
+            staticUrlsCount +
+            activeCats.length +
+            sitemapEligibleStores.length +
+            visibleProducts.length +
+            snapshot.articles.length,
+          staticUrls: staticUrlsCount,
+          categoryUrls: activeCats.length,
+          storeUrls: sitemapEligibleStores.length,
+          productUrls: visibleProducts.length,
+          articleUrls: snapshot.articles.length,
+          sampleUrls: sampleUrls.slice(0, 40),
         },
         catalogMetrics: {
           approvedProducts,
@@ -4374,12 +4919,7 @@ ${articleItems.join("\n")}
         }
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' }
-        }
-      });
+      const ai = createGeminiClient(apiKey);
 
       const resolvedSiteUrl = currentUrl || PUBLIC_SITE_URL || "https://dotvisionx.com";
       const prompt = `شما یک مهندس ارشد سئو فنی (Senior Technical SEO & Webmaster Architect) برای برند ${SEO_SITE_NAME_FA} (${SEO_SITE_NAME_EN}) هستید.
@@ -4532,6 +5072,8 @@ ${articleItems.join("\n")}
 
       const {
         entityType = "homepage",
+        entityId = "",
+        canonicalPath = "",
         currentTitle = "",
         currentDescription = "",
         url = "",
@@ -4539,14 +5081,10 @@ ${articleItems.join("\n")}
         entityNameEn = "",
         sellerName = "",
         categoryName = "",
+        save = true,
       } = req.body || {};
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' }
-        }
-      });
+      const ai = createGeminiClient(apiKey);
 
       const prompt = `به عنوان متخصص ارشد سئو، برای این صفحه از پلتفرم شبیه‌ساز سه‌بعدی و واقعیت افزوده ${SEO_SITE_NAME_FA} (${SEO_SITE_NAME_EN}) متاتگ‌های بهینه برای گوگل (CTR بالا، طول استاندارد Title حداکثر ۶۰ کاراکتر و Description حداکثر ۱۵۵ کاراکتر) تولید کن:
 - نوع صفحه: ${entityType}
@@ -4593,10 +5131,39 @@ ${articleItems.join("\n")}
       });
 
       const parsed = JSON.parse(response.text || "{}");
+      let savedOverride: SeoOverrideRecord | null = null;
+      if (save !== false) {
+        let resolvedPath = String(canonicalPath || "").trim();
+        if (!resolvedPath && url) {
+          try {
+            resolvedPath = new URL(url).pathname;
+          } catch {
+            resolvedPath = "";
+          }
+        }
+        savedOverride = await upsertSeoOverrideRecord({
+          entityType,
+          entityId: String(entityId || ""),
+          canonicalPath: resolvedPath || null,
+          titleFa: parsed.optimizedTitleFa || currentTitle || null,
+          titleEn: parsed.optimizedTitleEn || null,
+          metaDescriptionFa: parsed.metaDescriptionFa || currentDescription || null,
+          metaDescriptionEn: parsed.metaDescriptionEn || null,
+          ogTitle: parsed.ogTitle || parsed.optimizedTitleFa || null,
+          ogDescription: parsed.ogDescription || parsed.metaDescriptionFa || null,
+          focusKeywords: Array.isArray(parsed.focusKeywords) ? parsed.focusKeywords : [],
+          improvementNotesFa: Array.isArray(parsed.improvementNotesFa) ? parsed.improvementNotesFa : [],
+          model: GEMINI_SEO_MODEL,
+          updatedBy: authCtx.uid || authCtx.email || "admin",
+        });
+      }
+
       return res.json({
         status: "success",
         model: GEMINI_SEO_MODEL,
         generatedAt: new Date().toISOString(),
+        entityKey: savedOverride?.entityKey || buildEntityKey(entityType, entityId, canonicalPath),
+        override: savedOverride,
         ...parsed,
       });
     } catch (err: any) {
@@ -4752,16 +5319,21 @@ ${articleItems.join("\n")}
   // Multi-Role Chat, Routing Rules & Silent Admin Oversight API
   // ==========================================
 
-  app.get("/api/chat/settings", (_req, res) => {
-    const chatSettingsDb: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
-    res.json({
-      status: "success",
-      settings: {
-        allowSellerChat: false,
-        ccSellerChatsToAdmin: chatSettingsDb.ccSellerChatsToAdmin,
-        updatedAt: chatSettingsDb.updatedAt
-      }
-    });
+  app.get("/api/chat/settings", async (_req, res) => {
+    try {
+      const chatSettingsDb = await loadServerChatSettings();
+      return res.json({
+        status: "success",
+        settings: {
+          allowSellerChat: false,
+          ccSellerChatsToAdmin: chatSettingsDb.ccSellerChatsToAdmin,
+          updatedAt: chatSettingsDb.updatedAt
+        }
+      });
+    } catch (err) {
+      logger.error("chat.settings_read_failed", "Failed loading chat settings", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
+    }
   });
 
   app.post("/api/chat/settings", async (req, res) => {
@@ -4769,7 +5341,13 @@ ${articleItems.join("\n")}
     if (!authCtx) return;
 
     const { ccSellerChatsToAdmin } = req.body || {};
-    const previousSettings: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
+    let previousSettings: ServerChatSettings;
+    try {
+      previousSettings = await loadServerChatSettings();
+    } catch (err) {
+      logger.error("chat.settings_load_failed", "Failed loading chat settings prior to save", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
+    }
     const updatedSettings: ServerChatSettings = {
       ...previousSettings,
       ccSellerChatsToAdmin: typeof ccSellerChatsToAdmin === "boolean" ? ccSellerChatsToAdmin : previousSettings.ccSellerChatsToAdmin,
@@ -4856,7 +5434,6 @@ ${articleItems.join("\n")}
     const authCtx = await requireAuth(req, res);
     if (!authCtx) return;
 
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
     const threadId = (req.query.threadId as string || req.query.userId as string || "").trim();
     if (!threadId) {
       return res.status(400).json({ error: "threadId or userId is required" });
@@ -4866,6 +5443,14 @@ ${articleItems.join("\n")}
       return res.status(403).json({
         error: "شما مجوز مشاهده پیام‌های این گفتگو را ندارید.",
       });
+    }
+
+    let chatMessagesDb: ServerChatMessage[];
+    try {
+      chatMessagesDb = await loadServerChatMessages({ mode: 'thread', threadId });
+    } catch (err) {
+      logger.error("chat.messages_load_failed", "Failed loading thread messages", err, { threadId });
+      return res.status(503).json({ error: 'Chat service unavailable.' });
     }
 
     const rawMessages = chatMessagesDb
@@ -4890,7 +5475,6 @@ ${articleItems.join("\n")}
     if (!authCtx) return;
     const { authUser } = authCtx;
 
-    const chatSettingsDb: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
     const {
       text,
       type,
@@ -4912,6 +5496,14 @@ ${articleItems.join("\n")}
     const attachmentCheck = validateChatAttachmentUrl(attachmentUrl, authUser);
     if ('error' in attachmentCheck) {
       return res.status(400).json({ error: attachmentCheck.error });
+    }
+
+    let chatSettingsDb: ServerChatSettings;
+    try {
+      chatSettingsDb = await loadServerChatSettings();
+    } catch (err) {
+      logger.error("chat.post_settings_failed", "Failed loading chat settings for message post", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
     }
 
     const uId = authUser.uid;
@@ -5015,10 +5607,20 @@ ${articleItems.join("\n")}
 
   // Admin: Get ALL conversations silently (Admin JWT required)
   app.get("/api/chat/admin/conversations", async (req, res) => {
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
-    const chatSettingsDb: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
     const authCtx = await requireAdmin(req, res);
     if (!authCtx) return;
+
+    let chatMessagesDb: ServerChatMessage[];
+    let chatSettingsDb: ServerChatSettings;
+    try {
+      [chatMessagesDb, chatSettingsDb] = await Promise.all([
+        loadServerChatMessages({ mode: 'all-non-broadcast' }),
+        loadServerChatSettings(),
+      ]);
+    } catch (err) {
+      logger.error("chat.admin_conversations_load_failed", "Failed loading admin chat conversations", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
+    }
 
     const threadMap = new Map<string, {
       threadId: string;
@@ -5086,8 +5688,6 @@ ${articleItems.join("\n")}
 
   // Seller: Get historical/active threads belonging to the authenticated seller (Seller or Admin JWT required)
   app.get("/api/chat/seller/conversations", async (req, res) => {
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
-    const chatSettingsDb: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
     const authCtx = await requireSellerOrAdmin(req, res);
     if (!authCtx) return;
 
@@ -5101,6 +5701,18 @@ ${articleItems.join("\n")}
 
     if (!sellerId && !sellerName) {
       return res.status(400).json({ error: "sellerId or sellerName is required" });
+    }
+
+    let chatMessagesDb: ServerChatMessage[];
+    let chatSettingsDb: ServerChatSettings;
+    try {
+      [chatMessagesDb, chatSettingsDb] = await Promise.all([
+        loadServerChatMessages({ mode: 'seller', sellerId: sellerId || undefined, isSellerCaller }),
+        loadServerChatSettings(sellerId ? [sellerId] : []),
+      ]);
+    } catch (err) {
+      logger.error("chat.seller_conversations_load_failed", "Failed loading seller chat conversations", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
     }
 
     const hasExplicitPolicy =
@@ -5184,8 +5796,6 @@ ${articleItems.join("\n")}
 
   // Seller: Send reply to a customer's thread (verifies Seller JWT & thread ownership)
   app.post("/api/chat/seller/reply", chatMessageLimiter, async (req, res) => {
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
-    const chatSettingsDb: ServerChatSettings = res.locals.chatSettings || globalChatSettings();
     const authCtx = await requireSellerOrAdmin(req, res);
     if (!authCtx) return;
 
@@ -5198,6 +5808,28 @@ ${articleItems.join("\n")}
     const sName = isSellerCaller
       ? authCtx.authUser.displayName
       : ((req.body?.sellerName as string) || authCtx.authUser.displayName || "گالری همکار").trim();
+
+    if (!threadId || (!text && !attachmentUrl)) {
+      return res.status(400).json({ error: "threadId and text/attachmentUrl are required" });
+    }
+
+    const sellerAttachmentCheck = validateChatAttachmentUrl(attachmentUrl, authCtx.authUser);
+    if ('error' in sellerAttachmentCheck) {
+      return res.status(400).json({ error: sellerAttachmentCheck.error });
+    }
+
+    const trimmedThreadId = String(threadId).trim();
+    let chatMessagesDb: ServerChatMessage[];
+    let chatSettingsDb: ServerChatSettings;
+    try {
+      [chatMessagesDb, chatSettingsDb] = await Promise.all([
+        loadServerChatMessages({ mode: 'thread-head', threadId: trimmedThreadId }),
+        loadServerChatSettings(sId ? [sId] : []),
+      ]);
+    } catch (err) {
+      logger.error("chat.seller_reply_load_failed", "Failed loading seller reply context", err, { threadId: trimmedThreadId });
+      return res.status(503).json({ error: 'Chat service unavailable.' });
+    }
 
     if (sId && chatSettingsDb.suspendedUsersMap?.[sId]?.isSuspended) {
       return res.status(403).json({ error: "حساب گالری شما مسدود شده است." });
@@ -5212,11 +5844,7 @@ ${articleItems.join("\n")}
     if (!allowed && authCtx.authUser.role !== "admin") {
       return res.status(403).json({ error: "دسترسی چت مستقیم این گالری توسط مدیرکل غیرفعال است." });
     }
-    if (!threadId || (!text && !attachmentUrl)) {
-      return res.status(400).json({ error: "threadId and text/attachmentUrl are required" });
-    }
 
-    const trimmedThreadId = String(threadId).trim();
     const existingThreadMsgs = chatMessagesDb.filter(m => m.threadId === trimmedThreadId && !m.broadcastScope);
     const threadSellerId = existingThreadMsgs[0]?.sellerId || existingThreadMsgs[0]?.productRef?.sellerId || "";
     const belongsToSeller =
@@ -5229,11 +5857,6 @@ ${articleItems.join("\n")}
 
     const targetUserId = existingThreadMsgs[0]?.userId || trimmedThreadId.split("__seller__")[0] || trimmedThreadId;
     const targetUserName = existingThreadMsgs[0]?.userName || "کاربر";
-
-    const sellerAttachmentCheck = validateChatAttachmentUrl(attachmentUrl, authCtx.authUser);
-    if ('error' in sellerAttachmentCheck) {
-      return res.status(400).json({ error: sellerAttachmentCheck.error });
-    }
     const sellerReplyCreatedAt = Date.now();
 
     const replyMsg: ServerChatMessage = {
@@ -5278,7 +5901,6 @@ ${articleItems.join("\n")}
 
   // Admin: Send reply or direct message to user in any thread (Admin JWT required)
   app.post("/api/chat/admin/reply", async (req, res) => {
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
     const authCtx = await requireAdmin(req, res);
     if (!authCtx) return;
 
@@ -5293,16 +5915,25 @@ ${articleItems.join("\n")}
       return res.status(400).json({ error: adminAttachmentCheck.error });
     }
 
-    const existingThreadMsgs = chatMessagesDb.filter(m => m.threadId === threadId && !m.broadcastScope);
-    const targetUserId = existingThreadMsgs[0]?.userId || threadId.split("__seller__")[0] || threadId;
+    const trimmedThreadId = threadId.trim();
+    let chatMessagesDb: ServerChatMessage[];
+    try {
+      chatMessagesDb = await loadServerChatMessages({ mode: 'thread-head', threadId: trimmedThreadId });
+    } catch (err) {
+      logger.error("chat.admin_reply_load_failed", "Failed loading thread metadata for admin reply", err, { threadId: trimmedThreadId });
+      return res.status(503).json({ error: 'Chat service unavailable.' });
+    }
+
+    const existingThreadMsgs = chatMessagesDb.filter(m => m.threadId === trimmedThreadId && !m.broadcastScope);
+    const targetUserId = existingThreadMsgs[0]?.userId || trimmedThreadId.split("__seller__")[0] || trimmedThreadId;
     const resolvedUserName = existingThreadMsgs[0]?.userName || (typeof providedUserName === "string" && providedUserName.trim()) || "کاربر";
     const resolvedUserEmail = existingThreadMsgs[0]?.userEmail || (typeof targetUserEmail === "string" ? targetUserEmail.trim() : "");
-    const threadTargetRole = existingThreadMsgs[0]?.targetRole || (threadId.includes("__seller__") ? "seller" : "admin");
+    const threadTargetRole = existingThreadMsgs[0]?.targetRole || (trimmedThreadId.includes("__seller__") ? "seller" : "admin");
     const adminReplyCreatedAt = Date.now();
 
     const replyMsg: ServerChatMessage = {
       id: `chat-${crypto.randomUUID()}`,
-      threadId: threadId.trim(),
+      threadId: trimmedThreadId,
       userId: targetUserId,
       userName: resolvedUserName,
       userEmail: resolvedUserEmail,
@@ -5343,7 +5974,6 @@ ${articleItems.join("\n")}
 
   // Broadcast Messages: Get announcements filtered by verified caller role
   app.get("/api/chat/broadcasts", async (req, res) => {
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
     const requestedScope = (req.query.scope as string || "").trim();
     const { authUser } = await resolveOptionalAuthUser(req);
 
@@ -5356,6 +5986,21 @@ ${articleItems.join("\n")}
       effectiveScope = "sellers";
     } else {
       effectiveScope = "customers";
+    }
+
+    const allowedScopes: Array<"sellers" | "customers" | "all"> =
+      effectiveScope === "sellers"
+        ? ["sellers", "all"]
+        : effectiveScope === "customers"
+        ? ["customers", "all"]
+        : ["sellers", "customers", "all"];
+
+    let chatMessagesDb: ServerChatMessage[];
+    try {
+      chatMessagesDb = await loadServerChatMessages({ mode: 'broadcasts', scopes: allowedScopes });
+    } catch (err) {
+      logger.error("chat.broadcasts_load_failed", "Failed loading broadcasts", err);
+      return res.status(503).json({ error: 'Chat service unavailable.' });
     }
 
     const allBroadcasts = chatMessagesDb
@@ -5438,7 +6083,6 @@ ${articleItems.join("\n")}
     if (!authCtx) return;
     const { authUser } = authCtx;
 
-    const chatMessagesDb: ServerChatMessage[] = res.locals.chatMessages || globalChatMessages();
     const { threadId, role } = req.body || {};
     if (!threadId || typeof threadId !== "string") {
       return res.status(400).json({ error: "threadId is required" });
@@ -5457,33 +6101,36 @@ ${articleItems.join("\n")}
         ? "seller"
         : "user";
 
-    let modified = false;
-    for (const msg of chatMessagesDb) {
-      if (msg.threadId === trimmedThreadId) {
-        if (effectiveRole === "admin" && !msg.readByAdmin) {
-          msg.readByAdmin = true;
-          modified = true;
-        } else if (effectiveRole === "seller" && !msg.readBySeller) {
-          msg.readBySeller = true;
-          modified = true;
-        } else if (effectiveRole === "user" && !msg.readByUser) {
-          msg.readByUser = true;
-          modified = true;
+    if (localAuthEnabled) {
+      try {
+        if (!localPool) throw new Error('Database unavailable');
+        const column = effectiveRole === 'admin' ? 'read_by_admin' : effectiveRole === 'seller' ? 'read_by_seller' : 'read_by_user';
+        await localPool.query(
+          `UPDATE public.chat_messages SET ${column} = true WHERE thread_id = $1 AND (${column} IS DISTINCT FROM true)`,
+          [trimmedThreadId]
+        );
+      } catch (err) {
+        logger.error("chat.read_status_save_failed", "Failed persisting chat read receipt", err, { threadId: trimmedThreadId });
+        return res.status(503).json({ error: 'Chat read status could not be saved.' });
+      }
+    } else {
+      const chatMessagesDb: ServerChatMessage[] = globalChatMessages();
+      let modified = false;
+      for (const msg of chatMessagesDb) {
+        if (msg.threadId === trimmedThreadId) {
+          if (effectiveRole === "admin" && !msg.readByAdmin) {
+            msg.readByAdmin = true;
+            modified = true;
+          } else if (effectiveRole === "seller" && !msg.readBySeller) {
+            msg.readBySeller = true;
+            modified = true;
+          } else if (effectiveRole === "user" && !msg.readByUser) {
+            msg.readByUser = true;
+            modified = true;
+          }
         }
       }
-    }
-
-    if (modified) {
-      if (localAuthEnabled) {
-        try {
-          if (!localPool) throw new Error('Database unavailable');
-          const column = effectiveRole === 'admin' ? 'read_by_admin' : effectiveRole === 'seller' ? 'read_by_seller' : 'read_by_user';
-          await localPool.query(`UPDATE public.chat_messages SET ${column} = true WHERE thread_id = $1`, [trimmedThreadId]);
-        } catch (err) {
-          logger.error("chat.read_status_save_failed", "Failed persisting chat read receipt", err, { threadId: trimmedThreadId });
-          return res.status(503).json({ error: 'Chat read status could not be saved.' });
-        }
-      } else saveChatToDisk(chatMessagesDb);
+      if (modified) saveChatToDisk(chatMessagesDb);
     }
 
     res.json({ status: "success" });
@@ -5576,12 +6223,7 @@ ${articleItems.join("\n")}
         )
       ).slice(0, 10);
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' }
-        }
-      });
+      const ai = createGeminiClient(apiKey);
 
       const prompt = `شما سردبیر ارشد مجله تخصصی هنر، کیوریشن و گالری معاصر و کارشناس سئو ارشد موتورهای جستجو برای برند ${SEO_SITE_NAME_FA} (${SEO_SITE_NAME_EN}) هستید.
 لطفاً یک مقاله فوق‌العاده تخصصی، جذاب و کامل (حدود ۴۵۰ تا ۶۵۰ کلمه) به زبان فارسی سئومحور بنویسید که مستقیماً از داده‌های واقعی گالری، هنرمندان و آثار ثبت‌شده در سایت استفاده کند:
@@ -5740,12 +6382,7 @@ ${focusedStore ? `- تمرکز ویژه روی معرفی هنرمند / نگا�
         });
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' }
-        }
-      });
+      const ai = createGeminiClient(apiKey);
 
       const prompt = `شما ناظر محتوا و فیلترینگ هوشمند یک گالری و پلتفرم تخصصی هنر هستید.
 وظیفه شما بررسی لیست نظرات زیر و شناسایی مواردی است که حاوی:
@@ -5854,12 +6491,7 @@ ${JSON.stringify(reviews.map((r: any) => ({ id: r.id, userName: r.userName, comm
         return res.status(400).json({ error: "Image data or valid URL is required" });
       }
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: {
-          headers: { 'User-Agent': 'aistudio-build' }
-        }
-      });
+      const ai = createGeminiClient(apiKey);
 
       const prompt = `You are a high-precision computer vision AI for an interior design visualizer app.
 Analyze this room image and the floor rug region bounded by 4 perspective corners in image percentage coordinates (x: 0-100%, y: 0-100%):
@@ -6215,6 +6847,141 @@ Return strictly JSON matching this structure:
 
   app.use("/api", centralErrorMiddleware);
 
+  function isAiStudioPreviewRequest(req: express.Request): boolean {
+    if (process.env.ALLOW_AISTUDIO_PREVIEW_IFRAME === "0") return false;
+    const host = String(req.get("host") || "").toLowerCase();
+    const origin = String(req.get("origin") || "").toLowerCase();
+    const referer = String(req.get("referer") || "").toLowerCase();
+    const combined = `${host} ${origin} ${referer}`;
+    return (
+      host.startsWith("localhost") ||
+      host.startsWith("127.0.0.1") ||
+      combined.includes("aistudio.google.com") ||
+      combined.includes(".run.app") ||
+      combined.includes(".googleusercontent.com")
+    );
+  }
+
+  function isLikelyAssetPath(reqPath: string): boolean {
+    if (
+      reqPath.startsWith("/assets/") ||
+      reqPath.startsWith("/models/") ||
+      reqPath.startsWith("/media/") ||
+      reqPath.startsWith("/@")
+    ) {
+      return true;
+    }
+    return /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|eot|glb|gltf|usdz|bin|json|txt|xml)$/i.test(
+      reqPath
+    );
+  }
+
+  async function renderSsrPageResponse(
+    req: express.Request,
+    res: express.Response,
+    templateHtml: string,
+    isDevMode: boolean
+  ): Promise<void> {
+    const baseUrl = resolvePublicBaseUrl(req);
+    const snapshot = await loadSsrCatalogSnapshot();
+    const meta = resolveSsrRoute({
+      requestUrl: req.originalUrl || req.url || "/",
+      baseUrl,
+      siteNameFa: SEO_SITE_NAME_FA,
+      siteNameEn: SEO_SITE_NAME_EN,
+      categories: snapshot.categories,
+      sellers: snapshot.sellers,
+      products: snapshot.products,
+      articles: snapshot.articles,
+      seoOverrides: snapshot.seoOverrides,
+      reviewStatsByProduct: snapshot.reviewStatsByProduct,
+    });
+
+    const overridesByKey: Record<string, SeoOverrideRecord> = {};
+    for (const ov of snapshot.seoOverrides) {
+      if (ov.entityKey) overridesByKey[ov.entityKey] = ov;
+      if (ov.canonicalPath) overridesByKey[`path:${ov.canonicalPath}`] = ov;
+    }
+
+    const html = injectSsrIntoHtml(templateHtml, meta, overridesByKey);
+    const csp = buildContentSecurityPolicy({
+      isDev: isDevMode,
+      isAiStudioPreviewHost: isAiStudioPreviewRequest(req),
+      supabaseUrl: process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "",
+    });
+    res.setHeader("Content-Security-Policy", csp);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", meta.statusCode === 404 ? "no-store" : "no-cache");
+    res.status(meta.statusCode).send(html);
+  }
+
+  const missing3dModelGuard = (staticRoot: string): express.RequestHandler => (req, res, next) => {
+    if (req.method === "GET" && /\.(glb|gltf|usdz|bin)$/i.test(req.path) && !req.path.startsWith("/media/")) {
+      const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
+      const resolved = path.resolve(staticRoot, rel);
+      if (!resolved.startsWith(path.resolve(staticRoot) + path.sep) || !fs.existsSync(resolved)) {
+        return res.status(404).json({ error: "3D asset not found." });
+      }
+    }
+    return next();
+  };
+
+  // Production / Vercel SSR static assets + server-side meta/404 injection
+  if (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL)) {
+    const distPath = path.join(process.cwd(), "dist");
+    const prodTemplateCandidates = [
+      path.join(process.cwd(), "api", "_index.html"),
+      path.join(distPath, "index.html"),
+    ];
+    let cachedProdTemplate = "";
+    for (const candidate of prodTemplateCandidates) {
+      if (fs.existsSync(candidate)) {
+        cachedProdTemplate = fs.readFileSync(candidate, "utf-8");
+        break;
+      }
+    }
+
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (base === "index.html") {
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (/-[a-zA-Z0-9_-]{8,}\./.test(base)) {
+            res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+          } else {
+            res.setHeader("Cache-Control", "public, max-age=3600");
+          }
+        },
+      })
+    );
+    app.use(missing3dModelGuard(distPath));
+
+    app.get("*", async (req, res, next) => {
+      try {
+        if (req.path.startsWith("/api/") || isLikelyAssetPath(req.path)) {
+          return res.status(404).end();
+        }
+        if (!cachedProdTemplate) {
+          for (const candidate of prodTemplateCandidates) {
+            if (fs.existsSync(candidate)) {
+              cachedProdTemplate = fs.readFileSync(candidate, "utf-8");
+              break;
+            }
+          }
+        }
+        if (!cachedProdTemplate) {
+          return res.status(500).send("HTML template missing.");
+        }
+        await renderSsrPageResponse(req, res, cachedProdTemplate, false);
+      } catch (err) {
+        next(err);
+      }
+    });
+    app.use(centralErrorMiddleware);
+  }
+
   // Vite middleware for development & listener setup (disabled inside Vercel serverless)
   if (!process.env.VERCEL && (process.env.NODE_ENV !== "production" || process.env.DISABLE_SERVER_LISTEN !== "1")) {
     (async () => {
@@ -6378,6 +7145,34 @@ Return strictly JSON matching this structure:
             '[{"value":"bronze","labelFa":"برنز","labelEn":"Bronze"},{"value":"stone","labelFa":"سنگ طبیعی","labelEn":"Natural Stone"},{"value":"ceramic","labelFa":"سرامیک و سفال","labelEn":"Ceramic"},{"value":"wood","labelFa":"چوب","labelEn":"Wood"},{"value":"mixed-media","labelFa":"میکسدمدیا","labelEn":"Mixed Media"}]'::jsonb,
             3, true, false
           ) ON CONFLICT (id) DO UPDATE SET base_type = 'sculpture', is_active = true;
+          CREATE TABLE IF NOT EXISTS public.seo_overrides (
+            entity_key text PRIMARY KEY,
+            entity_type text NOT NULL,
+            entity_id text NOT NULL DEFAULT '',
+            canonical_path text,
+            title_fa text,
+            title_en text,
+            meta_description_fa text,
+            meta_description_en text,
+            og_title text,
+            og_description text,
+            focus_keywords jsonb NOT NULL DEFAULT '[]'::jsonb,
+            improvement_notes_fa jsonb NOT NULL DEFAULT '[]'::jsonb,
+            model text,
+            updated_by text,
+            updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+          );
+          CREATE INDEX IF NOT EXISTS idx_seo_overrides_type_id ON public.seo_overrides(entity_type, entity_id);
+          CREATE INDEX IF NOT EXISTS idx_seo_overrides_path ON public.seo_overrides(canonical_path) WHERE canonical_path IS NOT NULL;
+          CREATE TABLE IF NOT EXISTS public.seo_settings (
+            id text PRIMARY KEY DEFAULT 'default',
+            auto_schedule_daily boolean NOT NULL DEFAULT false,
+            last_auto_run_at bigint,
+            last_auto_article_id text,
+            last_auto_audit_at bigint,
+            updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+          );
+          INSERT INTO public.seo_settings (id, auto_schedule_daily) VALUES ('default', false) ON CONFLICT (id) DO NOTHING;
         `).catch((err) => console.warn("[Schema Auto-Upgrade Warning]", err?.message));
       }
 
@@ -6445,32 +7240,102 @@ Return strictly JSON matching this structure:
       void runChatExpiryPurge();
       setInterval(() => { void runChatExpiryPurge(); }, 15 * 60 * 1000);
 
-      const missing3dModelGuard = (staticRoot: string): express.RequestHandler => (req, res, next) => {
-        if (req.method === "GET" && /\.(glb|gltf|usdz|bin)$/i.test(req.path) && !req.path.startsWith("/media/")) {
-          const rel = decodeURIComponent(req.path).replace(/^\/+/, "");
-          const resolved = path.resolve(staticRoot, rel);
-          if (!resolved.startsWith(path.resolve(staticRoot) + path.sep) || !fs.existsSync(resolved)) {
-            return res.status(404).json({ error: "3D asset not found." });
+      // Persistent Node daily SEO scheduler when admin toggles autoScheduleDaily = true
+      const runScheduledSeoMaintenanceIfDue = async () => {
+        try {
+          const apiKey = resolveGeminiApiKey();
+          if (!apiKey) return;
+          const settings = await getSeoSettings();
+          if (!settings.autoScheduleDaily) return;
+          const twentyFourHours = 24 * 60 * 60 * 1000;
+          if (settings.lastAutoRunAt && Date.now() - settings.lastAutoRunAt < twentyFourHours) return;
+
+          const snapshot = await loadSsrCatalogSnapshot();
+          const catName = snapshot.categories[0]?.nameFa || "آثار هنری معاصر";
+          const storeName = snapshot.sellers.find((s) => !s.isSuspended)?.displayName || "گالری dotVisionX";
+          const ai = createGeminiClient(apiKey);
+          const response = await ai.models.generateContent({
+            model: GEMINI_SEO_MODEL,
+            contents: `یک یادداشت کوتاه و حرفه‌ای حدود ۳۵۰ کلمه به فارسی برای ژورنال ${SEO_SITE_NAME_FA} درباره «${catName}» و آثار ${storeName} با پیش‌نمایش واقعیت افزوده (AR) بنویس.`,
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: "application/json",
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  titleFa: { type: Type.STRING },
+                  titleEn: { type: Type.STRING },
+                  slug: { type: Type.STRING },
+                  summaryFa: { type: Type.STRING },
+                  contentFa: { type: Type.STRING },
+                },
+                required: ["titleFa", "titleEn", "slug", "summaryFa", "contentFa"],
+              },
+            },
+          });
+          const parsed = JSON.parse(response.text || "{}");
+          if (parsed?.titleFa && parsed?.contentFa) {
+            const articleId = `art-auto-${Date.now()}`;
+            const cleanSlug =
+              String(parsed.slug || "")
+                .trim()
+                .toLowerCase()
+                .replace(/[^a-z0-9-]+/g, "-")
+                .replace(/^-+|-+$/g, "") || `journal-${Date.now()}`;
+            const autoArticle = {
+              id: articleId,
+              titleFa: String(parsed.titleFa).trim(),
+              titleEn: String(parsed.titleEn || parsed.titleFa).trim(),
+              slug: `${cleanSlug}-${String(Date.now()).slice(-4)}`,
+              categoryFa: catName,
+              categoryEn: "Art Gallery & Curation",
+              readTimeFa: "۴ دقیقه مطالعه",
+              targetKeywords: [catName, storeName, "dotVisionX", "واقعیت افزوده هنر"],
+              seoScore: 95,
+              estimatedMonthlyTraffic: 2600,
+              summaryFa: String(parsed.summaryFa || parsed.titleFa).trim(),
+              summaryEn: "",
+              contentFa: String(parsed.contentFa).trim(),
+              author: `انتشار زمان‌بندی‌شده Gemini (${GEMINI_SEO_MODEL})`,
+              publishedAt: new Date().toLocaleDateString("fa-IR", { year: "numeric", month: "long", day: "numeric" }),
+              coverImage: "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?q=80&w=1200&auto=format&fit=crop",
+              isAiGenerated: true,
+            };
+            if (localAuthEnabled && resaveLocalArticle) await resaveLocalArticle(autoArticle);
+            else {
+              magazineArticlesDb = [autoArticle, ...magazineArticlesDb];
+              saveArticlesToDisk(magazineArticlesDb);
+            }
+            await saveSeoSettings({ lastAutoRunAt: Date.now(), lastAutoArticleId: articleId });
           }
+        } catch (err) {
+          logger.warn("seo.scheduler_warning", "Scheduled SEO auto-publish skipped after warning", err);
         }
-        return next();
       };
+      setInterval(() => { void runScheduledSeoMaintenanceIfDue(); }, 60 * 60 * 1000);
 
       if (process.env.NODE_ENV !== "production") {
         const vitePkg = "vite";
         const { createServer: createViteServer } = await import(/* @vite-ignore */ vitePkg);
         const vite = await createViteServer({
           server: { middlewareMode: true, hmr: false },
-          appType: "spa",
+          appType: "custom",
         });
         app.use(missing3dModelGuard(path.join(process.cwd(), "public")));
         app.use(vite.middlewares);
-      } else {
-        const distPath = path.join(process.cwd(), "dist");
-        app.use(express.static(distPath));
-        app.use(missing3dModelGuard(distPath));
-        app.get("*", (req, res) => {
-          res.sendFile(path.join(distPath, "index.html"));
+
+        app.get("*", async (req, res, next) => {
+          try {
+            if (req.path.startsWith("/api/") || isLikelyAssetPath(req.path)) {
+              return res.status(404).end();
+            }
+            const rawHtml = await fs.promises.readFile(path.join(process.cwd(), "index.html"), "utf-8");
+            const transformedHtml = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+            await renderSsrPageResponse(req, res, transformedHtml, true);
+          } catch (err) {
+            vite.ssrFixStacktrace?.(err as Error);
+            next(err);
+          }
         });
       }
 

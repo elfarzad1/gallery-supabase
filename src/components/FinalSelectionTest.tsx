@@ -233,6 +233,10 @@ export default function FinalSelectionTest({
   const authContext = useAuth();
   const { brandFilter, allUserProfiles, user } = authContext;
 
+  useEffect(() => {
+    import('@google/model-viewer').catch(() => {});
+  }, []);
+
   // Active brand profile when on company URL path (www.dotvisionx.com/company-name)
   const activeCompanyProfile = useMemo(() => {
     if (!brandFilter || !allUserProfiles) return null;

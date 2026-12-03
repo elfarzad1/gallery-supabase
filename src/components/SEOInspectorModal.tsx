@@ -47,7 +47,9 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
   const [focusedStoreName, setFocusedStoreName] = useState<string>('');
   const [isGeneratingArticle, setIsGeneratingArticle] = useState<boolean>(false);
   const [generationStep, setGenerationStep] = useState<string>('');
-  const [autoScheduleDaily, setAutoScheduleDaily] = useState<boolean>(true);
+  const [autoScheduleDaily, setAutoScheduleDaily] = useState<boolean>(false);
+  const [lastAutoRunAt, setLastAutoRunAt] = useState<number | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState<boolean>(false);
   const [selectedArticleModal, setSelectedArticleModal] = useState<any | null>(null);
   const [successMsg, setSuccessMsg] = useState<string>('');
   const [auditError, setAuditError] = useState<string | null>(null);
@@ -105,13 +107,55 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
   };
   const docTitle = typeof document !== 'undefined' ? document.title : '';
   const metaDesc = typeof document !== 'undefined' ? (document.querySelector('meta[name="description"]')?.getAttribute('content') || '') : '';
-  const metaKeywords = typeof document !== 'undefined' ? (document.querySelector('meta[name="keywords"]')?.getAttribute('content') || '') : '';
   const ogTitle = typeof document !== 'undefined' ? (document.querySelector('meta[property="og:title"]')?.getAttribute('content') || '') : '';
   const ogDesc = typeof document !== 'undefined' ? (document.querySelector('meta[property="og:description"]')?.getAttribute('content') || '') : '';
   const ogImage = typeof document !== 'undefined' ? (document.querySelector('meta[property="og:image"]')?.getAttribute('content') || '') : '';
   const ogUrl = typeof document !== 'undefined' ? (document.querySelector('meta[property="og:url"]')?.getAttribute('content') || '') : '';
   const canonicalUrl = typeof document !== 'undefined' ? (document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '') : '';
   const jsonLdText = typeof document !== 'undefined' ? (document.getElementById('seo-jsonld')?.textContent || '{}') : '{}';
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    getAuthHeaders()
+      .then((headers) =>
+        fetch('/api/admin/seo-settings', { headers, credentials: 'same-origin' })
+      )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.settings) {
+          setAutoScheduleDaily(Boolean(data.settings.autoScheduleDaily));
+          setLastAutoRunAt(typeof data.settings.lastAutoRunAt === 'number' ? data.settings.lastAutoRunAt : null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const handleToggleAutoSchedule = async () => {
+    const nextValue = !autoScheduleDaily;
+    setSavingSchedule(true);
+    setAuditError(null);
+    try {
+      const headers = await getAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/admin/seo-settings', {
+        method: 'PUT',
+        headers,
+        credentials: 'same-origin',
+        body: JSON.stringify({ autoScheduleDaily: nextValue }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      setAutoScheduleDaily(Boolean(data?.settings?.autoScheduleDaily ?? nextValue));
+      setLastAutoRunAt(typeof data?.settings?.lastAutoRunAt === 'number' ? data.settings.lastAutoRunAt : lastAutoRunAt);
+    } catch (e: any) {
+      setAuditError(e?.message || (isFa ? 'ذخیره تنظیم زمان‌بندی خودکار ناموفق بود.' : 'Failed to save schedule setting.'));
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   // Load saved audit or run automatic 24h check
   const fetchAudit = async (force: boolean = false) => {
@@ -499,21 +543,39 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
                       </div>
                     </div>
 
-                    {/* Daily Schedule Toggle */}
-                    <div className="flex items-center gap-2 bg-[#181614] px-3 py-1.5 rounded-xl border border-[#2E2924]">
-                      <span className="text-xs text-[#D6CEC1]">{isFa ? 'انتشار خودکار روزانه:' : 'Daily Auto Publishing:'}</span>
-                      <button
-                        onClick={() => setAutoScheduleDaily(!autoScheduleDaily)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${
-                          autoScheduleDaily ? 'bg-[#2F684E]' : 'bg-[#2B2623]'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                            autoScheduleDaily ? 'translate-x-6' : 'translate-x-1'
+                    {/* Daily Schedule Toggle (Persisted in DB/Settings) */}
+                    <div className="flex flex-col items-end gap-1">
+                      <div className="flex items-center gap-2 bg-[#181614] px-3 py-1.5 rounded-xl border border-[#2E2924]">
+                        <span className="text-xs text-[#D6CEC1]">{isFa ? 'انتشار خودکار روزانه (سرور):' : 'Server Daily Auto Publishing:'}</span>
+                        <button
+                          type="button"
+                          onClick={handleToggleAutoSchedule}
+                          disabled={savingSchedule}
+                          aria-pressed={autoScheduleDaily}
+                          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
+                            autoScheduleDaily ? 'bg-[#2F684E]' : 'bg-[#2B2623]'
                           }`}
-                        />
-                      </button>
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                              autoScheduleDaily ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                      <span className="text-[10px] text-[#A8A096]">
+                        {autoScheduleDaily
+                          ? lastAutoRunAt
+                            ? isFa
+                              ? `فعال · آخرین اجرا: ${new Date(lastAutoRunAt).toLocaleString('fa-IR')}`
+                              : `Enabled · Last run: ${new Date(lastAutoRunAt).toLocaleString('en-US')}`
+                            : isFa
+                            ? 'فعال در سرور (اجرا در بازه ۲۴ ساعته روی سرور دائمی)'
+                            : 'Enabled on persistent Node server (24h interval)'
+                          : isFa
+                          ? 'غیرفعال — تولید مقاله فقط با دستور ادمین انجام می‌شود'
+                          : 'Disabled — manual admin generation only'}
+                      </span>
                     </div>
                   </div>
 
@@ -753,18 +815,6 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
                       {metaDesc.length} / 160 {isFa ? 'کاراکتر' : 'chars'}
                     </span>
                   </div>
-                  {metaKeywords && (
-                    <div className="pt-2 border-t border-[#2E2924]">
-                      <span className="text-[#A8A096] block mb-1.5">{isFa ? 'کلمات کلیدی استخراج‌شده:' : 'Extracted Meta Keywords:'}</span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {metaKeywords.split(',').map((kw, i) => (
-                          <span key={i} className="px-2 py-0.5 rounded bg-[#141210] text-[#D6CEC1] text-[11px]">
-                            #{kw.trim()}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -821,7 +871,6 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
 
                   <div className="text-[#8A8177] pt-2">// Standard Meta Tags</div>
                   <div className="text-[#EFE5D8]">&lt;meta name="description" content="{metaDesc}" /&gt;</div>
-                  <div className="text-[#EFE5D8]">&lt;meta name="keywords" content="{metaKeywords}" /&gt;</div>
                   <div className="text-[#EFE5D8]">&lt;meta name="robots" content="index, follow..." /&gt;</div>
 
                   <div className="text-[#8A8177] pt-2">// Open Graph</div>

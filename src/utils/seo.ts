@@ -17,6 +17,19 @@ export interface SEOArticleInput {
   category?: string;
 }
 
+export interface ClientSeoOverride {
+  entityKey: string;
+  entityType?: string;
+  entityId?: string;
+  canonicalPath?: string | null;
+  titleFa?: string | null;
+  titleEn?: string | null;
+  metaDescriptionFa?: string | null;
+  metaDescriptionEn?: string | null;
+  ogTitle?: string | null;
+  ogDescription?: string | null;
+}
+
 export interface SEOProps {
   title?: string;
   description?: string;
@@ -28,6 +41,11 @@ export interface SEOProps {
   category?: Category | null;
   categoryDef?: CategoryDefinition | null;
   product?: FlooringMaterial | null;
+  price?: number | null;
+  priceInquiryOnly?: boolean;
+  stockStatus?: 'in_stock' | 'out_of_stock_renewable' | 'out_of_stock_permanent';
+  sellerName?: string;
+  entityKey?: string;
   article?: SEOArticleInput | null;
   breadcrumbs?: Array<{ name: string; url: string }>;
   siteNameFa?: string;
@@ -50,63 +68,90 @@ const DEFAULT_SEO = {
   siteNameEn: 'dotVisionX Art Gallery | 3D & AR Exhibition Studio',
   defaultTitleFa: 'گالری هنر dotVisionX | کشف آثار هنری و تماشا در فضای واقعی',
   defaultTitleEn: 'dotVisionX Art Gallery | Curated Artworks & 3D/AR Space Preview',
-  defaultDescFa: 'کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و واقعیت افزوده (AR) گالری هنر dotVisionX.',
-  defaultDescEn: 'Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & Mobile AR with dotVisionX Art Gallery.',
-  defaultKeywordsFa: ['گالری هنر', 'آثار هنری', 'هنر دیواری', 'هنر کف', 'نمایشگاه آنلاین', 'واقعیت افزوده', 'استودیو نمایش', 'dotVisionX'],
-  defaultKeywordsEn: ['art gallery', 'wall art', 'floor art', 'original artwork', 'art exhibition', 'augmented reality', 'AR art preview', 'dotVisionX'],
+  defaultDescFa:
+    'کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و واقعیت افزوده (AR) گالری هنر dotVisionX.',
+  defaultDescEn:
+    'Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & Mobile AR with dotVisionX Art Gallery.',
   domainUrl: typeof window !== 'undefined' ? window.location.origin : 'https://dotvisionx.com',
 };
 
 const PERSIAN_TRANSLITERATION: Record<string, string> = {
-  'ا': 'a', 'آ': 'a', 'ب': 'b', 'پ': 'p', 'ت': 't', 'ث': 's',
-  'ج': 'j', 'چ': 'ch', 'ح': 'h', 'خ': 'kh', 'د': 'd', 'ذ': 'z',
-  'ر': 'r', 'ز': 'z', 'ژ': 'zh', 'س': 's', 'ش': 'sh', 'ص': 's',
-  'ض': 'z', 'ط': 't', 'ظ': 'z', 'ع': 'a', 'غ': 'gh', 'ف': 'f',
-  'ق': 'gh', 'ک': 'k', 'گ': 'g', 'ل': 'l', 'م': 'm', 'ن': 'n',
-  'و': 'v', 'ه': 'h', 'ی': 'y', 'ي': 'y', 'ك': 'k', 'ة': 'h'
+  ا: 'a',
+  آ: 'a',
+  ب: 'b',
+  پ: 'p',
+  ت: 't',
+  ث: 's',
+  ج: 'j',
+  چ: 'ch',
+  ح: 'h',
+  خ: 'kh',
+  د: 'd',
+  ذ: 'z',
+  ر: 'r',
+  ز: 'z',
+  ژ: 'zh',
+  س: 's',
+  ش: 'sh',
+  ص: 's',
+  ض: 'z',
+  ط: 't',
+  ظ: 'z',
+  ع: 'a',
+  غ: 'gh',
+  ف: 'f',
+  ق: 'gh',
+  ک: 'k',
+  گ: 'g',
+  ل: 'l',
+  م: 'm',
+  ن: 'n',
+  و: 'v',
+  ه: 'h',
+  ی: 'y',
+  ي: 'y',
+  ك: 'k',
+  ة: 'h',
 };
 
 const COMMON_TERMS: Record<string, string> = {
-  'فرش': 'rug',
-  'قالی': 'carpet',
-  'تابلوفرش': 'tableau-rug',
-  'تابلو': 'artwork',
-  'اثر': 'work',
-  'گالری': 'gallery',
-  'نگارخانه': 'atelier',
-  'مجسمه': 'sculpture',
-  'تندیس': 'sculpture',
-  'حجم': 'sculpture',
-  'سنگ': 'stone',
-  'سرامیک': 'ceramic',
-  'کاشی': 'tile',
-  'بهشتی': 'beheshti',
-  'برتر': 'bartar',
-  'پاینده': 'payandeh',
-  'هو': 'hoo',
-  'سالار': 'salar',
-  'کاشان': 'kashan',
-  'تبریز': 'tabriz',
-  'اصفهان': 'isfahan',
-  'قم': 'qom'
+  فرش: 'rug',
+  قالی: 'carpet',
+  تابلوفرش: 'tableau-rug',
+  تابلو: 'artwork',
+  اثر: 'work',
+  گالری: 'gallery',
+  نگارخانه: 'atelier',
+  مجسمه: 'sculpture',
+  تندیس: 'sculpture',
+  حجم: 'sculpture',
+  سنگ: 'stone',
+  سرامیک: 'ceramic',
+  کاشی: 'tile',
+  بهشتی: 'beheshti',
+  برتر: 'bartar',
+  پاینده: 'payandeh',
+  هو: 'hoo',
+  سالار: 'salar',
+  کاشان: 'kashan',
+  تبریز: 'tabriz',
+  اصفهان: 'isfahan',
+  قم: 'qom',
 };
 
 export function createSlug(text: string): string {
   if (!text) return '';
   let str = text.trim().toLowerCase();
 
-  // If text already contains Latin characters, extract latin words
   const latinMatches = str.match(/[a-z0-9]+/g);
   if (latinMatches && latinMatches.join('').length >= 3) {
     return latinMatches.join('-');
   }
 
-  // Replace common known terms first
   for (const [term, replacement] of Object.entries(COMMON_TERMS)) {
     str = str.replace(new RegExp(term, 'g'), ` ${replacement} `);
   }
 
-  // Transliterate remaining Persian letters to English phonetics
   let transliterated = '';
   for (const char of str) {
     if (PERSIAN_TRANSLITERATION[char]) {
@@ -127,38 +172,41 @@ export function createSlug(text: string): string {
   return clean || 'item';
 }
 
-export const CATEGORY_SEO_DATA: Record<string, { titleFa: string; titleEn: string; descFa: string; descEn: string; keywordsFa: string[]; keywordsEn: string[] }> = {
-  'cart': {
+export const CATEGORY_SEO_DATA: Record<
+  string,
+  { titleFa: string; titleEn: string; descFa: string; descEn: string; keywordsFa: string[]; keywordsEn: string[] }
+> = {
+  cart: {
     titleFa: 'سبد انتخاب و مقایسه آثار | گالری هنر dotVisionX',
     titleEn: 'Artwork Selection & Comparison Basket | dotVisionX Art Gallery',
     descFa: 'بررسی، مقایسه هم‌زمان و پیش‌نمایش سه‌بعدی و واقعیت افزوده آثار منتخب شما از هنرمندان گالری dotVisionX.',
     descEn: 'Review, compare, and preview your selected artworks in 3D and Mobile AR from dotVisionX artists.',
     keywordsFa: ['سبد انتخاب آثار', 'مقایسه آثار هنری', 'پیش‌نمایش هم‌زمان', 'خرید اثر هنری'],
-    keywordsEn: ['artwork basket', 'art comparison', 'gallery cart', 'AR art preview']
+    keywordsEn: ['artwork basket', 'art comparison', 'gallery cart', 'AR art preview'],
   },
-  'decor': {
+  decor: {
     titleFa: 'دات‌گالری dotVisionX | هنرمندان و کلکسیون آثار هنری',
     titleEn: 'Dotgallery by dotVisionX | Artists & Curated Art Collections',
     descFa: 'گردش در گالری آنلاین هنر، کشف هنرمندان همکار و تماشای سه‌بعدی و واقعیت افزوده انواع آثار هنری دیواری و کف.',
     descEn: 'Explore partner artists, discover curated art collections, and preview artworks in interactive 3D and AR.',
     keywordsFa: ['دات‌گالری', 'گالری هنر', 'هنرمندان معاصر', 'آثار هنری', 'شبیه‌ساز گالری'],
-    keywordsEn: ['dotgallery', 'art gallery', 'contemporary artists', 'curated artworks']
+    keywordsEn: ['dotgallery', 'art gallery', 'contemporary artists', 'curated artworks'],
   },
-  'sculpture': {
+  sculpture: {
     titleFa: 'مجسمه و آثار حجمی | نمایش سه‌بعدی GLB و واقعیت افزوده',
     titleEn: 'Sculpture & 3D Works | Interactive GLB & Live AR',
     descFa: 'مشاهده سه‌بعدی ۳۶۰ درجه و واقعیت افزوده مجسمه‌ها و آثار حجمی معاصر در ابعاد واقعی درون فضای شما.',
     descEn: 'Explore contemporary sculptures and 3D works in interactive GLB 360° and true-scale Augmented Reality.',
     keywordsFa: ['مجسمه', 'آثار حجمی', 'تندیس معاصر', 'واقعیت افزوده مجسمه', 'مدل GLB'],
-    keywordsEn: ['sculpture', '3D artwork', 'GLB sculpture', 'AR sculpture preview', 'contemporary art']
+    keywordsEn: ['sculpture', '3D artwork', 'GLB sculpture', 'AR sculpture preview', 'contemporary art'],
   },
-  'rug': {
+  rug: {
     titleFa: 'هنر کف و بافت‌های دست‌ساز | نمایش سه‌بعدی و واقعیت افزوده',
     titleEn: 'Floor Art & Textile Works | 3D & Augmented Reality Preview',
     descFa: 'تماشای سه‌بعدی و واقعیت افزوده آثار هنر کف و دست‌بافت‌های اصیل در ابعاد واقعی درون فضای شما.',
     descEn: 'View handcrafted floor art and textile pieces in high-fidelity 3D and Mobile Augmented Reality.',
     keywordsFa: ['هنر کف', 'اثر دست‌ساز', 'بافت هنری', 'واقعیت افزوده هنر', 'پیش‌نمایش در فضا'],
-    keywordsEn: ['floor art', 'handcrafted textile', 'fiber art', 'AR art visualizer', '3D space preview']
+    keywordsEn: ['floor art', 'handcrafted textile', 'fiber art', 'AR art visualizer', '3D space preview'],
   },
   'table-rug': {
     titleFa: 'آثار هنری دیواری و قاب‌شده | شبیه‌ساز سه‌بعدی قاب و دیوار',
@@ -166,7 +214,7 @@ export const CATEGORY_SEO_DATA: Record<string, { titleFa: string; titleEn: strin
     descFa: 'مشاهده آثار هنری دیواری، نقاشی، نگارگری و تابلوهای دست‌ساز با قاب‌های گالری روی دیوار منزل شما.',
     descEn: 'Explore wall paintings, miniatures, and framed textile artworks rendered in lifelike 3D gallery spaces.',
     keywordsFa: ['آثار هنری دیواری', 'تابلوی هنری', 'قاب گالری', 'نگارگری و نقاشی'],
-    keywordsEn: ['wall art', 'framed artwork', 'gallery painting', '3D wall preview']
+    keywordsEn: ['wall art', 'framed artwork', 'gallery painting', '3D wall preview'],
   },
   'rug-expo': {
     titleFa: 'نمایشگاه مجازی و تالار سه‌بعدی آثار | dotVisionX Expo',
@@ -174,7 +222,15 @@ export const CATEGORY_SEO_DATA: Record<string, { titleFa: string; titleEn: strin
     descFa: 'تجربه بازدید از تالار نمایشگاهی سه‌بعدی آثار هنری در فضای واقعیت افزوده و نمایش آنلاین.',
     descEn: 'Virtual 3D exhibition halls and mobile AR galleries for curated art collections.',
     keywordsFa: ['نمایشگاه مجازی هنر', 'تالار گالری', 'واقعیت افزوده آثار', 'dotVisionX Expo'],
-    keywordsEn: ['virtual art expo', 'AR exhibition', '3D gallery hall', 'dotVisionX expo']
+    keywordsEn: ['virtual art expo', 'AR exhibition', '3D gallery hall', 'dotVisionX expo'],
+  },
+  'premade-decor': {
+    titleFa: 'چیدمان در اتاق دکور | dotVisionX Studio',
+    titleEn: 'Room Decor Staging Studio | dotVisionX',
+    descFa: 'پیش‌نمایش آثار هنری در اتاق‌های دکوراتیو آماده با زاویه دید واقعی و نورپردازی استاندارد.',
+    descEn: 'Stage curated artworks inside photorealistic gallery and interior decor rooms.',
+    keywordsFa: ['چیدمان آثار هنری', 'اتاق دکور', 'پیش‌نمایش در فضا'],
+    keywordsEn: ['room staging', 'interior decor studio', 'art staging'],
   },
   'final-selection-test': {
     titleFa: 'آتلیه مقایسه و چیدمان چند اثر | dotVisionX Visual Studio',
@@ -182,9 +238,301 @@ export const CATEGORY_SEO_DATA: Record<string, { titleFa: string; titleEn: strin
     descFa: 'مقایسه هم‌زمان چند اثر هنری در یک فضای گالری یا منزل و انتخاب بهترین ترکیب برای کلکسیون شما.',
     descEn: 'Compare multiple artworks simultaneously in an interactive 3D space.',
     keywordsFa: ['مقایسه آثار هنری', 'چیدمان گالری', 'انتخاب اثر', 'آتلیه نمایش'],
-    keywordsEn: ['artwork comparison', 'gallery curation', 'multi art preview']
-  }
+    keywordsEn: ['artwork comparison', 'gallery curation', 'multi art preview'],
+  },
 };
+
+export function normalizeClientPath(rawPath: string): string {
+  const withoutQuery = String(rawPath || '/').split('?')[0].split('#')[0];
+  let path = withoutQuery.startsWith('/') ? withoutQuery : `/${withoutQuery}`;
+  if (path === '/decor') path = '/dotgallery';
+  else if (path.startsWith('/decor/')) path = `/dotgallery/${path.slice('/decor/'.length)}`;
+  if (path === '/index.html' || path === '') return '/';
+  if (path.length > 1 && path.endsWith('/')) {
+    path = path.slice(0, -1);
+  }
+  return path || '/';
+}
+
+export function buildCleanCanonicalUrl(rawUrl: string, fallbackOrigin = 'https://dotvisionx.com'): string {
+  const cleanOrigin = String(fallbackOrigin || 'https://dotvisionx.com').trim().replace(/\/+$/, '');
+  const trimmed = String(rawUrl || '/').trim();
+  let origin = cleanOrigin;
+  let pathname = trimmed;
+  try {
+    const parsed = new URL(trimmed, cleanOrigin);
+    if (/^https?:\/\//i.test(trimmed)) {
+      origin = parsed.origin;
+    }
+    pathname = parsed.pathname;
+  } catch {
+    pathname = trimmed.split('?')[0].split('#')[0];
+  }
+  const normalizedPath = normalizeClientPath(pathname);
+  return `${origin}${normalizedPath}`;
+}
+
+export function resolveSeoShareImage(rawImage: string | null | undefined, origin: string): string {
+  const cleanOrigin = String(origin || 'https://dotvisionx.com').trim().replace(/\/+$/, '');
+  const trimmed = String(rawImage || '').trim();
+  if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:') || trimmed.toLowerCase().endsWith('.svg')) {
+    return `${cleanOrigin}/og-image.png`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `${cleanOrigin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+}
+
+let cachedOverrides: Record<string, ClientSeoOverride> = {};
+let domOverridesHydrated = false;
+
+export function setClientSeoOverrides(
+  overrides: Record<string, ClientSeoOverride> | ClientSeoOverride[]
+): void {
+  const map: Record<string, ClientSeoOverride> = {};
+  if (Array.isArray(overrides)) {
+    for (const ov of overrides) {
+      if (ov?.entityKey) map[ov.entityKey] = ov;
+      if (ov?.canonicalPath) map[`path:${normalizeClientPath(ov.canonicalPath)}`] = ov;
+    }
+  } else if (overrides && typeof overrides === 'object') {
+    for (const [key, ov] of Object.entries(overrides)) {
+      if (ov) {
+        map[key] = ov;
+        if (ov.entityKey) map[ov.entityKey] = ov;
+        if (ov.canonicalPath) map[`path:${normalizeClientPath(ov.canonicalPath)}`] = ov;
+      }
+    }
+  }
+  cachedOverrides = map;
+  domOverridesHydrated = true;
+}
+
+export function hydrateSeoOverridesFromDom(): Record<string, ClientSeoOverride> {
+  if (domOverridesHydrated) return cachedOverrides;
+  domOverridesHydrated = true;
+  if (typeof document === 'undefined') return cachedOverrides;
+  const scriptEl = document.getElementById('seo-overrides-data');
+  if (scriptEl?.textContent) {
+    try {
+      const parsed = JSON.parse(scriptEl.textContent);
+      setClientSeoOverrides(parsed);
+    } catch {
+      // Ignore malformed embedded override JSON
+    }
+  }
+  return cachedOverrides;
+}
+
+export function getClientSeoOverrides(): Record<string, ClientSeoOverride> {
+  return hydrateSeoOverridesFromDom();
+}
+
+export function findSeoOverrideForContext(
+  entityKeys: string[],
+  pathname?: string
+): ClientSeoOverride | null {
+  const map = getClientSeoOverrides();
+  for (const key of entityKeys) {
+    if (key && map[key]) return map[key];
+  }
+  if (pathname) {
+    const pKey = `path:${normalizeClientPath(pathname)}`;
+    if (map[pKey]) return map[pKey];
+  }
+  return null;
+}
+
+export function buildSchemaJsonLd(
+  props: SEOProps,
+  isFa: boolean,
+  canonicalUrl: string,
+  originUrl: string,
+  imageUrl: string,
+  title: string,
+  description: string
+): any[] {
+  const schemas: any[] = [];
+  const cleanOrigin = originUrl.replace(/\/+$/, '');
+
+  // 1. Organization Schema
+  schemas.push({
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: 'dotVisionX',
+    alternateName: 'گالری هنر dotVisionX',
+    url: cleanOrigin,
+    logo: `${cleanOrigin}/logo.png`,
+    description: DEFAULT_SEO.defaultDescFa,
+    sameAs: ['https://instagram.com/dotvisionx'],
+  });
+
+  // 2. WebSite Schema
+  schemas.push({
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    name: isFa ? props.siteNameFa || DEFAULT_SEO.siteNameFa : props.siteNameEn || DEFAULT_SEO.siteNameEn,
+    url: canonicalUrl,
+    inLanguage: isFa ? 'fa-IR' : 'en-US',
+  });
+
+  // 3. Product Schema (only authentic DB values — never fabricated reviews or '0' price)
+  if (props.product) {
+    const prodName = isFa ? props.product.nameFa : props.product.nameEn;
+    const prodDesc = isFa ? props.product.descriptionFa : props.product.descriptionEn;
+    const rawPrice = props.price ?? (props.product as any).price;
+    const isInquiryOnly = Boolean(props.priceInquiryOnly ?? props.categoryDef?.priceInquiryOnly);
+    const hasRealPrice =
+      !isInquiryOnly && typeof rawPrice === 'number' && Number.isFinite(rawPrice) && rawPrice > 0;
+    const stockStatus = props.stockStatus ?? (props.product as any).stockStatus ?? 'in_stock';
+    const availability =
+      stockStatus === 'out_of_stock_renewable' || stockStatus === 'out_of_stock_permanent'
+        ? 'https://schema.org/OutOfStock'
+        : 'https://schema.org/InStock';
+
+    const offer: Record<string, any> = {
+      '@type': 'Offer',
+      url: canonicalUrl,
+      availability,
+      itemCondition: 'https://schema.org/NewCondition',
+    };
+    if (hasRealPrice) {
+      offer.priceCurrency = 'IRR';
+      offer.price = String(Math.round(Number(rawPrice) * 10));
+    }
+
+    const productSchema: Record<string, any> = {
+      '@context': 'https://schema.org',
+      '@type': 'Product',
+      name: prodName,
+      image: [imageUrl],
+      description: prodDesc || description,
+      sku: props.product.id,
+      brand: {
+        '@type': 'Brand',
+        name: props.sellerName || 'dotVisionX',
+      },
+      offers: offer,
+    };
+
+    if (props.ratingStats && props.ratingStats.reviewCount > 0) {
+      productSchema.aggregateRating = {
+        '@type': 'AggregateRating',
+        ratingValue: props.ratingStats.avgRating.toString(),
+        reviewCount: props.ratingStats.reviewCount.toString(),
+        bestRating: '5',
+        worstRating: '1',
+      };
+
+      if (props.ratingStats.reviews && props.ratingStats.reviews.length > 0) {
+        productSchema.review = props.ratingStats.reviews.map((r) => ({
+          '@type': 'Review',
+          author: {
+            '@type': 'Person',
+            name: r.author,
+          },
+          datePublished: r.date,
+          reviewBody: r.comment,
+          reviewRating: {
+            '@type': 'Rating',
+            ratingValue: r.rating.toString(),
+            bestRating: '5',
+            worstRating: '1',
+          },
+        }));
+      }
+    }
+
+    schemas.push(productSchema);
+  }
+
+  // 3B. Article Schema (if an article is active)
+  if (props.article) {
+    const art = props.article;
+    schemas.push({
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: art.title || title,
+      description: art.description || description,
+      image: [resolveSeoShareImage(art.image, cleanOrigin) || imageUrl],
+      author: {
+        '@type': 'Organization',
+        name: art.author || 'تیم تحریریه dotVisionX',
+      },
+      publisher: {
+        '@type': 'Organization',
+        name: 'dotVisionX',
+        logo: {
+          '@type': 'ImageObject',
+          url: `${cleanOrigin}/logo.png`,
+        },
+      },
+      datePublished: art.publishedAt || new Date().toISOString().split('T')[0],
+      mainEntityOfPage: {
+        '@type': 'WebPage',
+        '@id': canonicalUrl,
+      },
+      articleSection: art.category || (isFa ? 'مجله هنر و کیوریشن' : 'Art & Curation Journal'),
+      inLanguage: isFa ? 'fa-IR' : 'en-US',
+    });
+  }
+
+  // 4. BreadcrumbList Schema
+  const breadcrumbItems =
+    props.breadcrumbs && props.breadcrumbs.length > 0
+      ? props.breadcrumbs.map((b, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          name: b.name,
+          item: buildCleanCanonicalUrl(b.url, cleanOrigin),
+        }))
+      : (() => {
+          const items = [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: isFa ? 'صفحه اصلی' : 'Home',
+              item: `${cleanOrigin}/`,
+            },
+          ];
+
+          if (props.category || props.categoryDef) {
+            const slug = props.categoryDef?.slug || props.category || 'rug';
+            const catTitle = props.categoryDef
+              ? isFa
+                ? props.categoryDef.nameFa
+                : props.categoryDef.nameEn
+              : isFa
+              ? CATEGORY_SEO_DATA[slug]?.titleFa || slug
+              : CATEGORY_SEO_DATA[slug]?.titleEn || slug;
+            items.push({
+              '@type': 'ListItem',
+              position: 2,
+              name: catTitle,
+              item: `${cleanOrigin}/dotgallery/dotvisionx/${encodeURIComponent(slug)}`,
+            });
+          }
+
+          if (props.product) {
+            const prodName = isFa ? props.product.nameFa : props.product.nameEn;
+            items.push({
+              '@type': 'ListItem',
+              position: items.length + 1,
+              name: prodName,
+              item: canonicalUrl,
+            });
+          }
+
+          return items;
+        })();
+
+  schemas.push({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: breadcrumbItems,
+  });
+
+  return schemas;
+}
 
 /**
  * Updates dynamic meta tags in the document head
@@ -193,8 +541,20 @@ export function updateDynamicMetaTags(props: SEOProps) {
   if (typeof document === 'undefined') return;
 
   const isFa = props.language !== 'en';
-  const siteName = isFa ? DEFAULT_SEO.siteNameFa : DEFAULT_SEO.siteNameEn;
-  const baseUrl = props.url || (typeof window !== 'undefined' ? window.location.href : DEFAULT_SEO.domainUrl);
+  const siteName = isFa ? props.siteNameFa || DEFAULT_SEO.siteNameFa : props.siteNameEn || DEFAULT_SEO.siteNameEn;
+  const origin =
+    typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : DEFAULT_SEO.domainUrl;
+  const currentHref =
+    props.url || (typeof window !== 'undefined' ? window.location.href : origin);
+  const cleanCanonicalUrl = buildCleanCanonicalUrl(currentHref, origin);
+  let currentPath = '/';
+  try {
+    currentPath = normalizeClientPath(new URL(cleanCanonicalUrl).pathname);
+  } catch {
+    currentPath = '/';
+  }
 
   // 1. Determine Title
   let title = props.title;
@@ -218,7 +578,13 @@ export function updateDynamicMetaTags(props: SEOProps) {
     if (props.product) {
       const prodDesc = isFa ? props.product.descriptionFa : props.product.descriptionEn;
       const prodName = isFa ? props.product.nameFa : props.product.nameEn;
-      description = prodDesc || `${isFa ? 'مشاهده سه‌بعدی و واقعیت افزوده' : 'Interactive 3D & AR preview for'} ${prodName}. ${isFa ? 'بررسی مقیاس و نورپردازی اثر در فضای شما با گالری هنر dotVisionX' : 'Preview scale and lighting in your space with dotVisionX Art Gallery.'}`;
+      description =
+        prodDesc ||
+        `${isFa ? 'مشاهده سه‌بعدی و واقعیت افزوده' : 'Interactive 3D & AR preview for'} ${prodName}. ${
+          isFa
+            ? 'بررسی مقیاس و نورپردازی اثر در فضای شما با گالری هنر dotVisionX'
+            : 'Preview scale and lighting in your space with dotVisionX Art Gallery.'
+        }`;
     } else if (props.categoryDef) {
       description =
         (isFa ? props.categoryDef.descriptionFa : props.categoryDef.descriptionEn) ||
@@ -236,34 +602,44 @@ export function updateDynamicMetaTags(props: SEOProps) {
     }
   }
 
-  // 3. Determine Keywords
-  let keywordsList = props.keywords || [];
-  if (keywordsList.length === 0) {
-    if (props.categoryDef && props.categoryDef.hashtags.length > 0) {
-      keywordsList = [
-        isFa ? props.categoryDef.nameFa : props.categoryDef.nameEn,
-        ...props.categoryDef.hashtags.map(h => (isFa ? h.fa : h.en)).filter(Boolean),
-      ];
-    } else if (props.category && CATEGORY_SEO_DATA[props.category]) {
-      keywordsList = isFa ? CATEGORY_SEO_DATA[props.category].keywordsFa : CATEGORY_SEO_DATA[props.category].keywordsEn;
-    } else {
-      keywordsList = isFa ? DEFAULT_SEO.defaultKeywordsFa : DEFAULT_SEO.defaultKeywordsEn;
+  // 2b. Apply saved admin seo_overrides when indexable
+  let ogTitle = title;
+  let ogDescription = description;
+  if (!props.noIndex) {
+    const candidateKeys: string[] = [];
+    if (props.entityKey) candidateKeys.push(props.entityKey);
+    if (props.product?.id) candidateKeys.push(`product:${props.product.id}`);
+    if (props.article?.slug) candidateKeys.push(`article:${props.article.slug}`);
+    if (props.categoryDef?.slug || props.category) {
+      candidateKeys.push(`category:${props.categoryDef?.slug || props.category}`);
+    }
+    if (currentPath === '/') candidateKeys.push('homepage');
+
+    const override = findSeoOverrideForContext(candidateKeys, currentPath);
+    if (override) {
+      const ovTitle = isFa ? override.titleFa : override.titleEn || override.titleFa;
+      const ovDesc = isFa ? override.metaDescriptionFa : override.metaDescriptionEn || override.metaDescriptionFa;
+      if (ovTitle && ovTitle.trim()) title = ovTitle.trim();
+      if (ovDesc && ovDesc.trim()) description = ovDesc.trim();
+      ogTitle = (override.ogTitle && override.ogTitle.trim()) || title;
+      ogDescription = (override.ogDescription && override.ogDescription.trim()) || description;
     }
   }
-  if (props.product) {
-    const pName = isFa ? props.product.nameFa : props.product.nameEn;
-    keywordsList = [pName, ...keywordsList];
-  }
 
-  // 4. Determine Image
-  const image = props.image || props.article?.image || props.product?.imageUrl || props.product?.customTextureUrl || `${DEFAULT_SEO.domainUrl}/favicon.svg`;
+  // 3. Determine Social Image (always raster PNG/JPG — never SVG/data URI)
+  const image = resolveSeoShareImage(
+    props.image || props.article?.image || props.product?.imageUrl || props.product?.customTextureUrl,
+    origin
+  );
 
   // --- Apply Document Updates ---
   document.title = title;
   document.documentElement.lang = isFa ? 'fa' : 'en';
   document.documentElement.dir = isFa ? 'rtl' : 'ltr';
 
-  // Helper to set or create meta tag
+  // Purge obsolete <meta name="keywords">
+  document.querySelectorAll('meta[name="keywords"]').forEach((el) => el.remove());
+
   const setMeta = (nameAttr: 'name' | 'property', nameValue: string, contentValue: string) => {
     let element = document.querySelector(`meta[${nameAttr}="${nameValue}"]`);
     if (!element) {
@@ -274,37 +650,39 @@ export function updateDynamicMetaTags(props: SEOProps) {
     element.setAttribute('content', contentValue);
   };
 
-  // Standard Meta Tags
   setMeta('name', 'description', description);
-  setMeta('name', 'keywords', keywordsList.join(', '));
   setMeta('name', 'author', 'dotVisionX');
-  setMeta('name', 'robots', props.noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1');
+  setMeta(
+    'name',
+    'robots',
+    props.noIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+  );
 
   // Open Graph (OG) Tags
   setMeta('property', 'og:site_name', siteName);
-  setMeta('property', 'og:title', title);
-  setMeta('property', 'og:description', description);
+  setMeta('property', 'og:title', ogTitle);
+  setMeta('property', 'og:description', ogDescription);
   setMeta('property', 'og:type', props.product ? 'product' : props.type || 'website');
-  setMeta('property', 'og:url', baseUrl);
+  setMeta('property', 'og:url', cleanCanonicalUrl);
   setMeta('property', 'og:image', image);
   setMeta('property', 'og:locale', isFa ? 'fa_IR' : 'en_US');
 
   // Twitter Card Meta Tags
   setMeta('name', 'twitter:card', 'summary_large_image');
-  setMeta('name', 'twitter:title', title);
-  setMeta('name', 'twitter:description', description);
+  setMeta('name', 'twitter:title', ogTitle);
+  setMeta('name', 'twitter:description', ogDescription);
   setMeta('name', 'twitter:image', image);
 
-  // Canonical Tag
+  // Canonical Tag (query parameters & hash stripped)
   let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement;
   if (!canonicalLink) {
     canonicalLink = document.createElement('link');
     canonicalLink.setAttribute('rel', 'canonical');
     document.head.appendChild(canonicalLink);
   }
-  canonicalLink.setAttribute('href', baseUrl.split('#')[0]);
+  canonicalLink.setAttribute('href', cleanCanonicalUrl);
 
-  // Hreflang Tags (Multilingual SEO)
+  // Hreflang Tags
   const setHreflang = (langCode: string, hrefVal: string) => {
     let linkEl = document.querySelector(`link[rel="alternate"][hreflang="${langCode}"]`) as HTMLLinkElement;
     if (!linkEl) {
@@ -316,207 +694,12 @@ export function updateDynamicMetaTags(props: SEOProps) {
     linkEl.setAttribute('href', hrefVal);
   };
 
-  const cleanUrl = baseUrl.split('?')[0].split('#')[0];
-  setHreflang('fa', `${cleanUrl}?lang=fa`);
-  setHreflang('en', `${cleanUrl}?lang=en`);
-  setHreflang('x-default', cleanUrl);
+  setHreflang('fa', `${cleanCanonicalUrl}?lang=fa`);
+  setHreflang('en', `${cleanCanonicalUrl}?lang=en`);
+  setHreflang('x-default', cleanCanonicalUrl);
 
   // Structured Data (JSON-LD Schema)
-  updateSchemaJsonLd(props, isFa, baseUrl, image, title, description);
-}
-
-/**
- * Generates & injects Schema.org JSON-LD scripts into document head
- */
-function updateSchemaJsonLd(
-  props: SEOProps, 
-  isFa: boolean, 
-  siteUrl: string, 
-  imageUrl: string, 
-  title: string, 
-  description: string
-) {
-  if (typeof document === 'undefined') return;
-
-  const schemas: any[] = [];
-
-  // 1. Organization Schema
-  schemas.push({
-    '@context': 'https://schema.org',
-    '@type': 'Organization',
-    'name': 'dotVisionX',
-    'alternateName': 'گالری هنر dotVisionX',
-    'url': siteUrl,
-    'logo': `${DEFAULT_SEO.domainUrl}/favicon.svg`,
-    'description': DEFAULT_SEO.defaultDescFa,
-    'sameAs': [
-      'https://instagram.com/dotvisionx'
-    ]
-  });
-
-  // 2. WebSite & SearchAction Schema
-  schemas.push({
-    '@context': 'https://schema.org',
-    '@type': 'WebSite',
-    'name': isFa ? DEFAULT_SEO.siteNameFa : DEFAULT_SEO.siteNameEn,
-    'url': siteUrl,
-    'inLanguage': isFa ? 'fa-IR' : 'en-US'
-  });
-
-  // 3. Product Schema (if a product is active)
-  if (props.product) {
-    const prodName = isFa ? props.product.nameFa : props.product.nameEn;
-    const prodDesc = isFa ? props.product.descriptionFa : props.product.descriptionEn;
-    
-    const ratingObj = props.ratingStats || {
-      avgRating: 4.9,
-      reviewCount: 5,
-      reviews: [
-        { author: 'سارا احمدی', comment: 'کیفیت شبیه‌سازی پرو واقعیت افزوده بسیار عالی بود.', rating: 5, date: '2026-07-20' },
-        { author: 'علی محمدی', comment: 'طرح افشان جلوه خیلی زیبایی به سالن داد.', rating: 5, date: '2026-07-22' }
-      ]
-    };
-
-    const productSchema: any = {
-      '@context': 'https://schema.org',
-      '@type': 'Product',
-      'name': prodName,
-      'image': [imageUrl],
-      'description': prodDesc || description,
-      'sku': props.product.id,
-      'brand': {
-        '@type': 'Brand',
-        'name': 'dotVisionX'
-      },
-      'offers': {
-        '@type': 'Offer',
-        'url': siteUrl,
-        'priceCurrency': 'IRR',
-        'price': '0',
-        'availability': 'https://schema.org/InStock',
-        'itemCondition': 'https://schema.org/NewCondition'
-      }
-    };
-
-    if (ratingObj && ratingObj.reviewCount > 0) {
-      productSchema['aggregateRating'] = {
-        '@type': 'AggregateRating',
-        'ratingValue': ratingObj.avgRating.toString(),
-        'reviewCount': ratingObj.reviewCount.toString(),
-        'bestRating': '5',
-        'worstRating': '1'
-      };
-
-      if (ratingObj.reviews && ratingObj.reviews.length > 0) {
-        productSchema['review'] = ratingObj.reviews.map(r => ({
-          '@type': 'Review',
-          'author': {
-            '@type': 'Person',
-            'name': r.author
-          },
-          'datePublished': r.date,
-          'reviewBody': r.comment,
-          'reviewRating': {
-            '@type': 'Rating',
-            'ratingValue': r.rating.toString(),
-            'bestRating': '5',
-            'worstRating': '1'
-          }
-        }));
-      }
-    }
-
-    schemas.push(productSchema);
-  }
-
-  // 3B. Article Schema (if an article is active)
-  if (props.article) {
-    const art = props.article;
-    schemas.push({
-      '@context': 'https://schema.org',
-      '@type': 'Article',
-      'headline': art.title || title,
-      'description': art.description || description,
-      'image': [art.image || imageUrl],
-      'author': {
-        '@type': 'Organization',
-        'name': art.author || 'تیم تحریریه dotVisionX'
-      },
-      'publisher': {
-        '@type': 'Organization',
-        'name': 'dotVisionX',
-        'logo': {
-          '@type': 'ImageObject',
-          'url': `${DEFAULT_SEO.domainUrl}/favicon.svg`
-        }
-      },
-      'datePublished': art.publishedAt || new Date().toISOString().split('T')[0],
-      'mainEntityOfPage': {
-        '@type': 'WebPage',
-        '@id': siteUrl
-      },
-      'articleSection': art.category || (isFa ? 'مجله دکوراسیون' : 'Interior Design'),
-      'keywords': (art.keywords || props.keywords || []).join(', '),
-      'inLanguage': isFa ? 'fa-IR' : 'en-US'
-    });
-  }
-
-  // 4. BreadcrumbList Schema
-  const breadcrumbItems =
-    props.breadcrumbs && props.breadcrumbs.length > 0
-      ? props.breadcrumbs.map((b, idx) => ({
-          '@type': 'ListItem',
-          'position': idx + 1,
-          'name': b.name,
-          'item': b.url.startsWith('http') ? b.url : `${DEFAULT_SEO.domainUrl}${b.url.startsWith('/') ? b.url : `/${b.url}`}`
-        }))
-      : (() => {
-          const items = [
-            {
-              '@type': 'ListItem',
-              'position': 1,
-              'name': isFa ? 'صفحه اصلی' : 'Home',
-              'item': DEFAULT_SEO.domainUrl
-            }
-          ];
-
-          if (props.category || props.categoryDef) {
-            const slug = props.categoryDef?.slug || props.category || 'rug';
-            const catTitle = props.categoryDef
-              ? isFa
-                ? props.categoryDef.nameFa
-                : props.categoryDef.nameEn
-              : isFa
-              ? CATEGORY_SEO_DATA[slug]?.titleFa || slug
-              : CATEGORY_SEO_DATA[slug]?.titleEn || slug;
-            items.push({
-              '@type': 'ListItem',
-              'position': 2,
-              'name': catTitle,
-              'item': `${DEFAULT_SEO.domainUrl}/dotgallery/dotvisionx/${slug}`
-            });
-          }
-
-          if (props.product) {
-            const prodName = isFa ? props.product.nameFa : props.product.nameEn;
-            items.push({
-              '@type': 'ListItem',
-              'position': items.length + 1,
-              'name': prodName,
-              'item': siteUrl
-            });
-          }
-
-          return items;
-        })();
-
-  schemas.push({
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    'itemListElement': breadcrumbItems
-  });
-
-  // Inject or update <script id="seo-jsonld">
+  const schemas = buildSchemaJsonLd(props, isFa, cleanCanonicalUrl, origin, image, title, description);
   let scriptEl = document.getElementById('seo-jsonld') as HTMLScriptElement;
   if (!scriptEl) {
     scriptEl = document.createElement('script');

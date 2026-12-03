@@ -178,7 +178,7 @@ export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, 
 }
 
 export default function ArtGallery({ products, loading, artistsPage, onHome, onArtists, onArtist, onPreview, onProduct, onAccount, onCart, onSelectCategory, onOpenStudio }: ArtGalleryProps) {
-  const { categories, allUserProfiles } = useAuth();
+  const { categories, allUserProfiles, activeHeroSlides } = useAuth();
   const [query, setQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [artistQuery, setArtistQuery] = useState('');
@@ -244,6 +244,19 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
       ) : <>
         <div className="mx-auto max-w-7xl px-5 pt-6 sm:px-10 sm:pt-8">
           <DecorHero onSelectCategory={onSelectCategory} onOpenStudio={onOpenStudio} categoriesSectionId="artworks" />
+          {activeHeroSlides.length === 0 && (
+            <section className="border-b border-[#E2DBD0] pb-10 pt-6 sm:pb-12 sm:pt-8">
+              <p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">
+                DOTVISIONX ART GALLERY
+              </p>
+              <h1 className="max-w-3xl text-3xl font-black leading-[1.45] text-[#1C1B18] sm:text-4xl">
+                گالری هنر dotVisionX؛ کشف آثار اصیل و تماشا در فضای واقعی
+              </h1>
+              <p className="mt-4 max-w-2xl text-sm leading-8 text-[#6E675F]">
+                آثار هنری برگزیده هنرمندان معاصر و نگارخانه‌های همکار را در مقیاس واقعی، به‌صورت سه‌بعدی و واقعیت افزوده (AR) تجربه کنید.
+              </p>
+            </section>
+          )}
         </div>
 
         {activeSculpture && (

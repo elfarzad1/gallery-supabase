@@ -12,6 +12,7 @@ export interface CompressBlobOptions {
   quality?: number;
   targetMaxSizeBytes?: number;
   mimeType?: 'image/webp' | 'image/jpeg';
+  preferWebp?: boolean;
 }
 
 export interface CompressedBlobResult {
@@ -78,6 +79,7 @@ export async function compressImageToBlob(
     quality = 0.9,
     targetMaxSizeBytes = MAX_FILE_SIZE_BYTES,
     mimeType = 'image/webp',
+    preferWebp = true,
   } = options;
 
   const originalBytes = fileOrBlob.size;
@@ -109,9 +111,14 @@ export async function compressImageToBlob(
 
     const needsResize = width !== naturalW || height !== naturalH;
     const exceedsTarget = originalBytes > targetMaxSizeBytes;
+    const wantsWebpConversion =
+      preferWebp &&
+      mimeType === 'image/webp' &&
+      fileOrBlob.type !== 'image/webp' &&
+      originalBytes > 80 * 1024;
 
-    // If file already fits size and dimension limits, preserve original File/Blob directly
-    if (!exceedsTarget && !needsResize) {
+    // If file already fits size, dimension, and format limits, preserve original File/Blob directly
+    if (!exceedsTarget && !needsResize && !wantsWebpConversion) {
       return {
         blob: fileOrBlob,
         wasCompressed: false,
