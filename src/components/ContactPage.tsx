@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   Ban,
   CheckCircle2,
   Clock,
@@ -152,11 +153,14 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery" onClick={(e) => handleLinkClick('/dotgallery', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'دات‌گالری' : 'Dotgallery'}
-            </a>
             <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'هنرمندان' : 'Artists'}
+            </a>
+            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'درباره ما' : 'About'}
+            </a>
+            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'مجله هنر' : 'Journal'}
             </a>
           </nav>
 
@@ -168,7 +172,7 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
               <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
-              <ArrowLeft size={15} />
+              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>
         </div>
@@ -373,13 +377,14 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                         {isFa ? 'شماره تماس / واتساپ' : 'Phone Number'}
                       </span>
                       <input
-                        type="text"
+                        type="tel"
+                        inputMode="tel"
                         required
                         value={formData.phone}
                         onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                         placeholder={isFa ? '0912...' : 'Phone Number'}
                         dir="ltr"
-                        className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white text-right"
+                        className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white ${isFa ? 'text-right' : 'text-left'}`}
                       />
                     </label>
                   </div>
@@ -394,7 +399,7 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                       placeholder="name@example.com"
                       dir="ltr"
-                      className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white text-right"
+                      className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white ${isFa ? 'text-right' : 'text-left'}`}
                     />
                   </label>
 

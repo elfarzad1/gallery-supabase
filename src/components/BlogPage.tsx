@@ -23,7 +23,24 @@ interface BlogPageProps {
   onOpenCart?: () => void;
 }
 
-const BLOG_CATEGORIES = ['همه', 'کیوریشن و فضا', 'مجموعه‌داری و هنر', 'معماری و نور', 'تکنولوژی و AR'];
+const BLOG_CATEGORIES: { value: string; fa: string; en: string }[] = [
+  { value: 'همه', fa: 'همه', en: 'All' },
+  { value: 'کیوریشن و فضا', fa: 'کیوریشن و فضا', en: 'Curation & Space' },
+  { value: 'مجموعه‌داری و هنر', fa: 'مجموعه‌داری و هنر', en: 'Collecting & Art' },
+  { value: 'معماری و نور', fa: 'معماری و نور', en: 'Architecture & Light' },
+  { value: 'تکنولوژی و AR', fa: 'تکنولوژی و AR', en: 'Technology & AR' },
+];
+
+function resolveBlogCategoryLabel(catFa: string | undefined, catEn: string | undefined, isFa: boolean): string {
+  if (isFa) return catFa || '';
+  if (catEn && catEn.trim()) return catEn.trim();
+  const normalized = (catFa || '').trim();
+  if (normalized.includes('کیوریشن')) return 'Curation & Space';
+  if (normalized.includes('مجموعه‌داری')) return 'Collecting & Art';
+  if (normalized.includes('معماری')) return 'Architecture & Light';
+  if (normalized.includes('تکنولوژی') || normalized.includes('AR')) return 'Technology & AR';
+  return normalized || 'Journal';
+}
 
 function ArticleCover({
   src,
@@ -106,6 +123,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalArticles, setTotalArticles] = useState<number>(magazineArticles.length);
   const [serverArticles, setServerArticles] = useState<MagazineArticle[]>([]);
+  const [hasServerCatalog, setHasServerCatalog] = useState<boolean>(false);
   const [allFetchedArticles, setAllFetchedArticles] = useState<MagazineArticle[] | null>(null);
   const [loadingList, setLoadingList] = useState<boolean>(false);
   const [loadingDetail, setLoadingDetail] = useState<boolean>(Boolean(articleSlug));
@@ -126,9 +144,12 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
       .then((data) => {
         if (!active) return;
         if (data && data.status === 'success' && Array.isArray(data.articles)) {
+          const serverTotal = Number(data.total ?? data.articles.length);
+          const unfilteredEmpty = categoryFilter === 'همه' && !searchQuery.trim() && serverTotal === 0;
+          setHasServerCatalog(!unfilteredEmpty && (serverTotal > 0 || hasServerCatalog));
           setServerArticles(data.articles);
           setTotalPages(data.totalPages || 1);
-          setTotalArticles(data.total || data.articles.length);
+          setTotalArticles(unfilteredEmpty ? magazineArticles.length : serverTotal);
         }
       })
       .catch(() => {
@@ -140,7 +161,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
     return () => {
       active = false;
     };
-  }, [articleSlug, page, categoryFilter, searchQuery, magazineArticles.length]);
+  }, [articleSlug, page, categoryFilter, searchQuery, magazineArticles.length, hasServerCatalog]);
 
   // Ensure direct navigation to /blog/:slug has fresh server article data
   useEffect(() => {
@@ -180,12 +201,29 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
     return Array.from(map.values());
   }, [magazineArticles, allFetchedArticles]);
 
+  const filteredFallbackList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return combinedArticles.filter((art) => {
+      const catMatch =
+        categoryFilter === 'همه' ||
+        (art.categoryFa || '').includes(categoryFilter) ||
+        (categoryFilter.includes('کیوریشن') && (art.categoryFa || '').includes('کیوریشن'));
+      if (!catMatch) return false;
+      if (!q) return true;
+      return [art.titleFa, art.titleEn, art.summaryFa, art.summaryEn, art.categoryFa, ...(art.targetKeywords || [])]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q));
+    });
+  }, [combinedArticles, categoryFilter, searchQuery]);
+
   const displayedList = useMemo(() => {
-    if (serverArticles.length > 0 || searchQuery || categoryFilter !== 'همه') {
+    if (hasServerCatalog) {
       return serverArticles;
     }
-    return combinedArticles;
-  }, [serverArticles, combinedArticles, searchQuery, categoryFilter]);
+    return filteredFallbackList;
+  }, [hasServerCatalog, serverArticles, filteredFallbackList]);
+
+  const displayedTotalArticles = hasServerCatalog ? totalArticles : filteredFallbackList.length;
 
   const activeArticle = useMemo(() => {
     if (!articleSlug) return null;
@@ -272,7 +310,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
               onClick={(e) => handleLinkClick('/blog', e)}
               className="inline-flex min-h-10 items-center gap-1.5 text-xs font-bold text-[#2B2623] hover:text-[#9C7A54] shrink-0"
             >
-              <ArrowRight size={16} />
+              {isFa ? <ArrowRight size={16} /> : <ArrowLeft size={16} />}
               <span>{isFa ? 'مجله هنر' : 'Editorial'}</span>
             </a>
 
@@ -284,7 +322,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                 className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
               >
                 <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
-                <ArrowLeft size={15} />
+                {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
               </a>
             </div>
           </div>
@@ -293,9 +331,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
         <article className="mx-auto max-w-4xl px-5 pt-8 sm:px-8 sm:pt-12 space-y-8">
           <header className="space-y-4">
             <p className="text-xs font-bold text-[#9C7A54] flex flex-wrap items-center gap-2 tabular-nums">
-              <span>{activeArticle.categoryFa}</span>
+              <span>{resolveBlogCategoryLabel(activeArticle.categoryFa, activeArticle.categoryEn, isFa)}</span>
               <span className="text-[#D6CEC1]">·</span>
-              <span className="text-[#6E675F] font-medium">{activeArticle.readTimeFa || '۵ دقیقه مطالعه'}</span>
+              <span className="text-[#6E675F] font-medium">
+                {isFa ? (activeArticle.readTimeFa || '۵ دقیقه مطالعه') : (activeArticle.readTimeEn || '5 min read')}
+              </span>
               <span className="text-[#D6CEC1]">·</span>
               <span className="text-[#6E675F] font-medium">{activeArticle.publishedAt}</span>
               {activeArticle.isAiGenerated && (
@@ -351,6 +391,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                 {relatedArticles.map((rel) => {
                   const slug = rel.slug || rel.id;
                   const path = `/blog/${encodeURIComponent(slug)}`;
+                  const relTitle = isFa ? rel.titleFa : rel.titleEn || rel.titleFa;
                   return (
                     <a
                       key={rel.id}
@@ -358,11 +399,13 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                       onClick={(e) => handleLinkClick(path, e)}
                       className="group overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white transition hover:border-[#9C7A54]"
                     >
-                      <ArticleCover src={rel.coverImage} alt={rel.titleFa} className="h-36" />
+                      <ArticleCover src={rel.coverImage} alt={relTitle} className="h-36" />
                       <div className="p-4 space-y-1.5">
-                        <p className="text-[11px] font-bold text-[#9C7A54]">{rel.categoryFa}</p>
+                        <p className="text-[11px] font-bold text-[#9C7A54]">
+                          {resolveBlogCategoryLabel(rel.categoryFa, rel.categoryEn, isFa)}
+                        </p>
                         <h3 className="text-xs font-black leading-6 text-[#1C1B18] group-hover:text-[#9C7A54] line-clamp-2">
-                          {rel.titleFa}
+                          {relTitle}
                         </h3>
                       </div>
                     </a>
@@ -433,11 +476,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery" onClick={(e) => handleLinkClick('/dotgallery', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'دات‌گالری' : 'Dotgallery'}
-            </a>
             <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'هنرمندان' : 'Artists'}
+            </a>
+            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'درباره ما' : 'About'}
             </a>
             <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'تماس' : 'Contact'}
@@ -452,7 +495,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
               <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
-              <ArrowLeft size={15} />
+              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>
         </div>
@@ -470,8 +513,8 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             </h1>
             <p className="text-xs sm:text-sm leading-7 text-[#6E675F] tabular-nums">
               {isFa
-                ? `${totalArticles.toLocaleString('fa-IR')} یادداشت و راهنمای تخصصی برای درک بهتر آثار هنری، نورپردازی و پیش‌نمایش سه‌بعدی در فضا`
-                : `${totalArticles} curated essays for smarter 3D and AR art selection`}
+                ? `${displayedTotalArticles.toLocaleString('fa-IR')} یادداشت و راهنمای تخصصی برای درک بهتر آثار هنری، نورپردازی و پیش‌نمایش سه‌بعدی در فضا`
+                : `${displayedTotalArticles} curated essays for smarter 3D and AR art selection`}
             </p>
           </div>
 
@@ -479,7 +522,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             <span className="sr-only">{isFa ? 'جستجو در مقالات' : 'Search articles'}</span>
             <Search
               size={16}
-              className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#8A8177]"
+              className="pointer-events-none absolute start-3.5 top-1/2 -translate-y-1/2 text-[#8A8177]"
             />
             <input
               type="text"
@@ -489,7 +532,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                 setPage(1);
               }}
               placeholder={isFa ? 'جستجو در عنوان یا کلیدواژه...' : 'Search articles...'}
-              className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-white pl-4 pr-10 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] placeholder:text-[#8A8177]"
+              className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-white ps-10 pe-4 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] placeholder:text-[#8A8177]"
             />
           </label>
         </div>
@@ -498,19 +541,19 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {BLOG_CATEGORIES.map((cat) => (
             <button
-              key={cat}
+              key={cat.value}
               type="button"
               onClick={() => {
-                setCategoryFilter(cat);
+                setCategoryFilter(cat.value);
                 setPage(1);
               }}
               className={`min-h-9 shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer ${
-                categoryFilter === cat
+                categoryFilter === cat.value
                   ? 'bg-[#2B2623] text-[#F7F4EE]'
                   : 'border border-[#E2DBD0] bg-white text-[#6E675F] hover:border-[#9C7A54]'
               }`}
             >
-              {cat}
+              {isFa ? cat.fa : cat.en}
             </button>
           ))}
         </div>
@@ -574,9 +617,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                   <div className="flex flex-1 flex-col justify-between p-5 space-y-3">
                     <div className="space-y-2">
                       <p className="text-[11px] font-bold text-[#9C7A54] flex flex-wrap items-center gap-1.5 tabular-nums">
-                        <span>{art.categoryFa}</span>
+                        <span>{resolveBlogCategoryLabel(art.categoryFa, art.categoryEn, isFa)}</span>
                         <span className="text-[#D6CEC1]">·</span>
-                        <span className="text-[#6E675F] font-medium">{art.readTimeFa || '۵ دقیقه'}</span>
+                        <span className="text-[#6E675F] font-medium">
+                          {isFa ? (art.readTimeFa || '۵ دقیقه') : (art.readTimeEn || '5 min read')}
+                        </span>
                       </p>
                       <h2 className="text-base font-black leading-7 text-[#1C1B18] group-hover:text-[#9C7A54]">
                         {title}
@@ -601,9 +646,10 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
               type="button"
               disabled={page <= 1 || loadingList}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-4 font-bold text-[#1C1B18] disabled:opacity-40 cursor-pointer"
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#E2DBD0] bg-white px-4 font-bold text-[#1C1B18] disabled:opacity-40 cursor-pointer"
             >
-              {isFa ? 'صفحه قبل' : 'Previous'}
+              {isFa ? <ArrowRight size={14} /> : <ArrowLeft size={14} />}
+              <span>{isFa ? 'صفحه قبل' : 'Previous'}</span>
             </button>
             <span className="font-bold text-[#6E675F]">
               {isFa
@@ -614,9 +660,10 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
               type="button"
               disabled={page >= totalPages || loadingList}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-4 font-bold text-[#1C1B18] disabled:opacity-40 cursor-pointer"
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[#E2DBD0] bg-white px-4 font-bold text-[#1C1B18] disabled:opacity-40 cursor-pointer"
             >
-              {isFa ? 'صفحه بعد' : 'Next'}
+              <span>{isFa ? 'صفحه بعد' : 'Next'}</span>
+              {isFa ? <ArrowLeft size={14} /> : <ArrowRight size={14} />}
             </button>
           </div>
         )}

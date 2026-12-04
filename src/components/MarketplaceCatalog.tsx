@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Box,
   Check,
   ChevronDown,
   ChevronUp,
@@ -10,6 +11,7 @@ import {
   Heart,
   ImageOff,
   Layers,
+  QrCode,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -19,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
-import { storePath } from '../utils/productPath';
+import { productPath, storePath } from '../utils/productPath';
 import { Category, Language } from '../types';
 import { CategoryFilterKey, ProductItem, UserProfile } from '../types/database';
 import {
@@ -32,8 +34,10 @@ import {
 import { getMaterialsForCategory } from '../utils/hashtagHelper';
 import { resolveEffectiveDiscount, isDiscountWindowActive, normalizeDiscountPercent } from '../utils/discount';
 import ProductReviewsModal from './ProductReviewsModal';
+import ARQrModal from './common/ARQrModal';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import { buildArtworkQrUrl, hasNative3DModel, resolveProductDescription } from '../utils/galleryFilters';
 
 interface MarketplaceCatalogProps {
   category: Category;
@@ -162,6 +166,8 @@ export default function MarketplaceCatalog({
   const [selectedHashtag, setSelectedHashtag] = useState('');
   const [minWidth, setMinWidth] = useState('');
   const [minHeight, setMinHeight] = useState('');
+  const [only3D, setOnly3D] = useState(false);
+  const [qrProduct, setQrProduct] = useState<ProductItem | null>(null);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
 
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
@@ -338,7 +344,8 @@ export default function MarketplaceCatalog({
       const hashtagMatches = !selectedHashtag || (product.tags || []).some(t => t.replace(/^#/, '').toLowerCase() === selectedHashtag.replace(/^#/, '').toLowerCase());
       const sizeMatches = (!minWidth || (product.width != null && product.width >= Number(minWidth))) && (!minHeight || (product.height != null && product.height >= Number(minHeight)));
       const collectionMatches = !collection || storeCollections.find(item => item.title === collection)?.productIds.includes(product.id);
-      return categoryMatches && brandMatches && searchMatches && weaveMatches && colorMatches && materialMatches && hashtagMatches && sizeMatches && collectionMatches;
+      const model3DMatches = !only3D || hasNative3DModel(product, categories);
+      return categoryMatches && brandMatches && searchMatches && weaveMatches && colorMatches && materialMatches && hashtagMatches && sizeMatches && collectionMatches && model3DMatches;
     });
 
     return [...result].sort((first, second) => {
@@ -350,11 +357,11 @@ export default function MarketplaceCatalog({
       }
       return second.createdAt - first.createdAt;
     });
-  }, [approvedProducts, category, categories, storefront, storeCategory, selectedSellers, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight, collection, search, sort, storeCollections, authStoreCollections]);
+  }, [approvedProducts, category, categories, storefront, storeCategory, selectedSellers, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight, collection, only3D, search, sort, storeCollections, authStoreCollections]);
 
   useEffect(() => {
     setPage(1);
-  }, [category, selectedSellers, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight, collection, storefront?.uid, storeCategory, search, sort]);
+  }, [category, selectedSellers, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight, collection, only3D, storefront?.uid, storeCategory, search, sort]);
 
   useEffect(() => {
     setSelectedColor('');
@@ -364,10 +371,10 @@ export default function MarketplaceCatalog({
 
   // If a filter is applied, automatically switch to full catalog view
   useEffect(() => {
-    if (search || collection || storeCategory || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight) {
+    if (search || collection || storeCategory || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight || only3D) {
       setShowAllProducts(true);
     }
-  }, [search, collection, storeCategory, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight]);
+  }, [search, collection, storeCategory, weave, selectedColor, selectedMaterial, selectedHashtag, minWidth, minHeight, only3D]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -408,12 +415,13 @@ export default function MarketplaceCatalog({
     setSelectedHashtag('');
     setMinWidth('');
     setMinHeight('');
+    setOnly3D(false);
     setCollection('');
     setStoreCategory(null);
   };
 
   const brandDisplayName = storefront ? (isFa ? storefront.displayName : storefront.displayNameEn || storefront.displayName) : '';
-  const isViewingCuratedSubset = storefront && !showAllProducts && !search && !collection && !storeCategory;
+  const isViewingCuratedSubset = storefront && !showAllProducts && !search && !collection && !storeCategory && !only3D;
   const activeFilterCount =
     (search.trim() ? 1 : 0) +
     selectedSellers.length +
@@ -423,11 +431,12 @@ export default function MarketplaceCatalog({
     (selectedHashtag ? 1 : 0) +
     (minWidth ? 1 : 0) +
     (minHeight ? 1 : 0) +
+    (only3D ? 1 : 0) +
     (collection ? 1 : 0) +
     (storeCategory ? 1 : 0);
 
   return (
-    <main dir={isFa ? 'rtl' : 'ltr'} className="min-h-[100dvh] bg-[#F7F4EE] pb-28 text-[#1C1B18]">
+    <main dir={isFa ? 'rtl' : 'ltr'} className={`min-h-[100dvh] bg-[#F7F4EE] text-[#1C1B18] ${selection ? 'pb-40' : 'pb-28'}`}>
       {/* Top Header Navigation */}
       <header className={`sticky top-0 z-20 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
         <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3 sm:px-8">
@@ -821,20 +830,27 @@ export default function MarketplaceCatalog({
               {featuredProducts.map(product => {
                 const disc = resolveEffectiveDiscount(product, authStoreCollections);
                 const cardRules = resolveProductOrderingRules(product, categories);
+                const is3DArtwork = hasNative3DModel(product, categories);
                 return (
                 <article
                   key={product.id}
-                  className="group relative overflow-hidden rounded-[22px] border border-[#E2DBD0] bg-white transition-all duration-300 hover:shadow-lg hover:border-[#9C7A54]"
+                  className="group relative flex flex-col overflow-hidden rounded-[22px] border border-[#E2DBD0] bg-white transition-all duration-300 hover:shadow-lg hover:border-[#9C7A54]"
                 >
                   {!cardRules.priceInquiryOnly && disc.hasDiscount && (
                     <span className="absolute start-3 top-3 z-10 rounded-xl bg-[#9E3333] px-2.5 py-1 text-[11px] font-black text-white shadow-sm tabular-nums">
                       {isFa ? `${disc.discountPercent.toLocaleString('fa-IR')}٪ تخفیف` : `${disc.discountPercent}% OFF`}
                     </span>
                   )}
+                  {is3DArtwork && (
+                    <span className="pointer-events-none absolute start-3 bottom-[44%] z-10 inline-flex items-center gap-1 rounded-lg bg-[#2B2623]/90 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE] backdrop-blur-sm">
+                      <Box size={11} className="text-[#C4A47C]" />
+                      <span>{isFa ? '۳بعدی · AR' : '3D · AR'}</span>
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => (selection ? selection.onToggle(product) : onOpenProduct(product))}
-                    className="block w-full text-start"
+                    className="block flex-1 w-full text-start cursor-pointer"
                   >
                     <span className="flex aspect-square items-center justify-center overflow-hidden bg-[#EFEAE0]">
                       <CatalogImage product={product} />
@@ -845,6 +861,11 @@ export default function MarketplaceCatalog({
                       <span className="mt-1.5 block min-h-10 text-sm font-black leading-5 line-clamp-2 text-[#1C1B18]">
                         {isFa ? product.titleFa : product.titleEn || product.titleFa}
                       </span>
+                      {resolveProductDescription(product, isFa ? 'fa' : 'en') && (
+                        <span className="mt-1 block line-clamp-2 text-[11px] leading-5 text-[#6E675F]">
+                          {resolveProductDescription(product, isFa ? 'fa' : 'en')}
+                        </span>
+                      )}
 
                       {cardRules.priceInquiryOnly || product.price == null ? (
                         <span className="mt-2 inline-block rounded-lg bg-[#FAF1E2] border border-[#A66E24]/30 px-2 py-0.5 text-[11px] font-bold text-[#A66E24]">
@@ -874,12 +895,28 @@ export default function MarketplaceCatalog({
                     </span>
                   </button>
 
+                  {is3DArtwork && (
+                    <div className="border-t border-[#EFEAE0] px-4 py-2 flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setQrProduct(product)}
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E2DBD0] px-2.5 text-[11px] font-bold text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
+                      >
+                        <QrCode size={13} className="text-[#9C7A54]" />
+                        <span>{isFa ? 'کد QR موبایل' : 'Mobile QR'}</span>
+                      </button>
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    onClick={event => toggleFavorite(product.id, event)}
+                    onClick={event => {
+                      event.stopPropagation();
+                      toggleFavorite(product.id);
+                    }}
                     aria-label={isFa ? 'تغییر علاقه‌مندی' : 'Toggle favorite'}
                     aria-pressed={favorites.includes(product.id)}
-                    className="absolute end-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#6E675F] shadow-sm hover:scale-105 transition"
+                    className="absolute end-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#6E675F] shadow-sm hover:scale-105 transition cursor-pointer"
                   >
                     <Heart size={18} className={favorites.includes(product.id) ? 'fill-rose-500 text-rose-500' : ''} />
                   </button>
@@ -952,7 +989,21 @@ export default function MarketplaceCatalog({
                   </select>
                 </label>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOnly3D(prev => !prev)}
+                    aria-pressed={only3D}
+                    className={`flex h-12 items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                      only3D
+                        ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
+                        : 'border-[#E2DBD0] bg-[#F7F4EE] text-[#2B2623] hover:border-[#9C7A54]'
+                    }`}
+                  >
+                    <Box size={15} className={only3D ? 'text-[#C4A47C]' : 'text-[#9C7A54]'} />
+                    <span>{isFa ? 'فقط آثار ۳بعدی · AR' : '3D · AR Only'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setIsFiltersExpanded(prev => !prev)}
@@ -989,9 +1040,15 @@ export default function MarketplaceCatalog({
               </div>
 
               {/* Active Filter Badges (visible even when collapsible filters drawer is closed) */}
-              {(collection || storeCategory || search || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight) && (
+              {(collection || storeCategory || search || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight || only3D) && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[11px] font-bold text-[#6E675F]">{isFa ? 'فیلترهای فعال:' : 'Active filters:'}</span>
+                  {only3D && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE5D8] px-3 py-1 text-xs font-bold text-[#2B2623]">
+                      <span>{isFa ? 'آثار ۳بعدی و AR' : '3D · AR works'}</span>
+                      <button type="button" onClick={() => setOnly3D(false)} aria-label="حذف فیلتر سه‌بعدی"><X size={13} /></button>
+                    </span>
+                  )}
                   {collection && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE5D8] px-3 py-1 text-xs font-bold text-[#2B2623]">
                       <span>{isFa ? `مجموعه: ${collection}` : `Collection: ${collection}`}</span>
@@ -1046,33 +1103,53 @@ export default function MarketplaceCatalog({
 
               {isFiltersExpanded && (
                 <div className="border-t border-[#EFEAE0] pt-3 space-y-3">
-                {!storefront && (
-                  <details className="relative rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] text-xs max-w-xs">
-                    <summary className="flex h-11 cursor-pointer items-center gap-2 px-3.5 font-bold tabular-nums text-[#1C1B18]">
-                      <Store size={17} className="shrink-0 text-[#9C7A54]" />
-                      <span className="truncate">
-                        {isFa
-                          ? `نگارخانه‌های انتخاب‌شده (${selectedSellers.length.toLocaleString('fa-IR')} از ${sellers.length.toLocaleString('fa-IR')})`
-                          : `Filtered studios (${selectedSellers.length} of ${sellers.length})`}
+                {!storefront && sellers.length > 0 && (
+                  <div className="rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-3">
+                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#1C1B18]">
+                      <span className="inline-flex items-center gap-2">
+                        <Store size={15} className="shrink-0 text-[#9C7A54]" />
+                        <span>
+                          {isFa
+                            ? `نگارخانه‌های انتخاب‌شده (${selectedSellers.length.toLocaleString('fa-IR')} از ${sellers.length.toLocaleString('fa-IR')})`
+                            : `Filtered studios (${selectedSellers.length} of ${sellers.length})`}
+                        </span>
                       </span>
-                    </summary>
-                    <div className="absolute z-20 max-h-60 w-64 overflow-y-auto rounded-xl border border-[#E2DBD0] bg-white p-3 shadow-lg">
-                      {sellers.map(seller => (
-                        <label key={seller.uid} className="flex min-h-10 items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedSellers.includes(seller.uid)}
-                            onChange={() =>
+                      {selectedSellers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSellers([])}
+                          className="text-[11px] font-bold text-[#9E3333] hover:underline cursor-pointer"
+                        >
+                          {isFa ? 'همه نگارخانه‌ها' : 'All studios'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-2.5 flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
+                      {sellers.map(seller => {
+                        const checked = selectedSellers.includes(seller.uid);
+                        return (
+                          <button
+                            key={seller.uid}
+                            type="button"
+                            onClick={() =>
                               setSelectedSellers(current =>
                                 current.includes(seller.uid) ? current.filter(id => id !== seller.uid) : [...current, seller.uid]
                               )
                             }
-                          />
-                          {seller.displayName}
-                        </label>
-                      ))}
+                            aria-pressed={checked}
+                            className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-bold transition cursor-pointer ${
+                              checked
+                                ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
+                                : 'border-[#E2DBD0] bg-white text-[#2B2623] hover:border-[#9C7A54]'
+                            }`}
+                          >
+                            {checked && <Check size={12} />}
+                            <span className="truncate max-w-36">{isFa ? seller.displayName : seller.displayNameEn || seller.displayName}</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </details>
+                  </div>
                 )}
 
               {/* Dynamic Per-Category Extra Filters */}
@@ -1214,10 +1291,11 @@ export default function MarketplaceCatalog({
                 {visible.map(product => {
                   const disc = resolveEffectiveDiscount(product, authStoreCollections);
                   const cardRules = resolveProductOrderingRules(product, categories);
+                  const is3DArtwork = hasNative3DModel(product, categories);
                   return (
                   <article
                     key={product.id}
-                    className={`group relative overflow-hidden rounded-[20px] border bg-white transition hover:shadow-lg ${selection?.products.some(item => item.id === product.id) ? 'border-[#9C7A54] ring-4 ring-[#9C7A54]/30 shadow-md' : 'border-[#E2DBD0]'}`}
+                    className={`group relative flex flex-col overflow-hidden rounded-[20px] border bg-white transition hover:shadow-lg ${selection?.products.some(item => item.id === product.id) ? 'border-[#9C7A54] ring-4 ring-[#9C7A54]/30 shadow-md' : 'border-[#E2DBD0]'}`}
                   >
                     {!cardRules.priceInquiryOnly && disc.hasDiscount && (
                       <span className="absolute start-2.5 top-2.5 z-10 rounded-xl bg-[#9E3333] px-2.5 py-1 text-[11px] font-black text-white shadow-sm tabular-nums">
@@ -1228,10 +1306,16 @@ export default function MarketplaceCatalog({
                       type="button"
                       onClick={() => (selection ? selection.onToggle(product) : onOpenProduct(product))}
                       aria-pressed={selection ? selection.products.some(item => item.id === product.id) : undefined}
-                      className="block w-full text-start"
+                      className="block flex-1 w-full text-start cursor-pointer"
                     >
-                      <span className="flex aspect-square items-center justify-center overflow-hidden bg-[#EFEAE0]">
+                      <span className="relative flex aspect-square items-center justify-center overflow-hidden bg-[#EFEAE0]">
                         <CatalogImage product={product} />
+                        {is3DArtwork && (
+                          <span className="pointer-events-none absolute start-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-lg bg-[#2B2623]/90 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE] backdrop-blur-sm">
+                            <Box size={11} className="text-[#C4A47C]" />
+                            <span>{isFa ? '۳بعدی · AR' : '3D · AR'}</span>
+                          </span>
+                        )}
                       </span>
 
                       <span className="block p-3 sm:p-4">
@@ -1239,6 +1323,11 @@ export default function MarketplaceCatalog({
                         <span className="mt-2 block min-h-10 text-sm font-black leading-5 line-clamp-2 text-[#1C1B18]">
                           {isFa ? product.titleFa : product.titleEn || product.titleFa}
                         </span>
+                        {resolveProductDescription(product, isFa ? 'fa' : 'en') && (
+                          <span className="mt-1 block line-clamp-2 text-[11px] leading-5 text-[#6E675F]">
+                            {resolveProductDescription(product, isFa ? 'fa' : 'en')}
+                          </span>
+                        )}
 
                         {cardRules.priceInquiryOnly || product.price == null ? (
                           <span className="mt-2 inline-block rounded-lg bg-[#FAF1E2] border border-[#A66E24]/30 px-2 py-0.5 text-[11px] font-bold text-[#A66E24]">
@@ -1278,21 +1367,36 @@ export default function MarketplaceCatalog({
 
                     <button
                       type="button"
-                      onClick={event => toggleFavorite(product.id, event)}
+                      onClick={event => {
+                        event.stopPropagation();
+                        toggleFavorite(product.id);
+                      }}
                       aria-label={isFa ? 'تغییر علاقه‌مندی' : 'Toggle favorite'}
                       aria-pressed={favorites.includes(product.id)}
-                      className="absolute end-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#6E675F] shadow-sm hover:scale-105 transition"
+                      className="absolute end-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-[#6E675F] shadow-sm hover:scale-105 transition cursor-pointer"
                     >
                       <Heart size={18} className={favorites.includes(product.id) ? 'fill-rose-500 text-rose-500' : ''} />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setReviewProduct(product)}
-                      className="mx-3 mb-3 rounded-lg px-1 py-1 text-xs text-[#6E675F] underline underline-offset-4 sm:mx-4"
-                    >
-                      {isFa ? 'دیدگاه‌ها' : 'Reviews'}
-                    </button>
+                    <div className="mx-3 mb-3 flex items-center justify-between gap-2 sm:mx-4">
+                      <button
+                        type="button"
+                        onClick={() => setReviewProduct(product)}
+                        className="rounded-lg px-1 py-1 text-xs text-[#6E675F] underline underline-offset-4 hover:text-[#1C1B18] cursor-pointer"
+                      >
+                        {isFa ? 'دیدگاه‌ها' : 'Reviews'}
+                      </button>
+                      {is3DArtwork && (
+                        <button
+                          type="button"
+                          onClick={() => setQrProduct(product)}
+                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E2DBD0] px-2 text-[11px] font-bold text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
+                        >
+                          <QrCode size={12} className="text-[#9C7A54]" />
+                          <span>QR</span>
+                        </button>
+                      )}
+                    </div>
                   </article>
                   );
                 })}
@@ -1306,7 +1410,7 @@ export default function MarketplaceCatalog({
                 <p className="mt-2 text-xs leading-6 text-[#6E675F]">
                   {isFa ? 'فیلترهای انتخابی، مجموعه یا عبارت جستجو را تغییر دهید.' : 'Try adjusting your collection or search query.'}
                 </p>
-                {(search || brandFilter || collection || storeCategory || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight) && (
+                {(search || brandFilter || collection || storeCategory || weave || selectedColor || selectedMaterial || selectedHashtag || minWidth || minHeight || only3D) && (
                   <button
                     type="button"
                     onClick={clearAllFilters}
@@ -1344,7 +1448,7 @@ export default function MarketplaceCatalog({
 
       {/* Floating Bottom Selection Bar (For 5-rug fitting / comparison) */}
       {selection && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E2DBD0] bg-white p-4 shadow-lg">
+        <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[#E2DBD0] bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-lg">
           <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
             <span className="text-xs font-bold text-[#1C1B18] tabular-nums">
               {isFa
@@ -1375,6 +1479,26 @@ export default function MarketplaceCatalog({
           language={language}
         />
       )}
+
+      {/* 3D Mobile AR QR Code Modal */}
+      <ARQrModal
+        isOpen={Boolean(qrProduct)}
+        onClose={() => setQrProduct(null)}
+        title={qrProduct ? (isFa ? qrProduct.titleFa : qrProduct.titleEn || qrProduct.titleFa) : ''}
+        sellerName={qrProduct?.sellerName}
+        imageUrl={qrProduct?.imageUrl}
+        qrUrl={
+          qrProduct
+            ? buildArtworkQrUrl(
+                typeof window !== 'undefined' ? window.location.origin : '',
+                productPath(qrProduct, allUserProfiles, products),
+                true
+              )
+            : ''
+        }
+        language={language}
+        onOpenDirectAR={qrProduct ? () => onOpenProduct(qrProduct) : undefined}
+      />
     </main>
   );
 }

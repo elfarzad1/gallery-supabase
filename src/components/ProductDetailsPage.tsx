@@ -12,11 +12,11 @@ import {
   LayoutGrid,
   MessageSquare,
   Share2,
-  ShoppingBag,
   Sparkles,
   Store,
   ChevronLeft,
   ChevronRight,
+  QrCode,
   Send,
   Minus,
   Plus,
@@ -48,6 +48,8 @@ import {
 } from '../utils/productVisibility';
 import { resolveEffectiveDiscount } from '../utils/discount';
 import { formatGlbSizeMb } from '../utils/storageUploader';
+import ARQrModal from './common/ARQrModal';
+import { buildArtworkQrUrl, resolveProductDescription } from '../utils/galleryFilters';
 
 interface Props {
   isOpen: boolean;
@@ -104,6 +106,7 @@ export default function ProductDetailsPage({
   const [placementMode, setPlacementMode] = useState<'floor' | 'wall'>('floor');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [mediaViewMode, setMediaViewMode] = useState<'3d' | 'image'>('3d');
+  const [showQrModal, setShowQrModal] = useState(false);
   const [isScrolledPastImage, setIsScrolledPastImage] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
@@ -121,6 +124,7 @@ export default function ProductDetailsPage({
     setUseProxy(false);
     setChoice(null);
     setShowReviews(false);
+    setShowQrModal(false);
     setImageSlide(0);
     setInquirySent(false);
     setInquiryLoading(false);
@@ -241,6 +245,10 @@ export default function ProductDetailsPage({
     : undefined;
   const rating = getProductRating(product.id);
   const image = product.customTextureUrl || product.imageUrl;
+  const artworkDescription = resolveProductDescription(product, isFa ? 'fa' : 'en');
+  const isArDeepLink =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('ar') === '1';
 
   const orderingRules = resolveProductOrderingRules(product, categories);
   const sizeVariants: Array<{ id: string; label: string; widthCm: number; heightCm: number; price: number }> =
@@ -484,36 +492,42 @@ export default function ProductDetailsPage({
             {isFa ? 'بازگشت' : 'Back'}
           </button>
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} onAfterNavigate={onClose} />
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={Boolean(onOpenCart)} onAfterNavigate={onClose} />
             <button
               type="button"
               onClick={handleShareNative}
               aria-label={isFa ? 'اشتراک‌گذاری اثر' : 'Share artwork'}
-              className="relative flex shrink-0 items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#2B2623] hover:border-[#9C7A54] transition"
+              className="relative flex h-9 sm:h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-2.5 sm:px-3 text-xs font-bold text-[#2B2623] hover:border-[#9C7A54] transition cursor-pointer"
             >
               <Share2 size={15} />
               <span className="hidden sm:inline">{isFa ? 'اشتراک' : 'Share'}</span>
             </button>
-
-            {onOpenCart && (
-              <button
-                type="button"
-                onClick={onOpenCart}
-                aria-label={isFa ? 'سبد انتخاب آثار' : 'Selection Basket'}
-                className="relative flex shrink-0 items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-2.5 sm:px-3 py-1.5 text-xs font-bold text-[#2B2623] hover:border-[#9C7A54] transition"
-              >
-                <ShoppingBag size={15} />
-                <span className="hidden sm:inline">{isFa ? 'سبد آثار' : 'Basket'}</span>
-              </button>
-            )}
-            <span className="text-xs font-bold text-[#9C7A54] hidden lg:inline whitespace-nowrap">
-              {isFa ? 'گالری دات‌ویژن' : 'dotVisionX Gallery'}
-            </span>
           </div>
         </div>
       </header>
 
       <main className="mx-auto flex max-w-6xl flex-col px-4 pb-28 pt-5 sm:px-8 sm:pt-8">
+        {isArDeepLink && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#9C7A54]/40 bg-[#EFE5D8] px-4 py-3 text-xs text-[#1C1B18] shadow-xs">
+            <div className="flex items-center gap-2 font-bold">
+              <Sparkles size={16} className="shrink-0 text-[#9C7A54]" />
+              <span>
+                {isFa
+                  ? 'حالت واقعیت افزوده (AR) آماده است؛ برای نمایش زنده اثر در فضای خود دکمه را لمس کنید.'
+                  : 'Mobile AR preview is ready — tap to open your live camera space preview.'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleLiveARClick}
+              disabled={isGeneratingAR}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-[#2B2623] px-4 py-1.5 text-xs font-black text-[#F7F4EE] hover:bg-[#171412] transition cursor-pointer"
+            >
+              <Camera size={14} />
+              <span>{isFa ? 'شروع نمایش AR' : 'Launch Live AR'}</span>
+            </button>
+          </div>
+        )}
         <div className="grid gap-7 md:grid-cols-2 md:gap-12">
           <div>
             <div
@@ -709,6 +723,21 @@ export default function ProductDetailsPage({
                     </span>
                   </div>
                 </button>
+
+                {/* 5. Mobile AR QR Code */}
+                <button
+                  type="button"
+                  onClick={() => setShowQrModal(true)}
+                  className="flex min-h-13 shrink-0 items-center gap-2.5 rounded-xl border border-[#D6CEC1] bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1C1B18] shadow-2xs hover:border-[#9C7A54] hover:bg-[#FAF8F4] transition cursor-pointer"
+                >
+                  <QrCode size={19} className="text-[#9C7A54] shrink-0" />
+                  <div>
+                    <span className="block">{isFa ? 'QR Code نمایش AR موبایل' : 'Mobile AR QR Code'}</span>
+                    <span className="block text-[10px] font-normal text-[#6E675F]">
+                      {isFa ? 'اسکن با دوربین گوشی برای اجرا' : 'Scan with phone camera'}
+                    </span>
+                  </div>
+                </button>
               </div>
               {showARSettings && <div className="mt-4 space-y-4 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-4">
                 {isSculpture ? (
@@ -817,6 +846,19 @@ export default function ProductDetailsPage({
                 </button>
               </div>
             </div>
+
+            {/* Prominent Curatorial Description & Artwork Summary */}
+            <section aria-label={isFa ? 'توضیحات اثر هنری' : 'Artwork description'} className="mt-5 rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] p-4 sm:p-5">
+              <h2 className="text-xs font-black text-[#9C7A54]">
+                {isFa ? 'معرفی و توضیحات اثر' : 'About This Artwork'}
+              </h2>
+              <p className="mt-2 whitespace-pre-line text-sm leading-7 text-[#1C1B18]">
+                {artworkDescription ||
+                  (isFa
+                    ? 'اثر هنری منتخب نگارخانه؛ مشخصات فنی، ابعاد و اصالت اثر در کادر مشخصات پایین درج شده است.'
+                    : 'Curated gallery artwork. Full dimensions, material, and provenance details are listed below.')}
+              </p>
+            </section>
 
             {/* PRICE & PRICE INQUIRY SECTION */}
             <div className="mt-6 rounded-2xl border border-[#E2DBD0] bg-white p-5 shadow-2xs">
@@ -1063,12 +1105,6 @@ export default function ProductDetailsPage({
                 )}
               </div>
             )}
-
-            {/* Description */}
-            <p className="mt-5 whitespace-pre-line text-sm leading-8 text-[#6E675F]">
-              {(isFa ? product.descriptionFa : product.descriptionEn || product.descriptionFa) ||
-                (isFa ? 'توضیحاتی برای این اثر هنری ثبت نشده است.' : 'No curatorial notes provided.')}
-            </p>
 
             {/* Specs Grid */}
             <div className="mt-6 grid grid-cols-2 gap-3">
@@ -1451,6 +1487,20 @@ export default function ProductDetailsPage({
           </div>
         </div>
       )}
+      <ARQrModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        title={title}
+        sellerName={sellerName}
+        imageUrl={image || undefined}
+        qrUrl={buildArtworkQrUrl(
+          typeof window !== 'undefined' ? window.location.origin : 'https://dotvisionx.com',
+          productPath(product, allUserProfiles, allProducts),
+          true
+        )}
+        language={language}
+        onOpenDirectAR={handleLiveARClick}
+      />
     </div>
   );
 }

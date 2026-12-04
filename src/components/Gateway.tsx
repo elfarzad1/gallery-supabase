@@ -941,7 +941,7 @@ export default function Gateway({ onEnterStore, onNavigate }: GatewayProps) {
       </div>
 
       {/* Footer */}
-      <footer className="relative z-10 border-t border-white/10 bg-[#141210]/90 backdrop-blur-xl">
+      <footer className="relative z-10 border-t border-white/10 bg-[#141210]/90 backdrop-blur-xl pb-28">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-6 text-xs text-[#A59B90] sm:px-8">
           <span className="font-bold text-[#E2DBD0]" dir="ltr">
             DOTVISIONX · Art Gallery &amp; Spatial Exhibition Platform

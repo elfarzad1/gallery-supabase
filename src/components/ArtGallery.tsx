@@ -1,17 +1,28 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Box, ImageOff, Search, ShoppingBag, Sparkles, UserRound } from 'lucide-react';
-import type { ProductItem, UserProfile } from '../types/database';
+import React, { useMemo, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, Box, ChevronLeft, ChevronRight, ImageOff, QrCode, Search, SlidersHorizontal, UserRound } from 'lucide-react';
+import type { BaseProductType, ProductItem, UserProfile } from '../types/database';
 import { getEffectiveProductCategorySlug, isGalleryArtwork, resolveBaseType } from '../utils/productCategories';
-import { formatGlbSizeMb } from '../utils/storageUploader';
 import { useAuth } from '../contexts/AuthContext';
 import type { Category } from '../types';
 import DecorHero from './DecorHero';
+import ARQrModal from './common/ARQrModal';
+import TopHeaderTools from './TopHeaderTools';
+import SculptureShowcaseSection from './gallery/SculptureShowcaseSection';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import { productPath } from '../utils/productPath';
 import {
   buildArtworkCountBySeller,
   getEligibleGalleryArtists,
   getHomeArtistsWithArtworks,
 } from '../utils/artistDirectory';
+import {
+  ArtworkSortMode,
+  buildArtworkQrUrl,
+  exclude3DFromStandardGallery,
+  filterAndSortArtworks,
+  resolveProductDescription,
+  selectSculptureAnd3DArtworks,
+} from '../utils/galleryFilters';
 
 interface ArtGalleryProps {
   products: ProductItem[];
@@ -22,14 +33,14 @@ interface ArtGalleryProps {
   onArtist: (artistId: string) => void;
   onPreview: (product: ProductItem) => void;
   onProduct: (product: ProductItem) => void;
-  onAccount: () => void;
+  onAccount?: () => void;
   onCart: () => void;
   onSelectCategory: (category: Category) => void;
   onOpenStudio: () => void;
 }
 
 const PAGE_SIZE = 12;
-const HOME_ARTIST_LIMIT = 6;
+const HOME_ARTIST_LIMIT = 16;
 
 function navigateStaticRoute(path: string, e: React.MouseEvent<HTMLAnchorElement>) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -44,20 +55,21 @@ function navigateStaticRoute(path: string, e: React.MouseEvent<HTMLAnchorElement
 function ArtistCard({ artist, count, onOpen }: { artist: UserProfile; count: number; onOpen: () => void }) {
   const [imageFailed, setImageFailed] = useState(false);
   return (
-    <button type="button" onClick={onOpen} className="group flex w-full min-w-0 flex-col items-center gap-3 text-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9C7A54] cursor-pointer">
-      <span className="relative flex aspect-square w-full max-w-36 items-center justify-center overflow-hidden rounded-full bg-[#EFEAE0] ring-1 ring-[#E2DBD0] ring-offset-4 ring-offset-[#F7F4EE] transition group-hover:ring-[#9C7A54]">
-        {artist.companyLogo && !imageFailed ? <img src={artist.companyLogo} alt={artist.displayName} loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <UserRound size={38} strokeWidth={1} className="text-[#8A8177]" aria-hidden="true" />}
+    <button type="button" onClick={onOpen} className="group flex w-full min-w-0 flex-col items-center gap-2.5 text-center focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#9C7A54] cursor-pointer">
+      <span className="relative flex aspect-square w-24 sm:w-32 items-center justify-center overflow-hidden rounded-full bg-[#EFEAE0] ring-1 ring-[#E2DBD0] ring-offset-4 ring-offset-[#F7F4EE] transition group-hover:ring-[#9C7A54]">
+        {artist.companyLogo && !imageFailed ? <img src={artist.companyLogo} alt={artist.displayName} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <UserRound size={34} strokeWidth={1} className="text-[#8A8177]" aria-hidden="true" />}
       </span>
-      <span className="w-full truncate text-sm font-bold text-[#1C1B18]">{artist.displayName}</span>
-      <span className="text-xs text-[#6E675F]">{count.toLocaleString('fa-IR')} اثر</span>
+      <span className="w-full truncate text-xs sm:text-sm font-bold text-[#1C1B18]">{artist.displayName}</span>
+      <span className="text-[11px] text-[#6E675F] tabular-nums">{count.toLocaleString('fa-IR')} اثر</span>
     </button>
   );
 }
 
-function ArtworkCard({ product, onProduct, onPreview }: { product: ProductItem; onProduct: () => void; onPreview: () => void }) {
+function ArtworkCard({ product, onProduct, onPreview, onShowQr }: { product: ProductItem; onProduct: () => void; onPreview: () => void; onShowQr?: () => void }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const description = resolveProductDescription(product, 'fa');
   return (
-    <article className="group min-w-0">
+    <article className="group min-w-0 flex flex-col">
       <button type="button" onClick={onProduct} aria-label={`شناسنامه اثر ${product.titleFa}`} className="relative flex aspect-[4/5] w-full items-center justify-center overflow-hidden bg-[#EFEAE0] p-6 sm:p-8 cursor-pointer">
         {product.glbFileUrl && (
           <span className="absolute top-3 right-3 z-10 inline-flex items-center gap-1 bg-[#1C1B18]/85 px-2.5 py-1 text-[10px] font-bold text-[#F7F4EE]">
@@ -65,24 +77,51 @@ function ArtworkCard({ product, onProduct, onPreview }: { product: ProductItem; 
             <span>۳بعدی · AR</span>
           </span>
         )}
-        {product.imageUrl && !imageFailed ? <img src={product.imageUrl} alt={product.titleFa} loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="max-h-full max-w-full object-contain shadow-[0_12px_30px_rgba(28,27,24,.14)] transition-transform duration-500 group-hover:scale-105" /> : <ImageOff className="text-[#8A8177]" size={36} strokeWidth={1} aria-hidden="true" />}
+        {product.imageUrl && !imageFailed ? <img src={product.imageUrl} alt={product.titleFa} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="max-h-full max-w-full object-contain shadow-[0_12px_30px_rgba(28,27,24,.14)] transition-transform duration-500 group-hover:scale-105" /> : <ImageOff className="text-[#8A8177]" size={36} strokeWidth={1} aria-hidden="true" />}
       </button>
-      <div className="mt-4 flex items-start justify-between gap-3">
-        <div className="min-w-0"><button type="button" onClick={onProduct} className="text-right text-sm font-bold leading-6 text-[#1C1B18] hover:text-[#9C7A54] cursor-pointer">{product.titleFa}</button><p className="mt-1 text-xs text-[#6E675F]">{product.sellerName}</p>{product.price != null && <p className="mt-3 text-sm font-medium text-[#1C1B18]">{product.price.toLocaleString('fa-IR')} تومان</p>}</div>
-        <button type="button" onClick={onPreview} className="inline-flex min-h-11 shrink-0 items-center gap-1 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer">{product.glbFileUrl ? 'نمای سه‌بعدی / AR' : 'نمایش در فضا'} <ArrowLeft size={15} /></button>
+      <div className="mt-4 flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <button type="button" onClick={onProduct} className="text-right text-sm font-bold leading-6 text-[#1C1B18] hover:text-[#9C7A54] cursor-pointer line-clamp-1">{product.titleFa}</button>
+            <p className="mt-0.5 truncate text-xs text-[#6E675F]">{product.sellerName}</p>
+          </div>
+          {product.price != null && Number(product.price) > 0 && (
+            <p className="shrink-0 text-xs sm:text-sm font-bold text-[#1C1B18] tabular-nums">{Number(product.price).toLocaleString('fa-IR')} تومان</p>
+          )}
+        </div>
+        {description && (
+          <p className="line-clamp-2 text-xs leading-5 text-[#6E675F]">{description}</p>
+        )}
+        <div className="mt-1 flex items-center justify-between gap-2 border-t border-[#E2DBD0]/70 pt-2">
+          <button type="button" onClick={onPreview} className="inline-flex min-h-9 items-center gap-1 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer">
+            {product.glbFileUrl ? 'نمای سه‌بعدی / AR' : 'نمایش در فضا'} <ArrowLeft size={14} />
+          </button>
+          {onShowQr && (
+            <button
+              type="button"
+              onClick={onShowQr}
+              aria-label={`نمایش کد QR واقعیت افزوده برای ${product.titleFa}`}
+              title="اسکن QR Code برای مشاهده AR در موبایل"
+              className="inline-flex h-8 items-center gap-1 rounded-full border border-[#D6CEC1] bg-white px-2.5 text-[11px] font-bold text-[#2B2623] hover:border-[#9C7A54] hover:bg-[#EFEAE0] transition cursor-pointer"
+            >
+              <QrCode size={13} aria-hidden="true" />
+              <span>QR</span>
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
 }
 
-export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, onPreview, onAccount, onCart }: {
+export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, onPreview, onCart }: {
   artist: UserProfile;
   products: ProductItem[];
   onHome: () => void;
   onArtists: () => void;
   onProduct: (product: ProductItem) => void;
   onPreview: (product: ProductItem) => void;
-  onAccount: () => void;
+  onAccount?: () => void;
   onCart: () => void;
 }) {
   const { categories, storeCollections } = useAuth();
@@ -136,12 +175,12 @@ export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, 
   }, [artworks, collections, query, selectedCollection]);
 
   return (
-    <main dir="rtl" className="min-h-screen bg-[#F7F4EE] pb-20 text-[#1C1B18] selection:bg-[#EFE5D8]">
+    <main dir="rtl" className="min-h-screen bg-[#F7F4EE] pb-28 text-[#1C1B18] selection:bg-[#EFE5D8]">
       <header className={`sticky top-0 z-30 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-10">
-          <button type="button" onClick={onHome} className="text-right cursor-pointer"><span dir="ltr" className="block text-sm font-bold tracking-[.24em]">DOTVISIONX <span className="text-[#9C7A54]">ART</span></span><span className="mt-1 block text-[10px] tracking-wide text-[#6E675F]">خانه هنر و هنرمندان</span></button>
-          <nav aria-label="منوی اصلی گالری" className="hidden items-center gap-8 text-xs font-bold text-[#6E675F] sm:flex"><button type="button" onClick={onHome} className="hover:text-[#9C7A54] cursor-pointer">خانه</button><button type="button" onClick={onArtists} className="hover:text-[#9C7A54] cursor-pointer">هنرمندان</button><a href="#artist-artworks" className="hover:text-[#9C7A54]">آثار هنرمند</a></nav>
-          <div className="flex items-center gap-2 sm:gap-3"><button type="button" onClick={onAccount} aria-label="حساب کاربری" className="rounded-full p-2.5 text-[#2B2623] hover:bg-[#EFEAE0] cursor-pointer"><UserRound size={19} /></button><button type="button" onClick={onCart} aria-label="سبد انتخاب آثار" className="rounded-full p-2.5 text-[#2B2623] hover:bg-[#EFEAE0] cursor-pointer"><ShoppingBag size={19} /></button></div>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-8">
+          <button type="button" onClick={onHome} className="text-right cursor-pointer shrink-0"><span dir="ltr" className="block text-sm font-bold tracking-[.24em]">DOTVISIONX <span className="text-[#9C7A54]">ART</span></span><span className="mt-0.5 block text-[10px] tracking-wide text-[#6E675F]">خانه هنر و هنرمندان</span></button>
+          <nav aria-label="منوی اصلی گالری" className="hidden items-center gap-6 text-xs font-bold text-[#6E675F] md:flex"><button type="button" onClick={onArtists} className="hover:text-[#9C7A54] cursor-pointer">هنرمندان</button><a href="#artist-artworks" className="hover:text-[#9C7A54]">آثار هنرمند</a></nav>
+          <TopHeaderTools language="fa" onOpenCart={onCart} />
         </div>
       </header>
 
@@ -177,61 +216,96 @@ export function ArtistProfile({ artist, products, onHome, onArtists, onProduct, 
   );
 }
 
-export default function ArtGallery({ products, loading, artistsPage, onHome, onArtists, onArtist, onPreview, onProduct, onAccount, onCart, onSelectCategory, onOpenStudio }: ArtGalleryProps) {
+export default function ArtGallery({ products, loading, artistsPage, onHome, onArtists, onArtist, onPreview, onProduct, onCart, onSelectCategory, onOpenStudio }: ArtGalleryProps) {
   const { categories, allUserProfiles, activeHeroSlides } = useAuth();
   const [query, setQuery] = useState('');
+  const [selectedBaseType, setSelectedBaseType] = useState<BaseProductType | 'all'>('all');
+  const [sortMode, setSortMode] = useState<ArtworkSortMode>('newest');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [artistQuery, setArtistQuery] = useState('');
-  const [selectedSculptureId, setSelectedSculptureId] = useState<string>('');
+  const [qrProduct, setQrProduct] = useState<ProductItem | null>(null);
+  const artistsRailRef = useRef<HTMLDivElement | null>(null);
   const isHeaderVisible = useScrollHeaderVisible(artistsPage);
 
   const artworks = useMemo(() => products.filter(product => isGalleryArtwork(product, categories)), [products, categories]);
   const sculptures = useMemo(
-    () =>
-      artworks.filter(
-        product =>
-          resolveBaseType(getEffectiveProductCategorySlug(product, categories), categories) === 'sculpture' &&
-          Boolean(product.glbFileUrl)
-      ),
+    () => selectSculptureAnd3DArtworks(artworks, categories),
     [artworks, categories]
   );
-  const activeSculpture = useMemo(
-    () => sculptures.find(item => item.id === selectedSculptureId) || sculptures[0] || null,
-    [sculptures, selectedSculptureId]
+  // Keep #artworks focused exclusively on paintings, wall art & floor rugs so 3D sculptures never duplicate below
+  const standardArtworks = useMemo(
+    () => exclude3DFromStandardGallery(artworks, categories),
+    [artworks, categories]
   );
 
-  useEffect(() => {
-    if (sculptures.length > 0) {
-      import('@google/model-viewer').catch(() => {});
+  const availableBaseTypes = useMemo(() => {
+    const types = new Set<BaseProductType>();
+    for (const p of standardArtworks) {
+      types.add(resolveBaseType(getEffectiveProductCategorySlug(p, categories), categories));
     }
-  }, [sculptures.length]);
+    return ([
+      { id: 'table-rug' as const, label: 'آثار دیواری و تابلو' },
+      { id: 'rug' as const, label: 'هنر کف و فرش' },
+    ]).filter(item => types.has(item.id));
+  }, [standardArtworks, categories]);
+
   const artists = useMemo(() => getEligibleGalleryArtists(allUserProfiles), [allUserProfiles]);
   const artworkCounts = useMemo(() => buildArtworkCountBySeller(artworks), [artworks]);
   const homeArtists = useMemo(
     () => getHomeArtistsWithArtworks(artists, artworkCounts, HOME_ARTIST_LIMIT),
     [artists, artworkCounts]
   );
-  const filteredArtworks = useMemo(() => {
-    const term = query.trim().toLocaleLowerCase();
-    return term ? artworks.filter(product => [product.titleFa, product.titleEn, product.sellerName, ...(product.tags || [])].some(value => value?.toLocaleLowerCase().includes(term))) : artworks;
-  }, [artworks, query]);
+  const filteredArtworks = useMemo(
+    () =>
+      filterAndSortArtworks(standardArtworks, categories, {
+        query,
+        baseType: selectedBaseType,
+        sort: sortMode,
+      }),
+    [standardArtworks, categories, query, selectedBaseType, sortMode]
+  );
   const filteredArtists = useMemo(() => {
     const term = artistQuery.trim().toLocaleLowerCase();
     return term ? artists.filter(artist => [artist.displayName, artist.displayNameEn].some(value => value?.toLocaleLowerCase().includes(term))) : artists;
   }, [artists, artistQuery]);
 
+  const scrollArtistsRail = (direction: 'next' | 'prev') => {
+    const el = artistsRailRef.current;
+    if (!el) return;
+    const step = Math.max(240, Math.round(el.clientWidth * 0.7));
+    // RTL horizontal scrollLeft decreases or moves negatively depending on browser; direction 'next' advances visually left
+    el.scrollBy({ left: direction === 'next' ? -step : step, behavior: 'smooth' });
+  };
+
+  const openQrForProduct = (prod: ProductItem) => {
+    setQrProduct(prod);
+  };
+
   return (
-    <main dir="rtl" className="min-h-screen bg-[#F7F4EE] pb-20 text-[#1C1B18] selection:bg-[#EFE5D8]">
+    <main dir="rtl" className="min-h-screen bg-[#F7F4EE] pb-28 text-[#1C1B18] selection:bg-[#EFE5D8]">
       <header className={`sticky top-0 z-30 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-5 sm:px-10">
-          <button type="button" onClick={onHome} className="text-right cursor-pointer"><span dir="ltr" className="block text-sm font-bold tracking-[.24em]">DOTVISIONX <span className="text-[#9C7A54]">ART</span></span><span className="mt-1 block text-[10px] tracking-wide text-[#6E675F]">خانه هنر و هنرمندان</span></button>
-          <nav aria-label="منوی اصلی گالری" className="hidden items-center gap-8 text-xs font-bold text-[#6E675F] sm:flex">
-            <button type="button" onClick={onHome} className="hover:text-[#9C7A54] cursor-pointer">خانه</button>
-            <button type="button" onClick={onArtists} className="hover:text-[#9C7A54] cursor-pointer">هنرمندان</button>
-            {sculptures.length > 0 && <a href={artistsPage ? '/#sculptures-ar' : '#sculptures-ar'} className="hover:text-[#9C7A54]">مجسمه‌های AR</a>}
-            <a href={artistsPage ? '/#artworks' : '#artworks'} className="hover:text-[#9C7A54]">آثار هنری</a>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3.5 sm:px-8">
+          <button type="button" onClick={onHome} className="text-right cursor-pointer shrink-0"><span dir="ltr" className="block text-sm font-bold tracking-[.24em]">DOTVISIONX <span className="text-[#9C7A54]">ART</span></span><span className="mt-0.5 block text-[10px] tracking-wide text-[#6E675F]">خانه هنر و هنرمندان</span></button>
+          <nav aria-label="منوی اصلی گالری" className="hidden items-center gap-6 text-xs font-bold text-[#6E675F] md:flex">
+            <button type="button" onClick={onArtists} className={`hover:text-[#9C7A54] cursor-pointer ${artistsPage ? 'text-[#1C1B18]' : ''}`}>هنرمندان</button>
+            {sculptures.length > 0 && (
+              <a
+                href={artistsPage ? '/#sculptures-ar' : '#sculptures-ar'}
+                onClick={artistsPage ? (e) => navigateStaticRoute('/#sculptures-ar', e) : undefined}
+                className="hover:text-[#9C7A54]"
+              >
+                مجسمه‌های AR
+              </a>
+            )}
+            <a
+              href={artistsPage ? '/#artworks' : '#artworks'}
+              onClick={artistsPage ? (e) => navigateStaticRoute('/#artworks', e) : undefined}
+              className="hover:text-[#9C7A54]"
+            >
+              آثار هنری
+            </a>
           </nav>
-          <div className="flex items-center gap-2 sm:gap-3"><button type="button" onClick={onAccount} aria-label="حساب کاربری" className="rounded-full p-2.5 text-[#2B2623] hover:bg-[#EFEAE0] cursor-pointer"><UserRound size={19} /></button><button type="button" onClick={onCart} aria-label="سبد انتخاب آثار" className="rounded-full p-2.5 text-[#2B2623] hover:bg-[#EFEAE0] cursor-pointer"><ShoppingBag size={19} /></button></div>
+          <TopHeaderTools language="fa" onOpenCart={onCart} />
         </div>
       </header>
 
@@ -259,135 +333,190 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
           )}
         </div>
 
-        {activeSculpture && (
-          <section id="sculptures-ar" aria-label="تالار مجسمه‌های سه‌بعدی و واقعیت افزوده" className="mx-auto max-w-7xl border-b border-[#E2DBD0] px-5 py-14 sm:px-10 sm:py-20">
-            <div className="mb-9 flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">SCULPTURE &amp; 3D AR GALLERY</p>
-                <h2 className="text-2xl font-black sm:text-3xl">تالار مجسمه‌های سه‌بعدی و واقعیت افزوده</h2>
-                <p className="mt-3 text-xs leading-6 text-[#6E675F]">مجسمه‌ها و آثار حجمی معاصر را از تمام زوایا بچرخانید و به‌صورت زنده در فضای خود امتحان کنید.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onSelectCategory('sculpture')}
-                className="inline-flex shrink-0 items-center gap-2 border-b border-[#9C7A54] pb-2 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer"
-              >
-                مشاهده تالار مجسمه‌ها (AR) <ArrowLeft size={15} />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <div className="lg:col-span-7 overflow-hidden border border-[#E2DBD0] bg-[#221F1C]">
-                <div className="relative h-[380px] sm:h-[440px] w-full">
-                  {React.createElement('model-viewer', {
-                    src: activeSculpture.glbFileUrl,
-                    poster: activeSculpture.imageUrl || undefined,
-                    alt: activeSculpture.titleFa,
-                    'camera-controls': true,
-                    'auto-rotate': true,
-                    ar: true,
-                    'ar-modes': 'webxr scene-viewer quick-look',
-                    'shadow-intensity': '1.1',
-                    style: { width: '100%', height: '100%' },
-                  })}
-                  <div className="pointer-events-none absolute top-4 right-4 flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 bg-[#181614]/85 px-3 py-1.5 text-[11px] font-bold text-[#F7F4EE]">
-                      <Box size={14} className="text-[#C4A47C]" aria-hidden="true" />
-                      <span>نمای ۳۶۰° تعاملی GLB</span>
-                    </span>
-                    {activeSculpture.glbFileSizeBytes != null && activeSculpture.glbFileSizeBytes > 0 && (
-                      <span dir="ltr" className="bg-[#181614]/85 px-2.5 py-1.5 text-[10px] font-mono font-bold text-[#D6CEC1] tabular-nums">
-                        {formatGlbSizeMb(activeSculpture.glbFileSizeBytes)}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#342F2A] bg-[#1C1B18] px-5 py-4 text-[#F7F4EE]">
-                  <div className="min-w-0">
-                    <h3 className="truncate text-base font-black">{activeSculpture.titleFa}</h3>
-                    <p className="mt-0.5 text-xs text-[#B6ACA0]">
-                      {activeSculpture.sellerName}
-                      {activeSculpture.price != null && ` · ${activeSculpture.price.toLocaleString('fa-IR')} تومان`}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onPreview(activeSculpture)}
-                      className="inline-flex min-h-10 items-center gap-1.5 bg-[#9C7A54] px-4 py-2 text-xs font-bold text-[#F7F4EE] hover:bg-[#7D5F3E] transition-colors cursor-pointer"
-                    >
-                      <Sparkles size={14} aria-hidden="true" />
-                      <span>تجربه واقعیت افزوده (AR)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onProduct(activeSculpture)}
-                      className="inline-flex min-h-10 items-center gap-1.5 border border-[#49423B] px-4 py-2 text-xs font-bold text-[#EFEAE0] hover:border-[#9C7A54] transition-colors cursor-pointer"
-                    >
-                      <span>شناسنامه اثر</span>
-                      <ArrowLeft size={14} aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 flex flex-col justify-between gap-3">
-                <div className="space-y-3">
-                  {sculptures.slice(0, 6).map(item => {
-                    const isSelected = item.id === activeSculpture.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => setSelectedSculptureId(item.id)}
-                        className={`w-full flex items-center gap-3.5 border p-3 text-right transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-[#2B2623] bg-[#EFE5D8]'
-                            : 'border-[#E2DBD0] bg-white hover:border-[#9C7A54]'
-                        }`}
-                      >
-                        <div className="h-16 w-16 shrink-0 overflow-hidden bg-[#EFEAE0] border border-[#E2DBD0]">
-                          {item.imageUrl ? (
-                            <img src={item.imageUrl} alt={item.titleFa} loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center"><Box size={20} className="text-[#8A8177]" /></div>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-sm font-bold text-[#1C1B18]">{item.titleFa}</span>
-                            {isSelected && <span className="shrink-0 text-[10px] font-bold text-[#7D5F3E]">در حال نمایش</span>}
-                          </div>
-                          <p className="mt-1 text-xs text-[#6E675F]">{item.sellerName}</p>
-                          <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-[#1C1B18] tabular-nums">
-                              {item.price != null ? `${item.price.toLocaleString('fa-IR')} تومان` : 'استعلام قیمت'}
-                            </span>
-                            <span className="text-[11px] font-bold text-[#9C7A54]">۳بعدی GLB</span>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="border border-[#E2DBD0] bg-[#EFEAE0]/70 p-4 text-xs leading-6 text-[#6E675F]">
-                  برای چرخش مجسمه تصویر سه‌بعدی را بکشید و برای مشاهده اثر در ابعاد واقعی داخل اتاق خود روی دکمه «تجربه واقعیت افزوده (AR)» بزنید.
-                </div>
-              </div>
-            </div>
-          </section>
-        )}
+        <SculptureShowcaseSection
+          id="sculptures-ar"
+          artworks={artworks}
+          categories={categories}
+          variant="gallery"
+          onPreview={onPreview}
+          onProduct={onProduct}
+          onOpenQr={openQrForProduct}
+          onViewAllHall={() => onSelectCategory('sculpture')}
+        />
 
         <section id="artists" className="mx-auto max-w-7xl px-5 py-14 sm:px-10 sm:py-20">
-          <div className="mb-9 flex items-end justify-between gap-4"><div><p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">THE ARTISTS</p><h2 className="text-2xl font-black sm:text-3xl">هنرمندان گالری</h2><p className="mt-3 text-xs leading-6 text-[#6E675F]">هنرمندان پشت هر اثر را بشناسید.</p></div><button type="button" onClick={onArtists} className="inline-flex shrink-0 items-center gap-2 border-b border-[#9C7A54] pb-2 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer">دیدن صفحه هنرمندان <ArrowLeft size={15} /></button></div>
-          {homeArtists.length ? <div className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-4 sm:gap-x-8 lg:grid-cols-6">{homeArtists.map(artist => <div key={artist.uid}><ArtistCard artist={artist} count={artworkCounts.get(artist.uid) || 0} onOpen={() => onArtist(artist.uid)} /></div>)}</div> : <p role="status" className="py-10 text-sm text-[#6E675F]">{loading ? 'در حال دریافت هنرمندان...' : 'هنوز هنرمندی با اثر منتشرشده ثبت نشده است.'}</p>}
+          <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">THE ARTISTS</p>
+              <h2 className="text-2xl font-black sm:text-3xl">هنرمندان گالری</h2>
+              <p className="mt-3 text-xs leading-6 text-[#6E675F]">برای دیدن آتلیه‌ها، لیست هنرمندان را به صورت افقی اسکرول کنید.</p>
+            </div>
+            <div className="flex items-center gap-3">
+              {homeArtists.length > 3 && (
+                <div className="hidden sm:flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => scrollArtistsRail('prev')}
+                    aria-label="اسکرول به هنرمندان قبلی"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D6CEC1] bg-white text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => scrollArtistsRail('next')}
+                    aria-label="اسکرول به هنرمندان بعدی"
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[#D6CEC1] bg-white text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                </div>
+              )}
+              <button type="button" onClick={onArtists} className="inline-flex shrink-0 items-center gap-2 border-b border-[#9C7A54] pb-2 text-xs font-bold text-[#7D5F3E] hover:text-[#2B2623] cursor-pointer">
+                دیدن همه هنرمندان ({artists.length.toLocaleString('fa-IR')}) <ArrowLeft size={15} />
+              </button>
+            </div>
+          </div>
+
+          {homeArtists.length ? (
+            <div
+              ref={artistsRailRef}
+              aria-label="فهرست اسکرول‌پذیر هنرمندان گالری"
+              className="flex gap-5 sm:gap-7 overflow-x-auto pb-4 pt-2 snap-x snap-mandatory touch-pan-x no-scrollbar scroll-smooth"
+            >
+              {homeArtists.map(artist => (
+                <div key={artist.uid} className="w-28 sm:w-36 shrink-0 snap-start">
+                  <ArtistCard artist={artist} count={artworkCounts.get(artist.uid) || 0} onOpen={() => onArtist(artist.uid)} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p role="status" className="py-10 text-sm text-[#6E675F]">{loading ? 'در حال دریافت هنرمندان...' : 'هنوز هنرمندی با اثر منتشرشده ثبت نشده است.'}</p>
+          )}
         </section>
 
         <section id="artworks" className="mx-auto max-w-7xl border-t border-[#E2DBD0] px-5 pb-24 pt-14 sm:px-10 sm:pt-20">
-          <div className="mb-9 flex flex-wrap items-end justify-between gap-6"><div><p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">THE COLLECTION</p><h2 className="text-2xl font-black sm:text-3xl">آثار گالری</h2><p className="mt-3 text-xs text-[#6E675F]">{loading ? 'در حال دریافت آثار...' : `${filteredArtworks.length.toLocaleString('fa-IR')} اثر برای کشف`}</p></div><label className="flex w-full max-w-xs items-center gap-2 border-b border-[#D6CEC1] py-3 focus-within:border-[#2B2623]"><Search size={17} aria-hidden="true" className="text-[#6E675F]" /><span className="sr-only">جست‌وجوی آثار</span><input value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); }} placeholder="جست‌وجوی اثر یا هنرمند" className="w-full bg-transparent text-sm outline-none placeholder:text-[#8A8177]" /></label></div>
-          {filteredArtworks.length ? <><div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3">{filteredArtworks.slice(0, visibleCount).map(product => <div key={product.id}><ArtworkCard product={product} onProduct={() => onProduct(product)} onPreview={() => onPreview(product)} /></div>)}</div>{visibleCount < filteredArtworks.length && <div className="mt-14 text-center"><button type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)} className="inline-flex min-h-12 items-center justify-center gap-3 border border-[#9C7A54] px-8 py-3 text-sm font-bold text-[#2B2623] transition hover:bg-[#2B2623] hover:text-[#F7F4EE] cursor-pointer">دیدن آثار بیشتر <ArrowDown size={16} /></button></div>}</> : <p role="status" className="py-20 text-center text-sm text-[#6E675F]">{loading ? 'در حال بارگذاری آثار...' : query ? 'اثری با این عبارت پیدا نشد.' : 'هنوز اثری در گالری منتشر نشده است.'}</p>}
+          <div className="mb-7 flex flex-wrap items-end justify-between gap-6">
+            <div>
+              <p dir="ltr" className="mb-3 text-right text-[10px] font-bold tracking-[.2em] text-[#9C7A54]">THE COLLECTION</p>
+              <h2 className="text-2xl font-black sm:text-3xl">آثار گالری</h2>
+              <p className="mt-3 text-xs text-[#6E675F]" aria-live="polite">{loading ? 'در حال دریافت آثار...' : `${filteredArtworks.length.toLocaleString('fa-IR')} اثر برای کشف`}</p>
+            </div>
+            <label className="flex w-full max-w-xs items-center gap-2 border-b border-[#D6CEC1] py-3 focus-within:border-[#2B2623]">
+              <Search size={17} aria-hidden="true" className="text-[#6E675F]" />
+              <span className="sr-only">جست‌وجوی آثار</span>
+              <input value={query} onChange={event => { setQuery(event.target.value); setVisibleCount(PAGE_SIZE); }} placeholder="جست‌وجوی اثر، توضیح یا هنرمند" className="w-full bg-transparent text-sm outline-none placeholder:text-[#8A8177]" />
+            </label>
+          </div>
+
+          {/* Filter & Sort Controls Bar (2D Paintings, Wall Art & Rugs only) */}
+          <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#E2DBD0] pb-5">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="فیلتر آثار نقاشی و دیواری">
+              <button
+                type="button"
+                aria-pressed={selectedBaseType === 'all'}
+                onClick={() => {
+                  setSelectedBaseType('all');
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                className={`min-h-9 rounded-lg border px-3.5 text-xs font-bold transition cursor-pointer ${
+                  selectedBaseType === 'all'
+                    ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
+                    : 'border-[#D6CEC1] bg-white text-[#2B2623] hover:border-[#9C7A54]'
+                }`}
+              >
+                همه تابلوها و آثار ({standardArtworks.length.toLocaleString('fa-IR')})
+              </button>
+              {availableBaseTypes.map(typeItem => (
+                <button
+                  key={typeItem.id}
+                  type="button"
+                  aria-pressed={selectedBaseType === typeItem.id}
+                  onClick={() => {
+                    setSelectedBaseType(prev => (prev === typeItem.id ? 'all' : typeItem.id));
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className={`min-h-9 rounded-lg border px-3.5 text-xs font-bold transition cursor-pointer ${
+                    selectedBaseType === typeItem.id
+                      ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
+                      : 'border-[#D6CEC1] bg-white text-[#2B2623] hover:border-[#9C7A54]'
+                  }`}
+                >
+                  {typeItem.label}
+                </button>
+              ))}
+              {sculptures.length > 0 && (
+                <a
+                  href="#sculptures-ar"
+                  className="inline-flex min-h-9 items-center gap-1.5 px-2 text-xs font-bold text-[#7D5F3E] hover:text-[#1C1B18] underline underline-offset-4"
+                >
+                  <Box size={13} aria-hidden="true" />
+                  <span>مشاهده مجسمه‌های ۳بعدی در بالا</span>
+                </a>
+              )}
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-[#6E675F] shrink-0">
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              <span className="font-bold">مرتب‌سازی:</span>
+              <select
+                value={sortMode}
+                onChange={e => {
+                  setSortMode(e.target.value as ArtworkSortMode);
+                  setVisibleCount(PAGE_SIZE);
+                }}
+                aria-label="مرتب‌سازی آثار"
+                className="min-h-9 rounded-xl border border-[#D6CEC1] bg-white px-3 text-xs font-bold text-[#1C1B18] outline-none focus:border-[#2B2623]"
+              >
+                <option value="newest">جدیدترین آثار</option>
+                <option value="price-asc">ارزان‌ترین</option>
+                <option value="price-desc">گران‌ترین</option>
+                <option value="title">حروف الفبا</option>
+              </select>
+            </label>
+          </div>
+
+          {filteredArtworks.length ? (
+            <>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3">
+                {filteredArtworks.slice(0, visibleCount).map(product => (
+                  <div key={product.id}>
+                    <ArtworkCard
+                      product={product}
+                      onProduct={() => onProduct(product)}
+                      onPreview={() => onPreview(product)}
+                      onShowQr={() => openQrForProduct(product)}
+                    />
+                  </div>
+                ))}
+              </div>
+              {visibleCount < filteredArtworks.length && (
+                <div className="mt-14 text-center">
+                  <button type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)} className="inline-flex min-h-12 items-center justify-center gap-3 border border-[#9C7A54] px-8 py-3 text-sm font-bold text-[#2B2623] transition hover:bg-[#2B2623] hover:text-[#F7F4EE] cursor-pointer">
+                    دیدن آثار بیشتر <ArrowDown size={16} />
+                  </button>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="py-16 text-center">
+              <p role="status" className="text-sm text-[#6E675F]">
+                {loading ? 'در حال بارگذاری آثار...' : query || selectedBaseType !== 'all' ? 'اثری با این فیلتر یا عبارت پیدا نشد.' : 'هنوز اثری در گالری منتشر نشده است.'}
+              </p>
+              {(query || selectedBaseType !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setSelectedBaseType('all');
+                  }}
+                  className="mt-4 inline-flex min-h-10 items-center justify-center rounded-full border border-[#D6CEC1] bg-white px-5 text-xs font-bold text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
+                >
+                  پاک کردن فیلترها
+                </button>
+              )}
+            </div>
+          )}
         </section>
       </>}
       <footer className="border-t border-[#E2DBD0] px-5 py-8 text-xs text-[#6E675F]">
@@ -402,6 +531,25 @@ export default function ArtGallery({ products, loading, artistsPage, onHome, onA
           </nav>
         </div>
       </footer>
+
+      <ARQrModal
+        isOpen={Boolean(qrProduct)}
+        onClose={() => setQrProduct(null)}
+        title={qrProduct?.titleFa || ''}
+        sellerName={qrProduct?.sellerName}
+        imageUrl={qrProduct?.imageUrl}
+        qrUrl={
+          qrProduct
+            ? buildArtworkQrUrl(
+                typeof window !== 'undefined' ? window.location.origin : 'https://dotvisionx.com',
+                productPath(qrProduct, allUserProfiles, products),
+                true
+              )
+            : ''
+        }
+        language="fa"
+        onOpenDirectAR={qrProduct ? () => onPreview(qrProduct) : undefined}
+      />
     </main>
   );
 }

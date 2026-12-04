@@ -22,12 +22,16 @@ import {
   FolderHeart,
   Save,
   Grid,
-  Heart
+  Heart,
+  ImageOff,
+  QrCode
 } from 'lucide-react';
 import { FlooringMaterial, Language } from '../types';
 import { RUG_MATERIALS } from '../data';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeLegacyRemovedModelUrl } from '../utils/sculptureHelpers';
+import { buildArtworkQrUrl } from '../utils/galleryFilters';
+import ARQrModal from './common/ARQrModal';
 
 // Import dotVisionX Logo
 // @ts-ignore
@@ -61,7 +65,7 @@ const DEFAULT_EXHIBITIONS: SmartExhibition[] = [
     nameEn: 'Golden Art Expo',
     descriptionFa: 'نمایشگاه طلایی با جلوه سه‌بعدی و شبیه‌سازی واقعیت افزوده آثار منتخب گالری.',
     descriptionEn: 'Curated Golden Art Expo showcasing selected gallery pieces in high-fidelity 3D and standalone mobile AR.',
-    coverUrl: 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&w=600&q=80',
+    coverUrl: '',
     glbUrl: '',
     usdzUrl: '',
     includedRugs: []
@@ -137,14 +141,20 @@ export default function RugExpoViewer({
     return 'expo_golden';
   });
 
+  const isAdmin = authContext?.user?.role === 'admin';
   const [isAdminMode, setIsAdminMode] = useState<boolean>(false);
+  const [isQrOpen, setIsQrOpen] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [isInIframe, setIsInIframe] = useState<boolean>(false);
   const [isApple, setIsApple] = useState<boolean>(false);
 
+  const selectedExpo = exhibitions.find(e => e.id === selectedExpoId) || exhibitions[0] || DEFAULT_EXHIBITIONS[0];
+
   useEffect(() => {
-    import('@google/model-viewer').catch(() => {});
-  }, []);
+    if (selectedExpo?.glbUrl?.trim()) {
+      import('@google/model-viewer').catch(() => {});
+    }
+  }, [selectedExpo?.glbUrl]);
 
   const favorites = authContext?.favorites || [];
 
@@ -310,7 +320,7 @@ export default function RugExpoViewer({
         nameEn: formNameEn,
         descriptionFa: formDescFa,
         descriptionEn: formDescEn,
-        coverUrl: formCoverUrl || 'https://images.unsplash.com/photo-1562575214-da9fcf59b907?auto=format&fit=crop&w=600&q=80',
+        coverUrl: formCoverUrl || '',
         glbUrl: formGlbUrl,
         usdzUrl: formUsdzUrl,
         includedRugs: formIncludedRugs
@@ -323,7 +333,7 @@ export default function RugExpoViewer({
         nameEn: formNameEn,
         descriptionFa: formDescFa,
         descriptionEn: formDescEn,
-        coverUrl: formCoverUrl || 'https://images.unsplash.com/photo-1562575214-da9fcf59b907?auto=format&fit=crop&w=600&q=80',
+        coverUrl: formCoverUrl || '',
         glbUrl: formGlbUrl,
         usdzUrl: formUsdzUrl,
         includedRugs: formIncludedRugs
@@ -427,20 +437,22 @@ export default function RugExpoViewer({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Admin Mode Toggle */}
-          <button
-            onClick={() => setIsAdminMode(prev => !prev)}
-            className={`flex min-h-11 items-center gap-1 px-3 py-1.5 border rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 ${
-              isAdminMode 
-                ? 'bg-[#9C7A54] text-white border-[#9C7A54]' 
-                : isLight 
-                  ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] border-[#D6CEC1] text-[#1C1B18]' 
-                  : 'bg-[#2B2623] hover:bg-[#38322E] border-[#38322E] text-[#F7F4EE]'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>{isFa ? (isAdminMode ? 'خروج از پنل مدیریت' : 'مدیریت نمایشگاه') : (isAdminMode ? 'Exit Admin' : 'Admin Panel')}</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setIsAdminMode(prev => !prev)}
+              className={`flex min-h-11 items-center gap-1 px-3 py-1.5 border rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 ${
+                isAdminMode 
+                  ? 'bg-[#9C7A54] text-white border-[#9C7A54]' 
+                  : isLight 
+                    ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] border-[#D6CEC1] text-[#1C1B18]' 
+                    : 'bg-[#2B2623] hover:bg-[#38322E] border-[#38322E] text-[#F7F4EE]'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>{isFa ? (isAdminMode ? 'خروج از پنل مدیریت' : 'مدیریت نمایشگاه') : (isAdminMode ? 'Exit Admin' : 'Admin Panel')}</span>
+            </button>
+          )}
 
           <button
             onClick={() => setLanguage(prev => prev === 'fa' ? 'en' : 'fa')}
@@ -578,14 +590,26 @@ export default function RugExpoViewer({
                   </div>
                 </div>
 
-                {/* Instant AR Launch Action */}
-                <button
-                  onClick={startARSession}
-                  className="min-h-12 w-full py-3 px-4 bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] text-sm font-bold rounded-2xl transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-lg pointer-events-auto"
-                >
-                  <Maximize2 className="w-4 h-4 text-[#C4A47C]" />
-                  <span>{isFa ? 'مشاهده واقعیت افزوده در فضا (AR)' : 'Launch Realtime Space AR'}</span>
-                </button>
+                {/* Instant AR & Mobile QR Actions */}
+                <div className="flex items-center gap-2 pointer-events-auto">
+                  <button
+                    type="button"
+                    onClick={startARSession}
+                    className="min-h-12 flex-1 py-3 px-4 bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] text-xs sm:text-sm font-bold rounded-2xl transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <Maximize2 className="w-4 h-4 text-[#C4A47C]" />
+                    <span>{isFa ? 'مشاهده واقعیت افزوده در فضا (AR)' : 'Launch Realtime Space AR'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsQrOpen(true)}
+                    aria-label={isFa ? 'کد QR برای باز کردن روی موبایل' : 'Mobile QR Code'}
+                    className="min-h-12 shrink-0 px-4 rounded-2xl border border-[#D6CEC1] bg-white/95 text-[#1C1B18] text-xs font-bold hover:bg-[#EFEAE0] transition flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
+                  >
+                    <QrCode className="w-4 h-4 text-[#9C7A54]" />
+                    <span>QR</span>
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -601,12 +625,12 @@ export default function RugExpoViewer({
         </div>
 
         {/* RIGHT: Exhibition Controller and Catalog / Admin Editor */}
-        <div className={`w-full md:w-[420px] shrink-0 md:h-full md:overflow-y-auto flex flex-col p-4 sm:p-6 space-y-6 ${
+        <div className={`w-full md:w-[420px] shrink-0 md:h-full md:overflow-y-auto flex flex-col p-4 pb-20 sm:p-6 space-y-6 ${
           isLight ? 'bg-[#F7F4EE]' : 'bg-[#141210]'
         }`}>
           
           <AnimatePresence mode="wait">
-            {!isAdminMode ? (
+            {!(isAdmin && isAdminMode) ? (
               // ==================== USER CATALOG VIEW ====================
               <motion.div
                 key="catalog-view"
@@ -666,8 +690,12 @@ export default function RugExpoViewer({
                         >
                           <div className="flex gap-4">
                             {/* Cover image */}
-                            <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-[#E2DBD0] dark:border-[#2E2924] relative">
-                              <img src={expo.coverUrl} alt={expo.nameEn} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                            <div className="w-16 h-16 rounded-xl overflow-hidden shrink-0 border border-[#E2DBD0] dark:border-[#2E2924] relative bg-[#EFEAE0] flex items-center justify-center">
+                              {expo.coverUrl ? (
+                                <img src={expo.coverUrl} alt={expo.nameEn} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                              ) : (
+                                <ImageOff size={20} className="text-[#8A8177]" aria-hidden="true" />
+                              )}
                               
                               {/* Favorite Button */}
                               <button
@@ -745,7 +773,7 @@ export default function RugExpoViewer({
                     <div className="w-10 h-10 rounded-xl overflow-hidden bg-white flex items-center justify-center border border-[#E2DBD0]">
                       <img src={dotVisionXLogo} alt="dotVisionX Logo" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                     </div>
-                    <div className="text-left">
+                    <div className="text-start">
                       <span className="text-[8px] font-extrabold uppercase tracking-widest text-[#9C7A54]">
                         {isFa ? 'اصالت اثر و شناسنامه دیجیتال' : 'DOTVISIONX OFFICIAL SIGNATURE'}
                       </span>
@@ -865,7 +893,7 @@ export default function RugExpoViewer({
                       type="url"
                       value={formCoverUrl}
                       onChange={(e) => setFormCoverUrl(e.target.value)}
-                      placeholder="https://images.unsplash.com/..."
+                      placeholder="https://example.com/cover.jpg"
                       className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none"
                     />
                   </div>
@@ -961,10 +989,14 @@ export default function RugExpoViewer({
                         className="p-3 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between gap-4"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10">
-                            <img src={expo.coverUrl} alt={expo.nameEn} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                          <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-white/10 bg-[#2B2623] flex items-center justify-center">
+                            {expo.coverUrl ? (
+                              <img src={expo.coverUrl} alt={expo.nameEn} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                            ) : (
+                              <ImageOff size={16} className="text-[#8A8177]" aria-hidden="true" />
+                            )}
                           </div>
-                          <div className="text-left">
+                          <div className="text-start">
                             <h4 className="text-[11px] font-black">{isFa ? expo.nameFa : expo.nameEn}</h4>
                             <p className="text-[9px] text-[#8A8177] truncate max-w-[180px]">GLB: {expo.glbUrl}</p>
                           </div>
@@ -999,6 +1031,20 @@ export default function RugExpoViewer({
 
         </div>
       </div>
+
+      <ARQrModal
+        isOpen={isQrOpen}
+        onClose={() => setIsQrOpen(false)}
+        title={activeExpo ? (isFa ? activeExpo.nameFa : activeExpo.nameEn) : ''}
+        sellerName="dotVisionX"
+        imageUrl={activeExpo?.coverUrl}
+        qrUrl={buildArtworkQrUrl(
+          typeof window !== 'undefined' ? window.location.origin : '',
+          typeof window !== 'undefined' ? window.location.pathname : '/dotgallery/studio/exhibition',
+          false
+        )}
+        language={language}
+      />
     </div>
   );
 }

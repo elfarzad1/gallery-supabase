@@ -1,7 +1,9 @@
 import React from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpLeft,
+  ArrowUpRight,
   FileText,
   Lock,
   Mail,
@@ -314,35 +316,14 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery" onClick={(e) => handleLinkClick('/dotgallery', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'دات‌گالری' : 'Dotgallery'}
-            </a>
             <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'درباره ما' : 'About'}
             </a>
+            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'مجله هنر' : 'Journal'}
+            </a>
             <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'تماس' : 'Contact'}
-            </a>
-            <a
-              href="/terms"
-              onClick={(e) => handleLinkClick('/terms', e)}
-              className={page === 'terms' ? 'text-[#1C1B18]' : 'hover:text-[#1C1B18]'}
-            >
-              {isFa ? 'قوانین' : 'Terms'}
-            </a>
-            <a
-              href="/privacy"
-              onClick={(e) => handleLinkClick('/privacy', e)}
-              className={page === 'privacy' ? 'text-[#1C1B18]' : 'hover:text-[#1C1B18]'}
-            >
-              {isFa ? 'حریم خصوصی' : 'Privacy'}
-            </a>
-            <a
-              href="/return-policy"
-              onClick={(e) => handleLinkClick('/return-policy', e)}
-              className={page === 'return-policy' ? 'text-[#1C1B18]' : 'hover:text-[#1C1B18]'}
-            >
-              {isFa ? 'مرجوعی و لغو' : 'Returns'}
             </a>
           </nav>
 
@@ -354,7 +335,7 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
               <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
-              <ArrowLeft size={15} />
+              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>
         </div>
@@ -390,7 +371,7 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
 
         {/* Document Header */}
         <section className="space-y-4">
-          <p dir="ltr" className="text-start text-[11px] font-bold tracking-[0.2em] text-[#9C7A54]">
+          <p dir={isFa ? 'rtl' : 'ltr'} className="text-start text-[11px] font-bold tracking-[0.14em] text-[#9C7A54]">
             {isFa ? `${copy.eyebrowFa} · ${copy.eyebrowEn}` : copy.eyebrowEn}
           </p>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-[1.45] text-[#1C1B18]">
@@ -450,7 +431,7 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
               className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[#D6CEC1] bg-white px-5 py-2 text-xs font-bold text-[#1C1B18] hover:border-[#9C7A54] transition"
             >
               <span>{isFa ? 'درباره گالری' : 'About Us'}</span>
-              <ArrowUpLeft size={14} />
+              {isFa ? <ArrowUpLeft size={14} /> : <ArrowUpRight size={14} />}
             </a>
           </div>
         </section>

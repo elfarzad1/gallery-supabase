@@ -4,22 +4,23 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
 import { 
   Check, 
   Sparkles, 
   Search, 
   ArrowRight, 
   ArrowLeft, 
-  Trash2, 
   Layers, 
-  Info,
+  ImageOff,
   CheckCircle2
 } from 'lucide-react';
 import { Language } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { RUG_MATERIALS } from '../../data';
 import { isProductPubliclyVisible } from '../../utils/productVisibility';
+import { getEffectiveProductCategorySlug, resolveBaseType } from '../../utils/productCategories';
+import { resolveProductDescription } from '../../utils/galleryFilters';
 
 interface Select5RugsStepProps {
   onBack: () => void;
@@ -39,19 +40,23 @@ export default function Select5RugsStep({
   const isFa = language === 'fa';
   const isLight = theme === 'light';
 
-  const { products, allProducts, brandFilter, favorites } = useAuth();
+  const { products, allProducts, brandFilter, favorites, categories } = useAuth();
   const [selectedRugs, setSelectedRugs] = useState<any[]>(() => initialSelectedRugs.slice(0, 5));
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'persian' | 'modern' | 'handwoven'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'rug' | 'table-rug' | 'favorites'>('all');
 
-  // Build active list of available rugs/floorings
-  const catalogItems = useMemo(() => {
+  // Build active list of available artworks for curated room fitting (floor rugs + wall/panel art)
+  const catalogItems = useMemo<any[]>(() => {
     const rawList = ((allProducts && allProducts.length > 0) ? allProducts : products).filter(
       item => isProductPubliclyVisible(item)
     );
-    
-    // Filter by brand if active
-    let list = rawList.filter(item => ['rug', 'carpet', 'premade-decor', ''].includes((item.category || '').toLowerCase().trim()));
+
+    let list: any[] = rawList.filter(item => {
+      const slug = getEffectiveProductCategorySlug(item, categories);
+      const base = resolveBaseType(slug, categories);
+      return base === 'rug' || base === 'table-rug' || !item.category;
+    });
+
     if (brandFilter) {
       const brandMatches = list.filter(
         p => p.sellerName?.toLowerCase().trim() === brandFilter.toLowerCase().trim()
@@ -59,35 +64,40 @@ export default function Select5RugsStep({
       if (brandMatches.length > 0) list = brandMatches;
     }
 
-    // Combine database products with built-in presets
-    const combined = [...list];
-    
-    // Fallback preset rugs if list is empty
-    if (combined.length === 0) {
-      return RUG_MATERIALS;
+    if (list.length === 0) {
+      return RUG_MATERIALS as any[];
     }
 
-    return combined;
-  }, [allProducts, products, brandFilter]);
+    return list;
+  }, [allProducts, products, brandFilter, categories]);
 
-  // Filtered by search and tabs (favorites sorted first)
+  // Filtered by search and activeTab (favorites sorted first)
   const filteredItems = useMemo(() => {
-    const matched = catalogItems.filter(item => {
-      const title = (item.titleFa || item.title || item.nameFa || '').toLowerCase();
-      const code = (item.id || item.code || '').toLowerCase();
-      const query = searchQuery.toLowerCase();
-      const matchesSearch = title.includes(query) || code.includes(query);
-
+    const query = searchQuery.toLowerCase().trim();
+    const matched = catalogItems.filter((item: any) => {
+      const title = String(item.titleFa || item.title || item.nameFa || '').toLowerCase();
+      const code = String(item.id || item.code || '').toLowerCase();
+      const desc = resolveProductDescription(item, isFa ? 'fa' : 'en').toLowerCase();
+      const matchesSearch = !query || title.includes(query) || code.includes(query) || desc.includes(query);
       if (!matchesSearch) return false;
+
+      if (activeTab === 'favorites') {
+        return Boolean(favorites?.includes(item.id));
+      }
+      if (activeTab === 'rug' || activeTab === 'table-rug') {
+        const slug = item.category ? getEffectiveProductCategorySlug(item, categories) : 'rug';
+        return resolveBaseType(slug, categories) === activeTab;
+      }
       return true;
     });
+
     if (!favorites || favorites.length === 0) return matched;
     return [...matched].sort((a, b) => {
       const aFav = favorites.includes(a.id) ? 1 : 0;
       const bFav = favorites.includes(b.id) ? 1 : 0;
       return bFav - aFav;
     });
-  }, [catalogItems, searchQuery, favorites]);
+  }, [catalogItems, searchQuery, activeTab, favorites, categories, isFa]);
 
   const toggleSelectRug = (rug: any) => {
     const exists = selectedRugs.some(r => r.id === rug.id);
@@ -102,6 +112,13 @@ export default function Select5RugsStep({
   };
 
   const isReady = selectedRugs.length >= 1 && selectedRugs.length <= 5;
+
+  const tabs: { id: typeof activeTab; labelFa: string; labelEn: string }[] = [
+    { id: 'all', labelFa: 'همه آثار', labelEn: 'All Artworks' },
+    { id: 'rug', labelFa: 'فرش و هنر کف', labelEn: 'Rugs & Floor Art' },
+    { id: 'table-rug', labelFa: 'تابلو و دیوار', labelEn: 'Wall Art' },
+    { id: 'favorites', labelFa: 'علاقه‌مندی‌ها', labelEn: 'Favorites' },
+  ];
 
   return (
     <div dir={isFa ? 'rtl' : 'ltr'} className={`min-h-[100dvh] ${isLight ? 'bg-[#F7F4EE] text-[#1C1B18]' : 'bg-[#141210] text-[#F7F4EE]'} p-4 md:p-8 transition-colors`}>
@@ -123,7 +140,7 @@ export default function Select5RugsStep({
               isLight ? 'bg-[#EFE5D8] border-[#9C7A54]/30 text-[#7D5F3E]' : 'bg-[#C4A47C]/15 border-[#C4A47C]/30 text-[#C4A47C]'
             }`}>
               <Sparkles className="w-3.5 h-3.5 text-[#9C7A54]" />
-              <span>{isFa ? 'گام نخست: انتخاب ۱ تا ۵ فرش و اثر' : 'Step 1: Select 1 to 5 Artworks'}</span>
+              <span>{isFa ? 'گام نخست: انتخاب ۱ تا ۵ اثر' : 'Step 1: Select 1 to 5 Artworks'}</span>
             </div>
           </div>
         </div>
@@ -131,25 +148,48 @@ export default function Select5RugsStep({
         {/* Title & Description */}
         <div className="text-center max-w-2xl mx-auto mb-8">
           <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight mb-3">
-            {isFa ? 'انتخاب فرش و آثار برای چیدمان در فضا' : 'Select Rugs to Test in Curated Rooms'}
+            {isFa ? 'انتخاب فرش و آثار برای چیدمان در فضا' : 'Select Artworks to Test in Curated Rooms'}
           </h1>
           <p className={`text-sm md:text-base ${isLight ? 'text-[#6E675F]' : 'text-[#B5AEA4]'}`}>
             {isFa 
               ? 'بین ۱ تا ۵ اثر و فرش دست‌بافت را انتخاب کنید تا در آتلیه فضاسازی کنار مبلمان بررسی شوند.'
-              : 'Choose between 1 and 5 rug models to test in the decor visualizer with sofa fabric switching.'}
+              : 'Choose between 1 and 5 artworks to test in the decor visualizer with sofa fabric switching.'}
           </p>
+        </div>
+
+        {/* Filter Tabs */}
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-5">
+          {tabs.map(tab => {
+            const isTabActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-10 rounded-xl border px-3.5 text-xs font-bold transition cursor-pointer ${
+                  isTabActive
+                    ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
+                    : isLight
+                      ? 'border-[#E2DBD0] bg-white text-[#6E675F] hover:border-[#9C7A54]'
+                      : 'border-white/10 bg-[#181614] text-[#B5AEA4] hover:border-[#C4A47C]'
+                }`}
+              >
+                {isFa ? tab.labelFa : tab.labelEn}
+              </button>
+            );
+          })}
         </div>
 
         {/* Search & Counter Bar */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-6">
           <div className="relative w-full md:w-96">
-            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8A8177]" />
+            <Search className="w-4 h-4 absolute start-3.5 top-1/2 -translate-y-1/2 text-[#8A8177]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={isFa ? 'جستجو بر اساس عنوان یا شناسنامه اثر...' : 'Search by artwork title or code...'}
-              className={`w-full pl-10 pr-4 py-2.5 rounded-xl text-sm transition-all outline-none ${
+              className={`w-full ps-10 pe-4 py-2.5 rounded-xl text-sm transition-all outline-none ${
                 isLight 
                   ? 'bg-white border border-[#E2DBD0] focus:border-[#9C7A54] shadow-sm text-[#1C1B18]' 
                   : 'bg-[#181614] border border-white/10 focus:border-[#C4A47C] text-[#F7F4EE]'
@@ -175,11 +215,19 @@ export default function Select5RugsStep({
       </div>
 
       {/* Rug Grid */}
+      {filteredItems.length === 0 ? (
+        <div className="max-w-xl mx-auto mb-48 md:mb-28 rounded-2xl border border-dashed border-[#D6CEC1] bg-white/80 p-8 text-center">
+          <p className="text-sm font-bold text-[#1C1B18]">
+            {isFa ? 'اثری در این بخش یافت نشد.' : 'No artworks matched this filter.'}
+          </p>
+        </div>
+      ) : (
       <div className="max-w-7xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4 mb-48 md:mb-28">
         {filteredItems.map((item, idx) => {
           const isSelected = selectedRugs.some(r => r.id === item.id);
-          const rugTitle = item.titleFa || item.title || item.nameFa || (isFa ? `فرش کد ${item.id}` : `Rug #${item.id}`);
-          const imgUrl = item.imageUrl || item.customTextureUrl || 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&w=600&q=80';
+          const rugTitle = item.titleFa || item.title || item.nameFa || (isFa ? `اثر کد ${item.id}` : `Artwork #${item.id}`);
+          const rugDesc = resolveProductDescription(item, isFa ? 'fa' : 'en');
+          const imgUrl = item.imageUrl || item.customTextureUrl || '';
 
           return (
             <motion.div
@@ -199,15 +247,19 @@ export default function Select5RugsStep({
                     : 'border-white/10 bg-[#181614] hover:border-[#C4A47C]/50'
               }`}
             >
-              <div className={`aspect-[3/4] relative overflow-hidden ${isLight ? 'bg-[#EFEAE0]' : 'bg-[#2B2623]'}`}>
-                <img
-                  src={imgUrl}
-                  alt={rugTitle}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
+              <div className={`aspect-[3/4] relative overflow-hidden flex items-center justify-center ${isLight ? 'bg-[#EFEAE0]' : 'bg-[#2B2623]'}`}>
+                {imgUrl ? (
+                  <img
+                    src={imgUrl}
+                    alt={rugTitle}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <ImageOff size={28} className="text-[#8A8177]" aria-hidden="true" />
+                )}
 
                 {/* Overlay Selection Checkmark Badge */}
                 <div className={`absolute top-2.5 left-2.5 transition-all duration-200 ${
@@ -233,18 +285,22 @@ export default function Select5RugsStep({
                 <h3 className="font-bold text-xs md:text-sm line-clamp-1 truncate">
                   {rugTitle}
                 </h3>
+                {rugDesc && (
+                  <p className="text-[11px] text-[#6E675F] mt-0.5 line-clamp-1">{rugDesc}</p>
+                )}
                 {item.price != null && <p className="mt-1 text-xs font-bold">{Number(item.price).toLocaleString(isFa ? 'fa-IR' : 'en-US')} {isFa ? 'تومان' : 'tomans'}</p>}
                 <p className="text-[11px] text-[#8A8177] mt-0.5 truncate">
-                  {item.code ? `کد: ${item.code}` : (isFa ? 'اثر برگزیده گالری' : 'Curated Artwork')}
+                  {item.code ? `کد: ${item.code}` : (item.sellerName || (isFa ? 'اثر برگزیده گالری' : 'Curated Artwork'))}
                 </p>
               </div>
             </motion.div>
           );
         })}
       </div>
+      )}
 
       {/* Floating Bottom Action Drawer */}
-      <div className={`fixed bottom-0 left-0 right-0 z-40 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t backdrop-blur-xl shadow-2xl transition-colors ${
+      <div className={`fixed bottom-0 left-0 right-0 z-50 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t backdrop-blur-xl shadow-2xl transition-colors ${
         isLight ? 'bg-[#FAF8F4]/95 border-[#E2DBD0]' : 'bg-[#181614]/95 border-white/10'
       }`}>
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">

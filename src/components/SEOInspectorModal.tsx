@@ -9,6 +9,7 @@ import { Search, Code2, Globe, Eye, Check, Copy, Share2, Sparkles, X, Bot, Refre
 import { Language } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { getAuthHeaders } from '../utils/authHeaders';
+import { formatSeoHealthScoreDisplay } from '../utils/ratingDisplay';
 
 interface SEOInspectorModalProps {
   isOpen: boolean;
@@ -394,8 +395,8 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
                   <div className="flex items-center gap-3">
                     <div className="text-center px-4 py-1.5 rounded-xl bg-[#221F1C] border border-[#2E2924]">
                       <div className="text-xs text-[#A8A096]">{isFa ? 'نمره سلامت سئو' : 'SEO Health Score'}</div>
-                      <div className="text-lg font-extrabold text-[#A7D3BE]">
-                        {auditData?.healthScore || 96} <span className="text-xs text-[#8A8177]">/ 100</span>
+                      <div className="text-lg font-extrabold text-[#A7D3BE] tabular-nums">
+                        {formatSeoHealthScoreDisplay(auditData?.healthScore, loadingAudit, isFa)} <span className="text-xs text-[#8A8177]">/ 100</span>
                       </div>
                     </div>
 

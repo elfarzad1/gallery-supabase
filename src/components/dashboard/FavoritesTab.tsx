@@ -45,6 +45,7 @@ export function FavoritesTab({
               key={`${prod.id}-${pIdx}`} 
               product={prod} 
               isFa={isFa} 
+              isLight={true}
               onLaunch={onLaunchSim} 
               onFavToggle={toggleFavorite} 
               isFav={true} 

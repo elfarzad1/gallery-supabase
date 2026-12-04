@@ -26,6 +26,7 @@ import {
   Check,
   Sparkles,
   TicketPercent,
+  ImageOff,
 } from 'lucide-react';
 import { Language } from '../types';
 import { ProductItem, UserAddress, DiscountCoupon } from '../types/database';
@@ -46,6 +47,7 @@ import { calculateCouponDiscount } from '../utils/coupon';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 import AddressLocationMap from './common/AddressLocationMap';
 import { validateShippingDetails, normalizeReceiptNumber } from '../utils/orderValidation';
+import { resolveProductDescription } from '../utils/galleryFilters';
 
 function createOrderRequestKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -1018,7 +1020,7 @@ export default function CartPage({
                 <div className="rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] p-4 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-[#6E675F] ml-1">
+                      <span className="text-[11px] font-bold text-[#6E675F] me-1">
                         {isFa ? 'دسته‌بندی مورد نظر:' : 'Category:'}
                       </span>
                       {groupedCart.map((group) => (
@@ -1039,8 +1041,9 @@ export default function CartPage({
 
                     <div className="flex items-center gap-3">
                       <span className="text-xs font-black text-[#1C1B18] tabular-nums">
-                        {selectedAtelierIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')} از{' '}
-                        {(5).toLocaleString(isFa ? 'fa-IR' : 'en-US')} اثر انتخاب‌شده
+                        {isFa
+                          ? `${selectedAtelierIds.length.toLocaleString('fa-IR')} از ${(5).toLocaleString('fa-IR')} اثر انتخاب‌شده`
+                          : `${selectedAtelierIds.length} of 5 selected`}
                       </span>
                       <button
                         type="button"
@@ -1061,7 +1064,7 @@ export default function CartPage({
                             key={product.id}
                             type="button"
                             onClick={() => toggleAtelierItem(product.id)}
-                            className={`flex items-center gap-3 rounded-xl border p-2.5 text-right transition cursor-pointer ${
+                            className={`flex items-center gap-3 rounded-xl border p-2.5 text-start transition cursor-pointer ${
                               checked
                                 ? 'border-[#2B2623] bg-white shadow-xs'
                                 : 'border-[#E2DBD0] bg-white/70 opacity-75 hover:opacity-100'
@@ -1119,8 +1122,9 @@ export default function CartPage({
 
                     <div className="flex items-center gap-3">
                       <span className="text-xs font-black text-[#7D5F3E] tabular-nums">
-                        {selectedDecorIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')} از{' '}
-                        {(5).toLocaleString(isFa ? 'fa-IR' : 'en-US')} اثر انتخاب‌شده
+                        {isFa
+                          ? `${selectedDecorIds.length.toLocaleString('fa-IR')} از ${(5).toLocaleString('fa-IR')} اثر انتخاب‌شده`
+                          : `${selectedDecorIds.length} of 5 selected`}
                       </span>
                       <button
                         type="button"
@@ -1140,7 +1144,7 @@ export default function CartPage({
                           key={rug.id}
                           type="button"
                           onClick={() => toggleDecorRug(rug.id)}
-                          className={`flex items-center gap-3 rounded-xl border p-2.5 text-right transition cursor-pointer ${
+                          className={`flex items-center gap-3 rounded-xl border p-2.5 text-start transition cursor-pointer ${
                             checked
                               ? 'border-[#9C7A54] bg-white shadow-xs'
                               : 'border-[#E2DBD0] bg-white/70 opacity-75 hover:opacity-100'
@@ -1273,6 +1277,8 @@ export default function CartPage({
                               }`
                             : null;
 
+                        const itemDescription = resolveProductDescription(product, language);
+
                         return (
                           <article
                             key={`${line.productId}::${line.variantId || ''}`}
@@ -1282,7 +1288,7 @@ export default function CartPage({
                               <button
                                 type="button"
                                 onClick={() => onOpenProduct(product)}
-                                className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#EFEAE0] text-right cursor-pointer"
+                                className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-[#EFEAE0] text-start cursor-pointer"
                                 title={isFa ? 'مشاهده شناسنامه کامل اثر' : 'View artwork details'}
                               >
                                 {!itemRules.priceInquiryOnly && disc.hasDiscount && (
@@ -1299,8 +1305,9 @@ export default function CartPage({
                                     loading="lazy"
                                   />
                                 ) : (
-                                  <div className="flex h-full w-full items-center justify-center text-xs text-[#8A8177]">
-                                    {isFa ? 'بدون تصویر' : 'No image'}
+                                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-[10px] text-[#8A8177]">
+                                    <ImageOff size={18} />
+                                    <span>{isFa ? 'بدون تصویر' : 'No image'}</span>
                                   </div>
                                 )}
                               </button>
@@ -1310,7 +1317,7 @@ export default function CartPage({
                                   <button
                                     type="button"
                                     onClick={() => onOpenProduct(product)}
-                                    className="text-right text-sm sm:text-base font-black text-[#1C1B18] hover:text-[#9C7A54] transition cursor-pointer"
+                                    className="text-start text-sm sm:text-base font-black text-[#1C1B18] hover:text-[#9C7A54] transition cursor-pointer"
                                   >
                                     {isFa ? product.titleFa : product.titleEn || product.titleFa}
                                   </button>
@@ -1320,6 +1327,12 @@ export default function CartPage({
                                     </span>
                                   )}
                                 </div>
+
+                                {itemDescription && (
+                                  <p className="mt-1 line-clamp-1 text-[11px] text-[#6E675F]">
+                                    {itemDescription}
+                                  </p>
+                                )}
 
                                 <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-[#6E675F]">
                                   {product.sellerName && (
@@ -1369,10 +1382,10 @@ export default function CartPage({
                                       <button
                                         type="button"
                                         onClick={() => setQuantity(line.productId, line.quantity - 1, maxQty, line.variantId)}
-                                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#1C1B18] hover:bg-white transition cursor-pointer"
+                                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#1C1B18] hover:bg-white transition cursor-pointer"
                                         aria-label={isFa ? 'کاهش تعداد' : 'Decrease quantity'}
                                       >
-                                        <Minus size={13} />
+                                        <Minus size={14} />
                                       </button>
                                       <span className="min-w-10 px-1 text-center text-xs font-bold tabular-nums">
                                         {line.quantity.toLocaleString(isFa ? 'fa-IR' : 'en-US')} {unitLabel}
@@ -1381,10 +1394,10 @@ export default function CartPage({
                                         type="button"
                                         disabled={atMaxQty}
                                         onClick={() => setQuantity(line.productId, line.quantity + 1, maxQty, line.variantId)}
-                                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#1C1B18] hover:bg-white transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                                        className="flex h-9 w-9 items-center justify-center rounded-lg text-[#1C1B18] hover:bg-white transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                                         aria-label={isFa ? 'افزایش تعداد' : 'Increase quantity'}
                                       >
-                                        <Plus size={13} />
+                                        <Plus size={14} />
                                       </button>
                                     </div>
                                     {unitPrice && line.quantity > 1 && (
@@ -1440,11 +1453,11 @@ export default function CartPage({
                               <button
                                 type="button"
                                 onClick={() => remove(line.productId, line.variantId)}
-                                className="flex items-center gap-1 text-xs text-[#9E3333] hover:opacity-80 transition cursor-pointer"
+                                className="flex min-h-9 items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-[#9E3333] hover:bg-[#FAEAEA] transition cursor-pointer"
                                 aria-label={isFa ? 'حذف از سبد' : 'Remove item'}
                               >
                                 <Trash2 size={13} />
-                                <span className="text-[11px]">{isFa ? 'حذف' : 'Remove'}</span>
+                                <span className="text-[11px] font-bold">{isFa ? 'حذف' : 'Remove'}</span>
                               </button>
                             </div>
                           </article>
@@ -1601,14 +1614,14 @@ export default function CartPage({
                           setWantsFinalSelection('atelier');
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFEAE0] p-3 text-right text-xs font-bold text-[#2B2623] transition hover:bg-[#E2DBD0] cursor-pointer"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFEAE0] p-3 text-start text-xs font-bold text-[#2B2623] transition hover:bg-[#E2DBD0] cursor-pointer"
                       >
                         <span className="flex items-center gap-2">
                           <Layers3 size={16} className="text-[#9C7A54]" />
                           <span>{isFa ? 'انتخاب تا ۵ اثر برای آتلیه مقایسه' : 'Pick up to 5 for Atelier'}</span>
                         </span>
                         <span className="text-[10px] font-black text-[#7D5F3E] tabular-nums">
-                          {selectedAtelierIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}/۵
+                          {selectedAtelierIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}/{(5).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
                         </span>
                       </button>
                     )}
@@ -1620,14 +1633,14 @@ export default function CartPage({
                           setWantsFinalSelection('decor');
                           window.scrollTo({ top: 0, behavior: 'smooth' });
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFE5D8] p-3 text-right text-xs font-bold text-[#7D5F3E] transition hover:bg-[#E2DBD0] cursor-pointer"
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFE5D8] p-3 text-start text-xs font-bold text-[#7D5F3E] transition hover:bg-[#E2DBD0] cursor-pointer"
                       >
                         <span className="flex items-center gap-2">
                           <Images size={16} className="text-[#9C7A54]" />
                           <span>{isFa ? 'نمایش آثار در فضای گالری آماده' : 'Preview Works in Gallery Room'}</span>
                         </span>
                         <span className="text-[10px] font-black text-[#9C7A54] tabular-nums">
-                          {selectedDecorIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}/۵
+                          {selectedDecorIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}/{(5).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
                         </span>
                       </button>
                     )}
@@ -1765,7 +1778,8 @@ export default function CartPage({
               <button
                 type="button"
                 onClick={() => setShowCheckout(false)}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#EFEAE0] text-[#6E675F] hover:bg-[#E2DBD0] transition cursor-pointer"
+                aria-label={isFa ? 'بستن' : 'Close'}
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EFEAE0] text-[#6E675F] hover:bg-[#E2DBD0] transition cursor-pointer"
               >
                 <X size={16} />
               </button>
@@ -1853,11 +1867,13 @@ export default function CartPage({
                       <Phone size={15} className="absolute start-3 top-1/2 -translate-y-1/2 text-[#8A8177]" />
                       <input
                         type="tel"
+                        inputMode="tel"
                         required
+                        dir="ltr"
                         value={recipientPhone}
                         onChange={(e) => setRecipientPhone(e.target.value)}
                         placeholder={isFa ? '۰۹۱۲۳۴۵۶۷۸۹' : '09123456789'}
-                        className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] py-2.5 ps-9 pe-3 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums"
+                        className={`w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] py-2.5 ${isFa ? 'pr-9 pl-3 text-right' : 'pl-9 pr-3 text-left'} text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums`}
                       />
                     </div>
                   </div>
@@ -1926,11 +1942,13 @@ export default function CartPage({
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       required
+                      dir="ltr"
                       value={postalCode}
                       onChange={(e) => setPostalCode(e.target.value)}
                       placeholder={isFa ? '۱۰ رقم بدون خط تیره' : '10-digit code'}
-                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums"
+                      className={`w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums ${isFa ? 'text-right' : 'text-left'}`}
                     />
                   </div>
 
@@ -2062,10 +2080,11 @@ export default function CartPage({
                         <input
                           type="text"
                           required
+                          dir="ltr"
                           value={receiptNumber}
                           onChange={(e) => setReceiptNumber(e.target.value)}
                           placeholder={isFa ? 'شماره پیگیری / ارجاع بانکی (حداقل ۶ کاراکتر، الزامی)...' : 'Bank reference number (min 6 chars, required)...'}
-                          className="mt-3 w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] tabular-nums"
+                          className={`mt-3 w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] tabular-nums ${isFa ? 'text-right' : 'text-left'}`}
                         />
                       )}
                     </div>
@@ -2204,15 +2223,21 @@ export default function CartPage({
                         className="flex items-center justify-between rounded-xl bg-white p-2.5 border border-[#E2DBD0]"
                       >
                         <div className="flex items-center gap-2.5">
-                          <img
-                            src={p.customTextureUrl || p.imageUrl}
-                            alt=""
-                            referrerPolicy="no-referrer"
-                            className="h-9 w-9 rounded-lg object-cover"
-                          />
+                          {p.imageUrl ? (
+                            <img
+                              src={p.imageUrl}
+                              alt={isFa ? p.titleFa || '' : p.titleEn || p.titleFa || ''}
+                              referrerPolicy="no-referrer"
+                              className="h-9 w-9 rounded-lg object-cover shrink-0"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EFEAE0] text-[#8A8177]">
+                              <ImageOff size={15} />
+                            </div>
+                          )}
                           <div>
                             <span className="block font-bold text-[#1C1B18] line-clamp-1">
-                              {isFa ? p.titleFa || p.nameFa : p.titleEn || p.nameEn}
+                              {isFa ? p.titleFa : p.titleEn || p.titleFa}
                               {varLabel ? ` (${varLabel})` : ''}
                             </span>
                             <span className="text-[10px] text-[#6E675F]">

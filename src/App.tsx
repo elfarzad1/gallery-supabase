@@ -22,6 +22,7 @@ import { resolveBaseType, resolveCategoryDef, getEffectiveProductCategorySlug, C
 import { isProductPubliclyVisible } from './utils/productVisibility';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { Code } from 'lucide-react';
+import { resolveLanguageFromLocation } from './utils/navigationState';
 
 const CategorySelection = lazy(() => import('./components/CategorySelection'));
 const DashboardPanels = lazy(() => import('./components/DashboardPanels'));
@@ -116,7 +117,17 @@ export default function App() {
   const [customWidth, setCustomWidth] = useState<number>(150);
   const [customHeight, setCustomHeight] = useState<number>(220);
   const [selectedExpoId, setSelectedExpoId] = useState<string>('');
-  const [language, setLanguage] = useState<Language>('fa');
+  const [language, setLanguage] = useState<Language>(() =>
+    typeof window !== 'undefined'
+      ? resolveLanguageFromLocation(window.location.search, document.documentElement.lang)
+      : 'fa'
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = language;
+    document.documentElement.dir = language === 'en' ? 'ltr' : 'rtl';
+    window.dispatchEvent(new CustomEvent('npv-language-change', { detail: language }));
+  }, [language]);
   const [theme, setTheme] = useState<'light' | 'dark'>('light'); // Day/Light mode default
   const [galleryRoute, setGalleryRoute] = useState(isGalleryLandingLocation);
   const [galleryPreview, setGalleryPreview] = useState<any | null>(null);
@@ -149,6 +160,7 @@ export default function App() {
   const [premadeDecorScene, setPremadeDecorScene] = useState<any | null>(null);
   const [isIframeModalOpen, setIsIframeModalOpen] = useState<boolean>(false);
   const [activeModalProduct, setActiveModalProduct] = useState<any | null>(null);
+  const studioScrollRef = useRef<HTMLDivElement>(null);
   const brandFilterRef = useRef(brandFilter);
   const selectBrandRef = useRef(selectBrand);
   const clearBrandFilterRef = useRef(clearBrandFilter);
@@ -235,6 +247,7 @@ export default function App() {
     }
     window.dispatchEvent(new PopStateEvent('popstate'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    studioScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   useEffect(() => {
@@ -831,7 +844,8 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined' || window.location.hash) return;
     window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [showGateway, showStore, storeId, activeCategory, showSim, showCart, staticPage, notFoundReason, activeModalProduct?.id]);
+    studioScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+  }, [showGateway, showStore, storeId, activeCategory, showSim, showCart, staticPage, notFoundReason, activeModalProduct?.id, premadeDecorStep, finalTestStep]);
 
   const bgClass = theme === 'light' ? 'bg-[#F7F4EE]' : 'bg-[#121110]';
 
@@ -1426,7 +1440,7 @@ export default function App() {
   }
 
   return (
-    <div className={`fixed inset-0 w-screen h-screen ${language === 'fa' ? 'lang-fa' : 'lang-en'} ${(activeCategory === null || activeCategory === 'final-selection-test' || !showSim) ? 'overflow-y-auto' : 'overflow-hidden'} ${bgClass} ${theme === 'dark' ? 'dark' : ''} select-none transition-colors duration-300`}>
+    <div ref={studioScrollRef} className={`fixed inset-0 w-screen h-screen ${language === 'fa' ? 'lang-fa' : 'lang-en'} ${(activeCategory === null || activeCategory === 'final-selection-test' || !showSim) ? 'overflow-y-auto' : 'overflow-hidden'} ${bgClass} ${theme === 'dark' ? 'dark' : ''} select-none transition-colors duration-300`}>
       {/* Dynamic Meta Tags Manager */}
       <SEO 
         category={activeCategory} 
@@ -1442,11 +1456,12 @@ export default function App() {
       />
 
       {/* Floating Embed Code Button for Admin & Sellers */}
-      {(isAdmin || isSeller) && (
+      {(isAdmin || isSeller) && !showSim && !showAccount && !isAuthModalOpen && !activeModalProduct && (
         <button
+          type="button"
           onClick={() => setIsIframeModalOpen(true)}
           title={language === 'fa' ? 'دریافت کد آی‌فریم برای قرار دادن در وب‌سایت (iFrame Embed)' : 'Get iFrame Embed Code'}
-          className="fixed bottom-20 left-4 z-50 flex items-center gap-2 px-3 py-2 rounded-full bg-[#2B2623]/95 hover:bg-[#171412] border border-[#9C7A54]/40 text-[#EFE5D8] text-xs shadow-lg backdrop-blur-md transition-all hover:scale-105 cursor-pointer"
+          className="fixed top-[76px] end-3 md:top-auto md:bottom-6 md:end-6 z-30 flex items-center gap-2 px-3 py-2 rounded-full bg-[#2B2623]/95 hover:bg-[#171412] border border-[#9C7A54]/40 text-[#EFE5D8] text-xs shadow-lg backdrop-blur-md transition-all hover:scale-105 cursor-pointer"
         >
           <Code className="w-3.5 h-3.5 text-[#9C7A54]" />
           <span className="font-semibold hidden sm:inline">{language === 'fa' ? 'کد Embed آی‌فریم' : 'iFrame Code'}</span>

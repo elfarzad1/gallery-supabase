@@ -149,7 +149,7 @@ export default function PremadeDecorViewer({
 
   // Get current logged in user & check admin role
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin' || user?.email === 'farzad@npv.ir' || user?.email === 'elfarzad1@gmail.com';
+  const isAdmin = user?.role === 'admin';
 
   // Active sofa fabric selection
   const [activeFabric, setActiveFabric] = useState<SofaFabricOption>(scene.sofaFabrics[0]);
@@ -167,7 +167,7 @@ export default function PremadeDecorViewer({
     return rugItem.imageUrl || rugItem.customTextureUrl || rugItem.image_url || rugItem.image || rugItem.primaryImage || rugItem.url || '';
   }, []);
 
-  const activeRugUrl = getRugImageUrl(activeRug) || 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&w=800&q=80';
+  const activeRugUrl = getRugImageUrl(activeRug);
 
   // Initial setup from local storage or scene defaults
   const loadSavedConfig = useCallback(() => {
@@ -441,7 +441,11 @@ export default function PremadeDecorViewer({
 
   // Load active rug texture instantly from cache if available and force render
   useEffect(() => {
-    if (!activeRugUrl) return;
+    if (!activeRugUrl) {
+      rugImageRef.current = null;
+      setIsRugLoaded(true);
+      return;
+    }
     let cancelled = false;
     if (imageCacheRef.current.has(activeRugUrl)) {
       rugImageRef.current = imageCacheRef.current.get(activeRugUrl)!;
@@ -1397,11 +1401,11 @@ export default function PremadeDecorViewer({
               {isFsMenuOpen && (
                 <div className="fixed inset-0 z-[70] flex justify-end bg-black/60 backdrop-blur-sm">
                   <motion.div
-                    initial={{ x: '100%' }}
+                    initial={{ x: isFa ? '-100%' : '100%' }}
                     animate={{ x: 0 }}
-                    exit={{ x: '100%' }}
+                    exit={{ x: isFa ? '-100%' : '100%' }}
                     transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                    className="w-80 max-w-[85vw] h-full bg-[#181614]/95 text-[#F7F4EE] border-l border-[#2E2924] p-5 overflow-y-auto flex flex-col gap-5 shadow-2xl dir-rtl text-right"
+                    className={`w-80 max-w-[85vw] h-full bg-[#181614]/95 text-[#F7F4EE] ${isFa ? 'border-r' : 'border-l'} border-[#2E2924] p-5 overflow-y-auto flex flex-col gap-5 shadow-2xl text-start`}
                   >
                     <div className="flex items-center justify-between border-b border-[#2E2924] pb-3">
                       <div className="flex items-center gap-2 font-black text-[#C4A47C] text-sm">

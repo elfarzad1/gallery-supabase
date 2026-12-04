@@ -257,7 +257,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
         <div className="text-center space-y-2 mb-6 pt-1">
           <img
             src={dotVisionXLogo}
-            alt="لوگوی گالری هنر dotVisionX"
+            alt={isFa ? 'لوگوی گالری هنر dotVisionX' : 'dotVisionX Art Gallery Logo'}
             referrerPolicy="no-referrer"
             className="mx-auto h-14 w-14 rounded-2xl object-cover border border-[#E2DBD0] shadow-sm"
           />
@@ -288,8 +288,8 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
           return (
             <div
               role="alert"
-              className="p-3.5 mb-5 text-xs bg-[#FAEAEA] border border-[#9E3333]/25 rounded-2xl space-y-2 text-right"
-              dir="rtl"
+              className="p-3.5 mb-5 text-xs bg-[#FAEAEA] border border-[#9E3333]/25 rounded-2xl space-y-2 text-start"
+              dir={isFa ? 'rtl' : 'ltr'}
             >
               <div className="flex items-start gap-2 text-[#9E3333] font-bold leading-relaxed">
                 <span className="shrink-0">⚠️</span>
@@ -468,7 +468,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         {isFa ? 'ایمیل حساب کاربری' : 'Account Email Address'}
                       </label>
                       <div className="relative">
-                        <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                        <Mail className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                         <input
                           id="auth-recovery-email"
                           type="email"
@@ -477,7 +477,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="user@example.com"
                           dir="ltr"
-                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                           required
                         />
                       </div>
@@ -562,7 +562,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         {isFa ? 'رمز عبور جدید (حداقل ۸ کاراکتر)' : 'New Password (min 8 characters)'}
                       </label>
                       <div className="relative">
-                        <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                        <Lock className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                         <input
                           id="auth-recovery-password"
                           type="password"
@@ -571,7 +571,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           onChange={(e) => setRecoveryNewPassword(e.target.value)}
                           placeholder="••••••••"
                           dir="ltr"
-                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
                           required
                         />
                       </div>
@@ -582,7 +582,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         {isFa ? 'تکرار رمز عبور جدید' : 'Confirm New Password'}
                       </label>
                       <div className="relative">
-                        <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                        <Lock className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                         <input
                           id="auth-recovery-confirm"
                           type="password"
@@ -591,7 +591,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
                           placeholder="••••••••"
                           dir="ltr"
-                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
+                          className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
                           required
                         />
                       </div>
@@ -640,7 +640,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       {isFa ? 'آدرس ایمیل' : 'Email Address'}
                     </label>
                     <div className="relative">
-                      <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <Mail className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                       <input
                         id="auth-login-email"
                         type="email"
@@ -649,7 +649,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="user@dotvisionx.com"
                         dir="ltr"
-                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                         required
                       />
                     </div>
@@ -673,7 +673,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       </button>
                     </div>
                     <div className="relative">
-                      <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <Lock className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                       <input
                         id="auth-login-password"
                         type={showPassword ? 'text' : 'password'}
@@ -682,14 +682,14 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
                         dir="ltr"
-                        className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 pr-10 pl-10 text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-11 text-right' : 'pl-10 pr-11 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                         required
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={isFa ? 'نمایش یا مخفی کردن رمز عبور' : 'Toggle password visibility'}
-                        className={`absolute top-2.5 ${isFa ? 'left-2.5' : 'right-2.5'} flex h-7 w-7 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer`}
+                        className="absolute top-1.5 end-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -753,7 +753,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       {isFa ? 'نام و نام خانوادگی' : 'Full Name'}
                     </label>
                     <div className="relative">
-                      <User className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <User className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                       <input
                         id="auth-signup-name"
                         type="text"
@@ -761,7 +761,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         value={displayName}
                         onChange={(e) => setDisplayName(e.target.value)}
                         placeholder={isFa ? 'علی رضایی' : 'Alex Morgan'}
-                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ps-10 pe-4 text-start text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
                         required
                       />
                     </div>
@@ -772,7 +772,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       {isFa ? 'آدرس ایمیل' : 'Email Address'}
                     </label>
                     <div className="relative">
-                      <Mail className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <Mail className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                       <input
                         id="auth-signup-email"
                         type="email"
@@ -781,7 +781,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="user@dotvisionx.com"
                         dir="ltr"
-                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4' : 'pl-10 pr-4'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                         required
                       />
                     </div>
@@ -797,7 +797,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                       </span>
                     </div>
                     <div className="relative">
-                      <Lock className={`absolute top-3.5 ${isFa ? 'right-3.5' : 'left-3.5'} w-4 h-4 text-[#8A8177]`} />
+                      <Lock className="pointer-events-none absolute top-3.5 start-3.5 w-4 h-4 text-[#8A8177]" />
                       <input
                         id="auth-signup-password"
                         type={showPassword ? 'text' : 'password'}
@@ -807,14 +807,14 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder="••••••••"
                         dir="ltr"
-                        className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 pr-10 pl-10 text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
+                        className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-11 text-right' : 'pl-10 pr-11 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
                         required
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={isFa ? 'نمایش یا مخفی کردن رمز عبور' : 'Toggle password visibility'}
-                        className={`absolute top-2.5 ${isFa ? 'left-2.5' : 'right-2.5'} flex h-7 w-7 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer`}
+                        className="absolute top-1.5 end-1.5 flex h-9 w-9 items-center justify-center rounded-lg text-[#8A8177] hover:text-[#1C1B18] hover:bg-[#EFEAE0] transition-colors cursor-pointer"
                       >
                         {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                       </button>
@@ -897,7 +897,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
               <button
                 type="button"
                 onClick={() => setShowTermsModal(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#EFEAE0] text-[#2B2623] hover:bg-[#E2DBD0] cursor-pointer"
+                className="flex h-10 w-10 items-center justify-center rounded-full bg-[#EFEAE0] text-[#2B2623] hover:bg-[#E2DBD0] cursor-pointer"
                 aria-label={isFa ? 'بستن' : 'Close'}
               >
                 <X className="w-4 h-4" />

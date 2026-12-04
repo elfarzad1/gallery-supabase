@@ -39,6 +39,8 @@ import {
   XCircle,
   MapPin,
   Truck,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -292,13 +294,14 @@ export default function DashboardPanels({
             <button
               type="button"
               onClick={onClose}
-              className={`min-h-10 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-bold transition-colors border cursor-pointer ${
+              className={`min-h-10 px-3 sm:px-4 py-1.5 rounded-xl text-xs font-bold transition-colors border inline-flex items-center gap-1.5 cursor-pointer ${
                 isLight
                   ? 'border-[#E2DBD0] bg-[#F7F4EE] text-[#1C1B18] hover:border-[#2B2623]'
                   : 'border-[#2E2924] bg-[#221F1C] text-[#EFEAE0] hover:bg-[#2B2623]'
               }`}
             >
-              {isFa ? 'بازگشت به گالری' : 'Back to Gallery'}
+              {isFa ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+              <span>{isFa ? 'بازگشت به گالری' : 'Back to Gallery'}</span>
             </button>
           </div>
         </header>
@@ -692,6 +695,7 @@ export default function DashboardPanels({
                           <button
                             type="button"
                             onClick={() => setSelectedHashtags((prev) => prev.filter((t) => t !== tag))}
+                            aria-label={isFa ? `حذف هشتگ ${tag}` : `Remove hashtag ${tag}`}
                             className="hover:text-[#EFE5D8] cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -719,13 +723,13 @@ export default function DashboardPanels({
                       {isFa ? 'هشتگ‌های موجود در گالری:' : 'Available Gallery Hashtags:'}
                     </span>
                     <div className="relative max-w-xs">
-                      <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6E675F]" />
+                      <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6E675F]" />
                       <input
                         type="text"
                         value={hashtagSearchQuery}
                         onChange={(e) => setHashtagSearchQuery(e.target.value)}
                         placeholder={isFa ? 'جستجو در هشتگ‌ها...' : 'Search hashtags...'}
-                        className={`w-full pr-8 pl-3 py-1.5 rounded-xl text-xs border focus:outline-none ${
+                        className={`w-full min-h-9 ps-8 pe-3 py-1.5 rounded-xl text-xs border focus:outline-none ${
                           isLight
                             ? 'bg-[#F7F4EE] border-[#E2DBD0] text-[#1C1B18]'
                             : 'bg-[#221F1C] border-[#2E2924] text-[#F7F4EE]'

@@ -4124,7 +4124,7 @@ export function SellerPanel({
                                             referrerPolicy="no-referrer"
                                             className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
                                           />
-                                          <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-black text-white tabular-nums">
+                                          <span className="absolute top-1 start-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-black text-white tabular-nums">
                                             {index + 1}
                                           </span>
                                           <span className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">

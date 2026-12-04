@@ -570,13 +570,13 @@ export default function CouponManagementPanel({ isFa }: CouponManagementPanelPro
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={isFa ? 'جستجوی کد یا عنوان...' : 'Search code or title...'}
-            className="w-full min-h-9 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 py-1.5 text-xs outline-none focus:border-[#2B2623]"
+            className="w-full min-h-9 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-1.5 text-xs outline-none focus:border-[#2B2623]"
           />
         </div>
       </div>

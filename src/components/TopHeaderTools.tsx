@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpLeft, Grid2X2, Search, ShoppingBag, Sparkles, Store, X } from 'lucide-react';
+import { ArrowUpLeft, ArrowUpRight, Grid2X2, Search, ShoppingBag, Sparkles, Store, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
 import { productPath, storePath } from '../utils/productPath';
@@ -35,6 +35,7 @@ export default function TopHeaderTools({
 
   const isFa = language !== 'en';
   const isLight = variant !== 'dark';
+  const NavArrow = isFa ? ArrowUpLeft : ArrowUpRight;
 
   const count = useMemo(
     () => lines.reduce((total, line) => total + line.quantity, 0),
@@ -137,20 +138,6 @@ export default function TopHeaderTools({
 
   const handleCartClick = () => {
     if (!user) {
-      showAppToast({
-        type: 'warning',
-        title: isFa ? 'نیاز به ورود به حساب کاربری' : 'Sign in required',
-        message: isFa
-          ? 'برای دسترسی به سبد انتخاب آثار، ابتدا وارد حساب کاربری خود شوید.'
-          : 'Please sign in first to access your selection bag.',
-        actionLabel: isFa ? 'ورود / ثبت‌نام' : 'Sign in',
-        onAction: () =>
-          openAuthModal(
-            isFa
-              ? 'لطفاً برای استفاده از سبد انتخاب آثار وارد حساب کاربری خود شوید.'
-              : 'Please sign in to access your selection bag.'
-          ),
-      });
       openAuthModal(
         isFa
           ? 'لطفاً برای استفاده از سبد انتخاب آثار وارد حساب کاربری خود شوید.'
@@ -216,7 +203,7 @@ export default function TopHeaderTools({
                     <Grid2X2 size={14} className="shrink-0 text-[#9C7A54]" />
                     <span className="truncate">{isFa ? cat.nameFa : cat.nameEn}</span>
                   </span>
-                  <ArrowUpLeft size={14} className="shrink-0 text-[#8A8177]" />
+                  <NavArrow size={14} className="shrink-0 text-[#8A8177]" />
                 </a>
               );
             })}
@@ -254,7 +241,7 @@ export default function TopHeaderTools({
                       {isFa ? seller.displayName : seller.displayNameEn || seller.displayName}
                     </span>
                   </span>
-                  <ArrowUpLeft size={14} className="shrink-0 text-[#8A8177]" />
+                  <NavArrow size={14} className="shrink-0 text-[#8A8177]" />
                 </a>
               );
             })}
@@ -293,10 +280,10 @@ export default function TopHeaderTools({
                     </p>
                     <p className="truncate text-[10px] text-[#6E675F]">
                       {prod.sellerName || 'dotVisionX'}
-                      {prod.price != null ? ` · ${prod.price.toLocaleString('fa-IR')} تومان` : ''}
+                      {prod.price != null ? ` · ${prod.price.toLocaleString(isFa ? 'fa-IR' : 'en-US')} ${isFa ? 'تومان' : 'T'}` : ''}
                     </p>
                   </div>
-                  <ArrowUpLeft size={14} className="shrink-0 text-[#8A8177]" />
+                  <NavArrow size={14} className="shrink-0 text-[#8A8177]" />
                 </a>
               );
             })}
@@ -313,7 +300,7 @@ export default function TopHeaderTools({
       {/* Unified Always-Visible Search Bar (Mobile + Desktop) */}
       <div className="relative">
         <div
-          className={`flex h-9 sm:h-10 w-36 min-[390px]:w-44 sm:w-52 md:w-60 lg:w-64 items-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3 transition focus-within:ring-2 ${
+          className={`flex h-9 sm:h-10 w-28 min-[390px]:w-32 sm:w-52 md:w-60 lg:w-64 items-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3 transition focus-within:ring-2 ${
             isLight
               ? 'border-[#E2DBD0] bg-white text-[#1C1B18] focus-within:border-[#2B2623] focus-within:ring-[#9C7A54]/20'
               : 'border-white/15 bg-white/10 text-white focus-within:border-[#9C7A54] focus-within:ring-[#9C7A54]/25'
@@ -348,7 +335,7 @@ export default function TopHeaderTools({
         </div>
 
         {isSearchPopoverOpen && (
-          <div className="fixed inset-x-3 top-16 z-[75] md:inset-x-auto md:absolute md:end-0 md:top-full md:mt-2 md:w-80 overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white shadow-2xl">
+          <div className="fixed inset-x-3 top-[86px] z-[75] md:inset-x-auto md:absolute md:end-0 md:top-full md:mt-2 md:w-80 overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white shadow-2xl">
             {renderResultsList()}
           </div>
         )}
@@ -382,7 +369,7 @@ export default function TopHeaderTools({
           <span className="hidden sm:inline whitespace-nowrap">{isFa ? 'سبد انتخاب' : 'Selection'}</span>
           {user && count > 0 && (
             <span className="flex h-4.5 min-w-4.5 sm:h-5 sm:min-w-5 items-center justify-center rounded-full bg-[#9C7A54] px-1 sm:px-1.5 text-[10px] font-black text-white tabular-nums">
-              {count.toLocaleString('fa-IR')}
+              {count.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
             </span>
           )}
         </button>

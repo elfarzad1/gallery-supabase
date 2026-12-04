@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowUpLeft,
+  ArrowUpRight,
   BookOpen,
   Compass,
   Eye,
@@ -96,11 +98,11 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery" onClick={(e) => handleLinkClick('/dotgallery', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'دات‌گالری' : 'Dotgallery'}
-            </a>
             <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'هنرمندان' : 'Artists'}
+            </a>
+            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
+              {isFa ? 'مجله هنر' : 'Journal'}
             </a>
             <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'تماس' : 'Contact'}
@@ -115,7 +117,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
               <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
-              <ArrowLeft size={15} />
+              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>
         </div>
@@ -275,7 +277,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
                 <p className="text-[11px] text-[#6E675F] mt-0.5">{isFa ? 'گشت‌وگذار در بخش‌ها و هنرمندان' : 'Browse wings & artists'}</p>
               </div>
             </div>
-            <ArrowUpLeft size={16} className="text-[#8A8177]" />
+            {isFa ? <ArrowUpLeft size={16} className="text-[#8A8177]" /> : <ArrowUpRight size={16} className="text-[#8A8177]" />}
           </a>
 
           <a
@@ -290,7 +292,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
                 <p className="text-[11px] text-[#6E675F] mt-0.5">{isFa ? 'یادداشت‌های هنری و راهنمای مجموعه‌داران' : 'Curatorial essays & guides'}</p>
               </div>
             </div>
-            <ArrowUpLeft size={16} className="text-[#8A8177]" />
+            {isFa ? <ArrowUpLeft size={16} className="text-[#8A8177]" /> : <ArrowUpRight size={16} className="text-[#8A8177]" />}
           </a>
 
           <a
@@ -305,7 +307,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
                 <p className="text-[11px] text-[#6E675F] mt-0.5">{isFa ? 'ثبت پیام مستقیم و همکاری هنری' : 'Direct inquiry & gallery desk'}</p>
               </div>
             </div>
-            <ArrowUpLeft size={16} className="text-[#8A8177]" />
+            {isFa ? <ArrowUpLeft size={16} className="text-[#8A8177]" /> : <ArrowUpRight size={16} className="text-[#8A8177]" />}
           </a>
         </section>
 

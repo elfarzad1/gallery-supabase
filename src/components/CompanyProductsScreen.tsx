@@ -8,7 +8,8 @@ import { motion, AnimatePresence } from 'motion/react';
 import { showAppToast } from './common/Toast';
 import { 
   Sparkles, 
-  ArrowLeft, 
+  ArrowLeft,
+  ArrowRight,
   Search, 
   Heart, 
   Check, 
@@ -390,40 +391,58 @@ export default function CompanyProductsScreen({
     }`} dir={isFa ? 'rtl' : 'ltr'}>
 
       {/* TOP HEADER & GALLERY URL BAR */}
-      <header className={`px-4 py-3 border-b flex flex-col gap-3 sticky top-0 z-40 backdrop-blur-xl ${
+      <header className={`px-4 py-2.5 border-b sticky top-0 z-40 backdrop-blur-xl ${
         isLight ? 'border-[#E2DBD0] bg-[#F7F4EE]/95' : 'border-white/10 bg-[#181614]/95'
       }`}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={onBackHome}
-              className={`h-11 w-11 flex items-center justify-center rounded-full cursor-pointer transition active:scale-90 ${
+              className={`h-11 w-11 shrink-0 flex items-center justify-center rounded-full cursor-pointer transition active:scale-90 ${
                 isLight ? 'hover:bg-[#EFEAE0] text-[#1C1B18]' : 'hover:bg-white/5 text-[#F7F4EE]/80'
               }`}
               title={isFa ? 'بازگشت به صفحه اصلی' : 'Back to Home'}
+              aria-label={isFa ? 'بازگشت به صفحه اصلی' : 'Back to Home'}
             >
-              <ArrowLeft className="w-4 h-4" />
+              {isFa ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
             </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-black uppercase text-[#9C7A54] tracking-wider">
-                  {isFa ? 'گالری هنر dotVisionX' : 'dotVisionX Art Gallery'}
-                </span>
-              </div>
-              <h1 className="text-sm md:text-base font-black tracking-tight flex items-center gap-2 mt-0.5">
-                <span>{isFa ? 'انتخاب نهایی آثار' : 'Final curation'}</span>
+            <div className="min-w-0">
+              <span className="block text-[10px] font-black uppercase text-[#9C7A54] tracking-wider truncate">
+                {isFa ? 'گالری هنر dotVisionX' : 'dotVisionX Art Gallery'}
+              </span>
+              <h1 className="text-sm md:text-base font-black tracking-tight flex items-center gap-2 mt-0.5 truncate">
+                <span className="truncate">{isFa ? 'انتخاب نهایی آثار' : 'Final curation'}</span>
                 {activeBrandProfile && (
-                  <ShieldCheck className="w-4 h-4 text-[#2F684E]" title={isFa ? 'نگارخانه تاییدشده' : 'Verified Gallery'} />
+                  <ShieldCheck className="w-4 h-4 text-[#2F684E] shrink-0" />
                 )}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={handleCopyUrl} className={`sm:hidden min-h-11 px-2 text-[10px] font-bold rounded-xl ${isLight ? 'bg-white text-[#1C1B18] border border-[#E2DBD0]' : 'bg-white/10 text-[#F7F4EE]'}`}>{copiedUrl ? (isFa ? 'کپی شد' : 'Copied') : (isFa ? 'کپی نشانی' : 'Copy link')}</button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className={`hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-xl border text-xs max-w-[340px] ${
+              isLight ? 'bg-white border-[#E2DBD0] text-[#6E675F]' : 'bg-black/40 border-white/10 text-[#F7F4EE]/80'
+            }`}>
+              <Globe className="w-3.5 h-3.5 text-[#9C7A54] shrink-0" />
+              <span className="text-[11px] font-mono font-bold text-[#9C7A54] truncate" dir="ltr">
+                {companyWebsiteUrl}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyUrl}
+              className={`min-h-10 px-2.5 py-1.5 rounded-xl text-[10.5px] font-black flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0 ${
+                copiedUrl
+                  ? 'bg-[#2F684E] text-white'
+                  : isLight ? 'bg-white border border-[#E2DBD0] hover:bg-[#EFEAE0] text-[#1C1B18]' : 'bg-white/10 hover:bg-white/20 text-[#F7F4EE]'
+              }`}
+            >
+              {copiedUrl ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              <span>{copiedUrl ? (isFa ? 'کپی شد' : 'Copied') : (isFa ? 'کپی نشانی' : 'Copy link')}</span>
+            </button>
             <button
               onClick={() => setLanguage(isFa ? 'en' : 'fa')}
-              className={`px-3 py-1.5 text-[10.5px] font-black rounded-xl transition active:scale-95 cursor-pointer ${
+              className={`min-h-10 px-3 py-1.5 text-[10.5px] font-black rounded-xl transition active:scale-95 cursor-pointer ${
                 isLight ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] text-[#1C1B18]' : 'bg-white/5 hover:bg-white/10 text-[#F7F4EE]'
               }`}
             >
@@ -431,45 +450,13 @@ export default function CompanyProductsScreen({
             </button>
             <button
               onClick={() => setTheme(isLight ? 'dark' : 'light')}
-              className={`p-2 rounded-xl transition active:scale-95 cursor-pointer ${
+              className={`min-h-10 p-2 rounded-xl transition active:scale-95 cursor-pointer ${
                 isLight ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] text-[#1C1B18]' : 'bg-white/5 hover:bg-white/10 text-[#F7F4EE]'
               }`}
             >
               {isLight ? '🌙' : '☀️'}
             </button>
           </div>
-        </div>
-
-        {/* BROWSER STYLE URL BAR */}
-        <div className={`p-2 rounded-xl border hidden sm:flex items-center justify-between text-xs ${
-          isLight ? 'bg-white border-[#E2DBD0] text-[#6E675F]' : 'bg-black/40 border-white/10 text-[#F7F4EE]/80'
-        }`}>
-          <div className="flex items-center gap-2 overflow-hidden">
-            <Globe className="w-3.5 h-3.5 text-[#9C7A54] shrink-0" />
-            <span className="text-[10px] sm:text-xs font-mono font-bold text-[#9C7A54] truncate" dir="ltr">
-              {companyWebsiteUrl}
-            </span>
-          </div>
-          <button
-            onClick={handleCopyUrl}
-            className={`px-2.5 py-1 rounded-lg text-[9.5px] font-black flex items-center gap-1 transition cursor-pointer active:scale-95 shrink-0 ${
-              copiedUrl 
-                ? 'bg-[#2F684E] text-white' 
-                : (isLight ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] text-[#1C1B18]' : 'bg-white/10 hover:bg-white/20 text-[#F7F4EE]')
-            }`}
-          >
-            {copiedUrl ? (
-              <>
-                <Check className="w-3 h-3" />
-                <span>{isFa ? 'کپی شد' : 'Copied'}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3 h-3" />
-                <span>{isFa ? 'کپی نشانی' : 'Copy URL'}</span>
-              </>
-            )}
-          </button>
         </div>
       </header>
 

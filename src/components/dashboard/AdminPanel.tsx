@@ -1665,13 +1665,13 @@ export default function AdminPanel({
                 </div>
 
                 <div className="relative w-full md:w-72">
-                  <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     placeholder={isFa ? 'جستجوی نام گالری یا ایمیل...' : 'Search gallery or email...'}
                     value={companySearchQuery}
                     onChange={(e) => setCompanySearchQuery(e.target.value)}
-                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 py-2 text-xs text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#2B2623]"
+                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#2B2623]"
                   />
                 </div>
               </div>
@@ -2399,7 +2399,7 @@ export default function AdminPanel({
                 {/* Search & Filter Toolbar */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div className="relative flex-1 sm:max-w-sm">
-                    <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       placeholder={
@@ -2407,7 +2407,7 @@ export default function AdminPanel({
                       }
                       value={userSearch}
                       onChange={(e) => setUserSearch(e.target.value)}
-                      className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 py-2 text-xs text-[#1C1B18]"
+                      className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18]"
                     />
                   </div>
                   <span className="text-xs font-bold text-[#6E675F] tabular-nums">
@@ -2762,13 +2762,13 @@ export default function AdminPanel({
                   </div>
 
                   <div className="relative w-full sm:w-64">
-                    <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="text"
                       placeholder={isFa ? 'جستجوی نام، ایمیل یا تلفن...' : 'Search name, email, phone...'}
                       value={customerSearch}
                       onChange={(e) => setCustomerSearch(e.target.value)}
-                      className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 py-2 text-xs text-[#1C1B18]"
+                      className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18]"
                     />
                   </div>
                 </div>
@@ -3221,7 +3221,7 @@ export default function AdminPanel({
                   {isFa ? 'فهرست جامع آثار پلتفرم' : 'Complete Platform Catalog'}
                 </h3>
                 <div className="relative w-full sm:w-72">
-                  <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     placeholder={isFa ? 'جستجوی عنوان، گالری یا متریال...' : 'Search artworks or gallery...'}
@@ -3230,7 +3230,7 @@ export default function AdminPanel({
                       setProductSearch(e.target.value);
                       setCatalogPage(1);
                     }}
-                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 py-2 text-xs text-[#1C1B18]"
+                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18]"
                   />
                 </div>
               </div>
@@ -5866,7 +5866,7 @@ export default function AdminPanel({
               {/* Filters */}
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
                 <div className="sm:col-span-2 relative">
-                  <Search className="w-4 h-4 text-[#8A8177] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={logSearchQuery}
@@ -5875,7 +5875,7 @@ export default function AdminPanel({
                       if (e.key === 'Enter') loadServerLogsData();
                     }}
                     placeholder={isFa ? 'جستجو در پیام، اکشن یا کاربر (Enter)...' : 'Search logs...'}
-                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] pr-9 pl-3 text-xs text-[#1C1B18]"
+                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 text-xs text-[#1C1B18]"
                   />
                 </div>
 

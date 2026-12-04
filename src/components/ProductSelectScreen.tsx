@@ -34,6 +34,7 @@ import { isProductPubliclyVisible } from '../utils/productVisibility';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 import { sanitizeLegacyRemovedModelUrl } from '../utils/sculptureHelpers';
+import { formatCardRatingBadge } from '../utils/ratingDisplay';
 
 interface ProductSelectScreenProps {
   category: Category;
@@ -91,6 +92,11 @@ export default function ProductSelectScreen({
   const isHeaderVisible = useScrollHeaderVisible(category);
 
   const { products, allProducts, brandFilter, allUserProfiles, clearBrandFilter, selectBrand, favorites, toggleFavorite, categories, activeCategories } = useAuth();
+  const { getProductRating, loadAllReviews } = useReviews();
+
+  useEffect(() => {
+    loadAllReviews();
+  }, [loadAllReviews]);
 
   // Find currently active brand details
   const activeBrand = useMemo(() => {
@@ -933,23 +939,29 @@ export default function ProductSelectScreen({
                         <div className="flex items-center justify-between gap-1">
                           <h4 className={`text-xs font-black mt-1 ${isLight ? 'text-[#1C1B18]' : 'text-[#C4A47C]'}`}>{isFa ? (p.titleFa || p.nameFa) : (p.titleEn || p.nameEn)}</h4>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setReviewModalTarget({
-                                productId: p.id,
-                                title: isFa ? (p.titleFa || p.nameFa) : (p.titleEn || p.nameEn),
-                                sellerId: p.sellerId || 'system-preset',
-                                sellerName: p.sellerName || 'dotVisionX Art',
-                              });
-                            }}
-                            className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EFE5D8] hover:bg-[#E2DBD0] text-[#9C7A54] border border-[#9C7A54]/30 text-[9px] font-bold transition-all shrink-0 cursor-pointer"
-                            title={isFa ? 'نقد و دیدگاه مجموعه‌داران' : 'Collector Reviews'}
-                          >
-                            <Star className="w-3 h-3 fill-[#9C7A54] text-[#9C7A54]" />
-                            <span>۵.۰</span>
-                          </button>
+                          {(() => {
+                            const prodRating = getProductRating(p.id);
+                            const badge = formatCardRatingBadge(prodRating.avgRating, prodRating.reviewCount, isFa);
+                            return (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setReviewModalTarget({
+                                    productId: p.id,
+                                    title: isFa ? (p.titleFa || p.nameFa) : (p.titleEn || p.nameEn),
+                                    sellerId: p.sellerId || 'system-preset',
+                                    sellerName: p.sellerName || 'dotVisionX Art',
+                                  });
+                                }}
+                                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EFE5D8] hover:bg-[#E2DBD0] text-[#9C7A54] border border-[#9C7A54]/30 text-[9px] font-bold transition-all shrink-0 cursor-pointer"
+                                title={isFa ? 'نقد و دیدگاه مجموعه‌داران' : 'Collector Reviews'}
+                              >
+                                <Star className={`w-3 h-3 text-[#9C7A54] ${badge.hasReviews ? 'fill-[#9C7A54]' : ''}`} />
+                                <span className="tabular-nums">{badge.label}</span>
+                              </button>
+                            );
+                          })()}
                         </div>
                         
                         <p className={`text-[10px] mt-1.5 leading-relaxed ${

@@ -8,6 +8,7 @@ import { uploadImageToStorage } from '../utils/storageUploader';
 import { showAppToast } from './common/Toast';
 import { 
   ArrowLeft, 
+  ArrowRight,
   Sparkles, 
   Plus, 
   Trash2, 
@@ -548,10 +549,38 @@ export default function FinalSelectionTest({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [showAndroidARModal, setShowAndroidARModal] = useState<boolean>(false);
 
+  const glbUrlRef = useRef<string>('');
+  const usdzUrlRef = useRef<string>('');
+
+  useEffect(() => {
+    glbUrlRef.current = glbUrl;
+  }, [glbUrl]);
+
+  useEffect(() => {
+    usdzUrlRef.current = usdzUrl;
+  }, [usdzUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (glbUrlRef.current && glbUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(glbUrlRef.current);
+      }
+      if (usdzUrlRef.current && usdzUrlRef.current.startsWith('blob:')) {
+        URL.revokeObjectURL(usdzUrlRef.current);
+      }
+    };
+  }, []);
+
   // Auto reset generated URLs when selection changes
   useEffect(() => {
-    setGlbUrl('');
-    setUsdzUrl('');
+    setGlbUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setUsdzUrl((prev) => {
+      if (prev && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+      return '';
+    });
   }, [selectedRugs]);
 
   // 3D Preview states & refs
@@ -638,6 +667,13 @@ export default function FinalSelectionTest({
     }
 
     let src = url;
+    let createdBlobUrl: string | null = null;
+    const revokeCreatedBlobUrl = () => {
+      if (createdBlobUrl) {
+        URL.revokeObjectURL(createdBlobUrl);
+        createdBlobUrl = null;
+      }
+    };
     const isExternal = (url.startsWith('http://') || url.startsWith('https://')) && !url.includes(window.location.host);
 
     if (isExternal) {
@@ -645,7 +681,8 @@ export default function FinalSelectionTest({
         const directRes = await fetch(url, { mode: 'cors' });
         if (directRes.ok) {
           const blob = await directRes.blob();
-          src = URL.createObjectURL(blob);
+          createdBlobUrl = URL.createObjectURL(blob);
+          src = createdBlobUrl;
         } else {
           throw new Error(`Direct fetch status ${directRes.status}`);
         }
@@ -654,7 +691,8 @@ export default function FinalSelectionTest({
           const proxyRes = await fetch(`/api/proxy-image?url=${encodeURIComponent(url)}`);
           if (proxyRes.ok) {
             const blob = await proxyRes.blob();
-            src = URL.createObjectURL(blob);
+            createdBlobUrl = URL.createObjectURL(blob);
+            src = createdBlobUrl;
           } else {
             throw new Error(`Proxy fetch status ${proxyRes.status}`);
           }
@@ -691,17 +729,20 @@ export default function FinalSelectionTest({
       img.onload = () => {
         try {
           const texture = makeCanvasTexture(img);
+          revokeCreatedBlobUrl();
           resolve(texture);
         } catch {
           // Fallback to basic texture
           const texture = new THREE.Texture(img);
           texture.colorSpace = THREE.SRGBColorSpace;
           texture.needsUpdate = true;
+          revokeCreatedBlobUrl();
           resolve(texture);
         }
       };
 
       img.onerror = () => {
+        revokeCreatedBlobUrl();
         const fallbackImg = new Image();
         fallbackImg.onload = () => {
           try {
@@ -1413,23 +1454,25 @@ export default function FinalSelectionTest({
     }`} dir={isFa ? 'rtl' : 'ltr'}>
       
       {/* LEFT SIDE: CONTROLS & SELECTION PANEL */}
-      <div className={`w-full md:w-[480px] h-[56%] min-h-0 md:h-full shrink-0 flex flex-col border-r transition-all duration-300 z-10 ${
+      <div className={`w-full md:w-[480px] h-[54dvh] min-h-0 md:h-full shrink-0 flex flex-col ${isFa ? 'md:border-l' : 'md:border-r'} border-b md:border-b-0 transition-all duration-300 z-10 ${
         isLight ? 'border-[#E2DBD0] bg-[#F7F4EE]' : 'border-[#2E2924] bg-[#181614]'
       }`}>
         
         {/* HEADER */}
-        <div className={`p-4 border-b flex items-center justify-between gap-2 ${
+        <div className={`p-3.5 sm:p-4 border-b flex items-center justify-between gap-2 ${
           isLight ? 'border-[#E2DBD0] bg-[#F7F4EE]' : 'border-[#2E2924] bg-[#181614]'
         }`}>
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={() => onBack(selectedRugs)}
+              aria-label={isFa ? 'بازگشت به منوی گالری' : 'Back to gallery menu'}
               className={`h-11 w-11 flex items-center justify-center rounded-full cursor-pointer transition active:scale-90 ${
                 isLight ? 'hover:bg-[#EFEAE0] text-[#1C1B18]' : 'hover:bg-white/5 text-[#8A8177]'
               }`}
               title={isFa ? 'بازگشت به منوی گالری' : 'Back to gallery menu'}
             >
-              <ArrowLeft className="w-4 h-4" />
+              {isFa ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
             </button>
             <div className="flex items-center gap-2.5">
               <div className="h-9 min-w-[36px] max-w-[110px] px-2 py-0.5 rounded-xl bg-white border border-[#9C7A54]/30 shadow-sm flex items-center justify-center overflow-hidden shrink-0">
@@ -1889,7 +1932,7 @@ export default function FinalSelectionTest({
       </div>
 
       {/* RIGHT SIDE: LIVE INTERACTIVE 3D ANIMATION PREVIEW */}
-      <div className="relative h-[44%] min-h-[180px] md:h-full md:flex-1 flex flex-col justify-between overflow-hidden">
+      <div className="relative h-[46dvh] min-h-[210px] md:h-full md:flex-1 pb-16 md:pb-0 flex flex-col justify-between overflow-hidden">
         
         {/* Floating Controls Overlay */}
         <div className="absolute top-4 left-4 z-20 flex items-center gap-2">

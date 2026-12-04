@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, BookOpen, Compass, Home, Store } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Compass, Home, Store } from 'lucide-react';
 import { Language } from '../types';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
 import SEO from './SEO';
@@ -91,7 +91,7 @@ export default function NotFoundPage({
             className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
           >
             <span>{isFa ? 'ورود به دات‌گالری' : 'Dotgallery'}</span>
-            <ArrowLeft size={15} />
+            {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
           </a>
         </div>
       </header>

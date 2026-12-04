@@ -101,7 +101,9 @@ export function DbLogViewerModal({ isOpen, onClose, isFa }: DbLogViewerModalProp
               <Trash2 className="w-4 h-4" />
             </button>
             <button
+              type="button"
               onClick={onClose}
+              aria-label={isFa ? 'بستن' : 'Close'}
               className="p-2 rounded-xl bg-[#221F1C] border border-[#2E2924] hover:bg-[#2B2623] text-[#F7F4EE] transition-all cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -113,13 +115,13 @@ export function DbLogViewerModal({ isOpen, onClose, isFa }: DbLogViewerModalProp
         <div className="p-3 bg-[#181614] border-b border-[#2E2924] flex flex-wrap items-center justify-between gap-2.5 text-xs">
           {/* Search */}
           <div className="relative flex-1 min-w-[160px]">
-            <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#8A8177]" />
+            <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#8A8177]" />
             <input
               type="text"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder={isFa ? 'جستجو در لاگ‌ها...' : 'Search logs...'}
-              className="w-full bg-[#141210] border border-[#2E2924] rounded-xl pr-8 pl-3 py-1.5 text-xs text-[#F7F4EE] placeholder:text-[#8A8177] focus:outline-none focus:border-[#C4A47C]"
+              className="w-full bg-[#141210] border border-[#2E2924] rounded-xl ps-8 pe-3 py-1.5 text-xs text-[#F7F4EE] placeholder:text-[#8A8177] focus:outline-none focus:border-[#C4A47C]"
             />
           </div>
 

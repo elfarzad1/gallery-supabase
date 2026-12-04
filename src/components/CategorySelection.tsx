@@ -16,8 +16,6 @@ import {
   ChevronRight, 
   ChevronLeft,
   Cpu,
-  User,
-  Menu,
   X,
   Building,
   Building2,
@@ -69,9 +67,6 @@ export default function CategorySelection({
     clearBrandFilter, 
     selectBrand,
     allUserProfiles,
-    serverStatus,
-    serverLatency,
-    checkServerConnection,
     products,
     allProducts,
     openAuthModal,
@@ -81,9 +76,7 @@ export default function CategorySelection({
     activeCategories,
   } = useAuth();
   const [showDashboard, setShowDashboard] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [hoveredId, setHoveredId] = useState<Category | null>(null);
-  const [isPinging, setIsPinging] = useState(false);
   const isHeaderVisible = useScrollHeaderVisible(brandFilter);
 
   const resolvedBrand = useMemo(() => {
@@ -361,14 +354,6 @@ export default function CategorySelection({
     }
   }, [onNavigate]);
 
-  const handlePingConnection = useCallback(async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (isPinging) return;
-    setIsPinging(true);
-    await checkServerConnection();
-    setTimeout(() => setIsPinging(false), 800);
-  }, [isPinging, checkServerConnection]);
-
   return (
     <div 
       className={`min-h-full w-full flex flex-col transition-colors duration-500 pb-16 relative overflow-hidden ${
@@ -380,19 +365,19 @@ export default function CategorySelection({
     >
       {/* LUXURY FLOATING GALLERY HEADER */}
       <header 
-        dir="rtl"
-        className={`px-2.5 sm:px-6 py-2 sm:py-4 flex items-center justify-between border-b sticky top-0 z-50 backdrop-blur-xl gap-1.5 sm:gap-4 ${getScrollHeaderClass(isHeaderVisible || isMobileMenuOpen)} ${
+        dir={isFa ? 'rtl' : 'ltr'}
+        className={`px-2.5 sm:px-6 py-2 sm:py-4 flex items-center justify-between border-b sticky top-0 z-50 backdrop-blur-xl gap-1.5 sm:gap-4 ${getScrollHeaderClass(isHeaderVisible)} ${
           isLight 
             ? 'border-[#E2DBD0] bg-[#F7F4EE]/95 shadow-xs' 
             : 'border-white/10 bg-[#181614]/95 shadow-[0_8px_32px_rgba(0,0,0,0.6)]'
         }`}
       >
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <a href="/dotgallery" onClick={(e) => { e.preventDefault(); handleNavigateRoute('/dotgallery'); }} className="hidden sm:inline-flex rounded-lg border border-[#D6CEC1] px-2.5 py-1.5 text-[10px] font-bold text-[#1C1B18] hover:bg-[#EFEAE0] dark:border-white/20 dark:text-[#F7F4EE] dark:hover:bg-white/10" aria-label={isFa ? 'بازگشت به گالری هنر dotVisionX' : 'Return to dotVisionX Art Gallery'}>
             {isFa ? 'گالری هنر' : 'Gallery'}
           </a>
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2.5 min-w-0">
-            <span className="text-[11px] sm:text-sm font-black tracking-wider text-[#1C1B18] dark:text-[#F7F4EE] flex items-center gap-1 whitespace-nowrap truncate max-w-[115px] sm:max-w-none">
+            <span className="text-[11px] sm:text-sm font-black tracking-wider text-[#1C1B18] dark:text-[#F7F4EE] flex items-center gap-1 whitespace-nowrap truncate max-w-[96px] sm:max-w-none">
               {brandFilter ? (
                 <span className="text-[#9C7A54] dark:text-[#C4A47C] font-extrabold flex items-center gap-1 truncate">
                   {brandFilter}
@@ -437,20 +422,6 @@ export default function CategorySelection({
           </button>
 
           <button
-            onClick={() => user ? onOpenAccount() : openAuthModal()}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black tracking-wide transition-all cursor-pointer active:scale-95 border shrink-0 ${
-              isLight
-                ? 'bg-white border-[#E2DBD0] text-[#1C1B18] hover:bg-[#EFEAE0] shadow-xs'
-                : 'bg-white/5 border-white/10 text-[#F7F4EE]/85 hover:bg-white/10'
-            }`}
-          >
-            <User className="w-3.5 h-3.5 text-[#9C7A54] dark:text-[#C4A47C] shrink-0" />
-            <span className="whitespace-nowrap max-w-[120px] truncate">
-              {user ? (user.displayName || 'پروفایل') : (isFa ? 'ورود' : 'Login')}
-            </span>
-          </button>
-
-          <button
             onClick={handleLangToggle}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer active:scale-95 border shrink-0 ${
               isLight 
@@ -485,129 +456,36 @@ export default function CategorySelection({
           </button>
           </div>
 
-          {/* MOBILE HAMBURGER MENU BUTTON */}
-          <div className="flex md:hidden items-center gap-2 shrink-0">
+          {/* COMPACT MOBILE LANGUAGE & THEME CONTROLS */}
+          <div className="flex md:hidden items-center gap-1 shrink-0">
             <button
-              onClick={() => setIsMobileMenuOpen(prev => !prev)}
-              aria-label="Toggle Navigation Menu"
-              className={`p-2 rounded-xl border transition-all cursor-pointer active:scale-90 flex items-center justify-center ${
+              type="button"
+              onClick={handleLangToggle}
+              aria-label={isFa ? 'تغییر زبان به انگلیسی' : 'Switch language to Persian'}
+              className={`h-8 px-1.5 rounded-lg border text-[10px] font-black flex items-center gap-1 transition-all cursor-pointer active:scale-95 ${
                 isLight
-                  ? 'bg-[#2B2623] text-[#F7F4EE] border-[#2B2623] shadow-md'
-                  : 'bg-[#2B2623] border-white/15 text-[#C4A47C]'
+                  ? 'bg-white border-[#D6CEC1] text-[#1C1B18]'
+                  : 'bg-white/5 border-white/15 text-[#F7F4EE]'
               }`}
             >
-              {isMobileMenuOpen ? (
-                <X className="w-5 h-5" />
-              ) : (
-                <Menu className="w-5 h-5" />
-              )}
+              <Globe className="w-3 h-3 text-[#9C7A54] dark:text-[#C4A47C] shrink-0" />
+              <span>{isFa ? 'EN' : 'FA'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleThemeToggle}
+              aria-label={isFa ? 'تغییر رنگ پوسته' : 'Toggle Theme'}
+              className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+                isLight
+                  ? 'bg-[#EFEAE0] border-[#D6CEC1] text-[#1C1B18]'
+                  : 'bg-white/5 border-white/15 text-[#C4A47C]'
+              }`}
+            >
+              {isLight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>
       </header>
-
-      {/* MOBILE COLLAPSIBLE HAMBURGER DRAWER MENU */}
-      <AnimatePresence>
-        {isMobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -10, height: 0 }}
-            animate={{ opacity: 1, y: 0, height: 'auto' }}
-            exit={{ opacity: 0, y: -10, height: 0 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
-            className={`sticky top-[52px] z-40 md:hidden border-b backdrop-blur-2xl px-4 py-3 space-y-2.5 overflow-hidden ${
-              isLight
-                ? 'bg-[#F7F4EE]/95 border-[#E2DBD0] shadow-xl text-[#1C1B18]'
-                : 'bg-[#181614]/95 border-white/10 shadow-2xl text-[#F7F4EE]'
-            }`}
-          >
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                onClick={() => {
-                  setShowDashboard(prev => !prev);
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-black transition cursor-pointer active:scale-95 ${
-                  isLight
-                    ? 'bg-[#EFEAE0] border-[#D6CEC1] text-[#1C1B18]'
-                    : 'bg-white/5 border-white/10 text-[#F7F4EE]'
-                }`}
-              >
-                <Cpu className="w-4 h-4 text-[#9C7A54] shrink-0" />
-                <span>{isFa ? 'تالار آثار' : 'Showroom'}</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  if (user) onOpenAccount(); else openAuthModal();
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-black transition cursor-pointer active:scale-95 ${
-                  isLight
-                    ? 'bg-[#EFEAE0] border-[#D6CEC1] text-[#1C1B18]'
-                    : 'bg-white/5 border-white/10 text-[#F7F4EE]'
-                }`}
-              >
-                <User className="w-4 h-4 text-[#9C7A54] shrink-0" />
-                <span className="truncate">
-                  {user ? (user.displayName || 'پروفایل کاربر') : (isFa ? 'ورود / حساب کاربری' : 'Login / Register')}
-                </span>
-              </button>
-
-              <button
-                onClick={() => {
-                  handleLangToggle();
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`p-2.5 rounded-xl border flex items-center gap-2 text-xs font-black transition cursor-pointer active:scale-95 ${
-                  isLight
-                    ? 'bg-[#EFEAE0] border-[#D6CEC1] text-[#1C1B18]'
-                    : 'bg-white/5 border-white/10 text-[#F7F4EE]'
-                }`}
-              >
-                <Globe className="w-4 h-4 text-[#9C7A54] shrink-0" />
-                <span>{isFa ? 'زبان: English' : 'Language: فارسی'}</span>
-              </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#E2DBD0] dark:border-white/10">
-              <button
-                onClick={() => {
-                  handleThemeToggle();
-                  setIsMobileMenuOpen(false);
-                }}
-                className={`flex-1 py-2 px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-black transition cursor-pointer active:scale-95 ${
-                  isLight
-                    ? 'bg-[#EFEAE0] border-[#D6CEC1] text-[#1C1B18]'
-                    : 'bg-white/5 border-white/10 text-[#F7F4EE]'
-                }`}
-              >
-                {isLight ? (
-                  <>
-                    <Moon className="w-4 h-4 text-[#2B2623] shrink-0" />
-                    <span>{isFa ? 'حالت گالری تیره' : 'Dark Mode'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Sun className="w-4 h-4 text-[#C4A47C] shrink-0" />
-                    <span>{isFa ? 'حالت گالری روشن' : 'Light Mode'}</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                onClick={handlePingConnection}
-                className={`py-2 px-3 rounded-xl border text-[10px] font-black flex items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer ${
-                  serverStatus === 'connected'
-                    ? 'bg-[#E8F2EC] text-[#2F684E] border-[#E2DBD0]'
-                    : 'bg-[#FAEAEA] text-[#9E3333] border-[#E2DBD0]'
-                }`}
-              >
-                <span>{serverStatus === 'connected' ? (isFa ? `متصل (${serverLatency ?? '?'}ms)` : 'Online') : (isFa ? 'آفلاین' : 'Offline')}</span>
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* HERO / WELCOME HEADER */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 md:py-12 flex flex-col justify-start space-y-10 z-10 relative">

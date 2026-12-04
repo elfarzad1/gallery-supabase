@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { ProductItem, ProductType } from '../../types/database';
-import { Heart, Image as ImageIcon, Sparkles, Loader2 } from 'lucide-react';
+import { Heart, ImageOff, Sparkles, Loader2 } from 'lucide-react';
 import { preloadImage } from '../../utils/imageCompressor';
 import { useAuth } from '../../contexts/AuthContext';
 import { getEffectiveProductCategorySlug, resolveCategoryDef } from '../../utils/productCategories';
+import { resolveProductDescription } from '../../utils/galleryFilters';
 
 export interface ProductCardProps {
   key?: string;
@@ -16,10 +17,12 @@ export interface ProductCardProps {
   isLight?: boolean;
 }
 
-export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLight = false }: ProductCardProps) {
+export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLight = true }: ProductCardProps) {
   const { categories } = useAuth();
   const [isLoading, setIsLoading] = useState(false);
+  const [imgBroken, setImgBroken] = useState(false);
   const catDef = resolveCategoryDef(getEffectiveProductCategorySlug(product, categories), categories);
+  const descriptionText = resolveProductDescription(product, isFa ? 'fa' : 'en');
 
   const handleLaunchClick = async () => {
     setIsLoading(true);
@@ -51,17 +54,18 @@ export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLig
             isLight ? 'bg-[#F7F4EE] border-[#E2DBD0]' : 'bg-[#141210] border-[#2E2924]'
           }`}
         >
-          {product.imageUrl ? (
+          {product.imageUrl && !imgBroken ? (
             <img
               src={product.imageUrl}
-              alt={product.titleFa}
+              alt={isFa ? product.titleFa : product.titleEn || product.titleFa}
               referrerPolicy="no-referrer"
               loading="lazy"
               decoding="async"
+              onError={() => setImgBroken(true)}
               className="w-full h-full object-cover"
             />
           ) : (
-            <ImageIcon className={`w-8 h-8 ${isLight ? 'text-[#8A8177]' : 'text-[#6E675F]'}`} />
+            <ImageOff className={`w-8 h-8 ${isLight ? 'text-[#8A8177]' : 'text-[#6E675F]'}`} />
           )}
 
           {/* Action Heart button */}
@@ -70,7 +74,7 @@ export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLig
             onClick={() => onFavToggle(product.id)}
             aria-label={isFa ? 'تغییر علاقه‌مندی' : 'Toggle favorite'}
             aria-pressed={isFav}
-            className={`absolute top-2 right-2 w-11 h-11 flex items-center justify-center rounded-full backdrop-blur-md border transition-all cursor-pointer ${
+            className={`absolute top-2 end-2 w-11 h-11 flex items-center justify-center rounded-full backdrop-blur-md border transition-all cursor-pointer ${
               isFav
                 ? 'bg-[#9E3333]/20 border-[#9E3333] text-[#9E3333]'
                 : isLight
@@ -83,7 +87,7 @@ export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLig
 
           {/* Category Tag */}
           <div
-            className={`absolute bottom-2.5 left-2.5 px-2 py-0.5 rounded text-[10px] font-bold border ${
+            className={`absolute bottom-2.5 start-2.5 px-2 py-0.5 rounded text-[10px] font-bold border ${
               isLight
                 ? 'bg-white/95 border-[#E2DBD0] text-[#2B2623]'
                 : 'bg-[#141210]/85 border-[#2E2924] text-[#C4A47C]'
@@ -97,9 +101,14 @@ export function ProductCard({ product, isFa, onLaunch, onFavToggle, isFav, isLig
         <div className="space-y-1">
           <div className="flex items-center justify-between">
             <h4 className={`text-sm font-black truncate ${isLight ? 'text-[#1C1B18]' : 'text-[#F7F4EE]'}`}>
-              {isFa ? product.titleFa : product.titleEn}
+              {isFa ? product.titleFa : product.titleEn || product.titleFa}
             </h4>
           </div>
+          {descriptionText && (
+            <p className={`text-[11px] line-clamp-1 ${isLight ? 'text-[#6E675F]' : 'text-[#D6CEC1]/80'}`}>
+              {descriptionText}
+            </p>
+          )}
           <div className={`flex items-center gap-1 text-[11px] ${isLight ? 'text-[#6E675F]' : 'text-[#D6CEC1]'}`}>
             <span className="font-bold">{isFa ? 'هنرمند / نگارخانه:' : 'Artist / Gallery:'}</span>
             <span className="truncate">{product.sellerName}</span>
