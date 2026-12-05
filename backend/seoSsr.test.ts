@@ -116,15 +116,42 @@ describe('backend/seoSsr', () => {
       articles: [{ id: 'art-1', slug: 'guide-ar', titleFa: 'راهنما', coverImage: 'https://cdn.example.com/art.jpg' }],
     });
 
+    assert.match(xml, /<loc>https:\/\/dotvisionx\.com\/<\/loc>/);
     assert.match(xml, /https:\/\/dotvisionx\.com\/dotgallery\/artists/);
-    assert.match(xml, /https:\/\/dotvisionx\.com\/dotgallery\/studio/);
     assert.match(xml, /https:\/\/dotvisionx\.com\/dotgallery\/aram-gallery/);
+    assert.doesNotMatch(xml, /<loc>https:\/\/dotvisionx\.com\/dotgallery<\/loc>/);
+    assert.doesNotMatch(xml, /<loc>https:\/\/dotvisionx\.com\/dotgallery\/studio<\/loc>/);
     assert.doesNotMatch(xml, /empty-studio/);
     assert.doesNotMatch(xml, /\/rug-expo/);
     assert.doesNotMatch(xml, /\/final-selection-test/);
     assert.doesNotMatch(xml, /<loc>https:\/\/dotvisionx\.com\/rug<\/loc>/);
     assert.match(xml, /<image:image><image:loc>https:\/\/cdn\.example\.com\/art\.jpg<\/image:loc>/);
     assert.match(xml, /prod-519|artwork-519/i);
+  });
+
+  it('canonicalizes legacy /dotgallery to / and /dotgallery/studio to /dotgallery/studio/exhibition', () => {
+    const legacyGallery = resolveSsrRoute({
+      requestUrl: '/dotgallery',
+      baseUrl: 'https://dotvisionx.com',
+      categories,
+      sellers,
+      products,
+      articles: [],
+    });
+    assert.equal(legacyGallery.statusCode, 200);
+    assert.equal(legacyGallery.canonicalPath, '/');
+    assert.equal(legacyGallery.routeKind, 'home');
+
+    const legacyStudio = resolveSsrRoute({
+      requestUrl: '/dotgallery/studio',
+      baseUrl: 'https://dotvisionx.com',
+      categories,
+      sellers,
+      products,
+      articles: [],
+    });
+    assert.equal(legacyStudio.statusCode, 200);
+    assert.equal(legacyStudio.canonicalPath, '/dotgallery/studio/exhibition');
   });
 
   it('returns real HTTP 404 with noindex for nonexistent products, suspended stores, missing articles, and unknown paths', () => {

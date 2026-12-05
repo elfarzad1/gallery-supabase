@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   BookOpen,
   Camera,
-  Compass,
   FileText,
   Grid2X2,
   Home,
@@ -20,7 +19,6 @@ import {
   Search,
   Sparkles,
   Store,
-  Trophy,
   UserRound,
   X,
 } from 'lucide-react';
@@ -33,11 +31,8 @@ import { subscribeMobileDockAction, type MobileDockAction } from '../utils/mobil
 import { resolveLanguageFromLocation, shouldHideGlobalDock } from '../utils/navigationState';
 
 const MAIN_LINKS = [
-  { path: '/', labelFa: 'صفحه نخست dotVisionX', labelEn: 'dotVisionX Home', icon: Home },
-  { path: '/dotgallery', labelFa: 'دات‌گالری · کاتالوگ آثار', labelEn: 'dotGallery · Catalog', icon: Store },
+  { path: '/', labelFa: 'صفحه نخست گالری', labelEn: 'Gallery Home', icon: Home },
   { path: '/dotgallery/artists', labelFa: 'هنرمندان و نگارخانه‌ها', labelEn: 'Artists & Galleries', icon: Sparkles },
-  { path: '/dotgallery/best-products', labelFa: 'آثار برگزیده', labelEn: 'Featured Artworks', icon: Trophy },
-  { path: '/dotgallery/studio', labelFa: 'استودیو سه‌بعدی و AR', labelEn: '3D & AR Studio', icon: Compass },
 ];
 
 const EXPERIENCE_LINKS = [
@@ -67,11 +62,9 @@ function getCurrentRouteLabel(
   if (pathname === '/return-policy' || pathname === '/return-policy/') return isFa ? 'شرایط مرجوعی و لغو' : 'Return Policy';
   if (pathname === '/blog' || pathname === '/blog/' || pathname.startsWith('/blog/')) return isFa ? 'مجله هنر' : 'Art Journal';
   if (pathname === '/artists' || pathname === '/artists/' || pathname === '/dotgallery/artists' || pathname === '/dotgallery/artists/') return isFa ? 'هنرمندان و نگارخانه‌ها' : 'Artists';
-  if (pathname === '/dotgallery' || pathname === '/dotgallery/' || pathname === '/decor' || pathname === '/decor/') return isFa ? 'دات‌گالری · کاتالوگ آثار' : 'dotGallery';
-  if (pathname.startsWith('/dotgallery/best-products') || pathname.startsWith('/decor/best-products')) return isFa ? 'آثار برگزیده' : 'Featured Art';
-  if (pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/' || pathname === '/decor/studio') return isFa ? 'استودیو سه‌بعدی و AR' : '3D & AR Studio';
+  if (pathname === '/' || pathname === '/dotgallery' || pathname === '/dotgallery/' || pathname === '/decor' || pathname === '/decor/') return isFa ? 'گالری هنر' : 'Gallery';
   if (pathname.startsWith('/cart')) return isFa ? 'سبد انتخاب آثار' : 'Selection Basket';
-  if (pathname.includes('/rug-expo') || pathname.includes('/studio/exhibition')) return isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition';
+  if (pathname.includes('/rug-expo') || pathname.includes('/studio/exhibition') || pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/' || pathname === '/decor/studio') return isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition';
   if (pathname.includes('/premade-decor') || pathname.includes('/studio/room')) return isFa ? 'چیدمان آماده' : 'Room Studio';
   if (pathname.includes('/final-selection-test') || pathname.includes('/studio/compare')) return isFa ? 'مقایسه آثار در فضا' : 'Compare Suite';
   const matchedCategory = categories.find(
@@ -612,8 +605,7 @@ export default function GlobalNavigation() {
                           const isActive =
                             item.path === '/'
                               ? pathname === '/'
-                              : pathname === item.path ||
-                                (item.path !== '/dotgallery' && pathname.startsWith(item.path));
+                              : pathname === item.path || pathname.startsWith(item.path);
                           return (
                             <a
                               key={item.path}

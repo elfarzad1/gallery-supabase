@@ -279,9 +279,7 @@ export function buildSitemapXml(input: BuildSitemapInput): string {
 
   const staticEntries = [
     { loc: `${cleanBase}/`, lastmod: fallbackIso, changefreq: 'daily', priority: '1.0', imageTag: buildSitemapImageTag(cleanBase, '/og-image.png', 'dotVisionX Art Gallery') },
-    { loc: `${cleanBase}/dotgallery`, lastmod: fallbackIso, changefreq: 'daily', priority: '0.95', imageTag: '' },
     { loc: `${cleanBase}/dotgallery/artists`, lastmod: fallbackIso, changefreq: 'daily', priority: '0.9', imageTag: '' },
-    { loc: `${cleanBase}/dotgallery/studio`, lastmod: fallbackIso, changefreq: 'weekly', priority: '0.85', imageTag: '' },
     { loc: `${cleanBase}/about`, lastmod: fallbackIso, changefreq: 'monthly', priority: '0.7', imageTag: '' },
     { loc: `${cleanBase}/contact`, lastmod: fallbackIso, changefreq: 'monthly', priority: '0.7', imageTag: '' },
     { loc: `${cleanBase}/terms`, lastmod: fallbackIso, changefreq: 'monthly', priority: '0.6', imageTag: '' },
@@ -596,22 +594,21 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
     });
   }
 
-  if (normalizedPath === '/dotgallery') {
-    const info = CATEGORY_SEO_DATA.decor;
+  if (normalizedPath === '/dotgallery' || normalizedPath === '/art-gallery') {
     return buildResult({
-      routeKind: 'gallery',
-      entityKey: 'path:/dotgallery',
-      canonicalPath: '/dotgallery',
-      title: isFa ? info.titleFa : info.titleEn,
-      description: isFa ? info.descFa : info.descEn,
+      routeKind: 'home',
+      entityKey: 'homepage',
+      canonicalPath: '/',
+      title: isFa ? defaultTitleFa : defaultTitleEn,
+      description: isFa ? defaultDescFa : defaultDescEn,
     });
   }
 
-  if (normalizedPath === '/dotgallery/artists' || normalizedPath === '/artists' || normalizedPath === '/art-gallery') {
+  if (normalizedPath === '/dotgallery/artists' || normalizedPath === '/artists') {
     return buildResult({
       routeKind: 'artists',
       entityKey: 'path:/dotgallery/artists',
-      canonicalPath: normalizedPath === '/art-gallery' ? '/dotgallery' : '/dotgallery/artists',
+      canonicalPath: '/dotgallery/artists',
       title: isFa ? 'هنرمندان و نگارخانه‌ها | گالری هنر dotVisionX' : 'Gallery Artists & Studios | dotVisionX',
       description: isFa
         ? 'معرفی هنرمندان معاصر، نگارخانه‌ها و کلکسیون‌های آثار هنری تاییدشده در dotVisionX.'
@@ -620,14 +617,13 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
   }
 
   if (normalizedPath === '/dotgallery/studio') {
+    const preset = CATEGORY_SEO_DATA['rug-expo'];
     return buildResult({
       routeKind: 'studio',
-      entityKey: 'path:/dotgallery/studio',
-      canonicalPath: '/dotgallery/studio',
-      title: isFa ? 'استودیو نمایش سه‌بعدی و واقعیت افزوده | dotVisionX' : '3D & AR Visualization Studio | dotVisionX',
-      description: isFa
-        ? 'مقایسه هم‌زمان آثار هنری، چیدمان در فضاهای دکور و بازدید از نمایشگاه سه‌بعدی dotVisionX.'
-        : 'Compare multiple artworks, test room decors, and explore 3D AR exhibition halls.',
+      entityKey: 'path:/dotgallery/studio/exhibition',
+      canonicalPath: '/dotgallery/studio/exhibition',
+      title: isFa ? preset?.titleFa || 'نمایشگاه ۳بعدی dotVisionX' : preset?.titleEn || '3D Exhibition | dotVisionX',
+      description: isFa ? preset?.descFa || defaultDescFa : preset?.descEn || defaultDescEn,
     });
   }
 
@@ -793,38 +789,6 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
     });
   }
 
-  // 3. Best products (/dotgallery/best-products/:category?)
-  const bestMatch = normalizedPath.match(/^\/dotgallery\/best-products(?:\/([^/]+))?$/);
-  if (bestMatch) {
-    const catSlug = bestMatch[1] || '';
-    if (catSlug && !isCatalogSlug(catSlug)) {
-      return buildResult({
-        statusCode: 404,
-        routeKind: 'not_found',
-        entityKey: 'not-found',
-        title: isFa ? '۴۰۴ — بخش برگزیده یافت نشد | dotVisionX' : '404 — Collection Not Found | dotVisionX',
-        description: isFa ? 'کالکشن مورد نظر وجود ندارد.' : 'Collection not found.',
-      });
-    }
-    const catDef = catSlug ? findCategory(catSlug) : null;
-    const catName = catDef ? (isFa ? catDef.nameFa : catDef.nameEn) : '';
-    return buildResult({
-      routeKind: 'category',
-      entityKey: catSlug ? `path:/dotgallery/best-products/${catSlug}` : 'path:/dotgallery/best-products',
-      canonicalPath: normalizedPath,
-      title: catName
-        ? isFa
-          ? `آثار برگزیده ${catName} | گالری dotVisionX`
-          : `Best ${catName} Artworks | dotVisionX`
-        : isFa
-        ? 'آثار برگزیده و پرامتیاز | گالری هنر dotVisionX'
-        : 'Featured & Top Rated Artworks | dotVisionX',
-      description: isFa
-        ? 'مجموعه برگزیده‌ترین آثار هنری گالری dotVisionX بر اساس نظر کیوریتورها و مجموعه‌داران.'
-        : 'Explore top-rated curated artworks on dotVisionX Art Gallery.',
-    });
-  }
-
   // 4. Product detail routes (/dotgallery/:store/:cat/:prod or /product/:id)
   const matchedProduct = resolveProductPath(normalizedPath, publicProducts, allSellers);
   const canonicalProdId = productIdFromPath(normalizedPath);
@@ -978,7 +942,6 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
       extraSchemas: [collectionSchema],
       breadcrumbs: [
         { name: isFa ? 'صفحه نخست' : 'Home', path: '/' },
-        { name: isFa ? 'دات‌گالری' : 'Dotgallery', path: '/dotgallery' },
         { name: catName, path: `/dotgallery/dotvisionx/${catSlug}` },
       ],
     });

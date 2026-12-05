@@ -431,7 +431,7 @@ export default function ProductSelectScreen({
       <div dir={isFa ? 'rtl' : 'ltr'} className={`min-h-[100dvh] ${isLight ? 'bg-[#F7F4EE] text-[#1C1B18]' : 'bg-[#141210] text-[#F7F4EE]'}`}>
         <header className={`sticky top-0 z-30 border-b px-4 py-3 backdrop-blur ${getScrollHeaderClass(isHeaderVisible)} ${isLight ? 'border-[#E2DBD0] bg-[#F7F4EE]/95' : 'border-[#2B2623] bg-[#141210]/95'}`}>
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <button type="button" onClick={onBack} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-current/20 px-3 sm:px-4 text-xs font-bold cursor-pointer">{isFa ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}<span className="hidden sm:inline">{isFa ? 'بازگشت به استودیو' : 'Back to studio'}</span><span className="sm:hidden">{isFa ? 'بازگشت' : 'Back'}</span></button>
+            <button type="button" onClick={onBack} className="flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-current/20 px-3 sm:px-4 text-xs font-bold cursor-pointer">{isFa ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}<span className="hidden sm:inline">{isFa ? 'بازگشت به گالری' : 'Back to gallery'}</span><span className="sm:hidden">{isFa ? 'بازگشت' : 'Back'}</span></button>
             <TopHeaderTools language={language} variant={isLight ? 'light' : 'dark'} onOpenCart={onOpenCart} />
           </div>
         </header>

@@ -24,7 +24,6 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import { Code } from 'lucide-react';
 import { resolveLanguageFromLocation } from './utils/navigationState';
 
-const CategorySelection = lazy(() => import('./components/CategorySelection'));
 const DashboardPanels = lazy(() => import('./components/DashboardPanels'));
 const ProductSelectScreen = lazy(() => import('./components/ProductSelectScreen'));
 const RugViewer = lazy(() => import('./components/RugViewer'));
@@ -35,7 +34,6 @@ const Select5RugsStep = lazy(() => import('./components/premadeDecor/Select5Rugs
 const SelectDecorSceneStep = lazy(() => import('./components/premadeDecor/SelectDecorSceneStep'));
 const PremadeDecorViewer = lazy(() => import('./components/premadeDecor/PremadeDecorViewer'));
 const CompanyProductsScreen = lazy(() => import('./components/CompanyProductsScreen'));
-const MarketplaceCatalog = lazy(() => import('./components/MarketplaceCatalog'));
 const CartPage = lazy(() => import('./components/CartPage'));
 const AboutPage = lazy(() => import('./components/AboutPage'));
 const ContactPage = lazy(() => import('./components/ContactPage'));
@@ -43,12 +41,9 @@ const BlogPage = lazy(() => import('./components/BlogPage'));
 const LegalPage = lazy(() => import('./components/LegalPage'));
 const AuthPortal = lazy(() => import('./components/AuthPortal'));
 const IframeEmbedModal = lazy(() => import('./components/IframeEmbedModal'));
-const ProductActionModal = lazy(() => import('./components/ProductDetailsPage'));
-const Gateway = lazy(() => import('./components/Gateway'));
+const ProductDetailsPage = lazy(() => import('./components/ProductDetailsPage'));
 const ArtGallery = lazy(() => import('./components/ArtGallery'));
 const ArtistProfile = lazy(() => import('./components/ArtGallery').then((m) => ({ default: m.ArtistProfile })));
-const DecorGateway = lazy(() => import('./components/DecorGateway'));
-const BestProducts = lazy(() => import('./components/BestProducts'));
 const FloatingChatWidget = lazy(() => import('./components/chat/FloatingChatWidget'));
 const NotFoundPage = lazy(() => import('./components/NotFoundPage'));
 
@@ -83,10 +78,13 @@ export default function App() {
     return ['category', 'productId', 'p', 'productName', 'slug', 'product', 'seller', 'brand', 'article'].some(key => params.has(key));
   };
   const isArtistsPath = (p: string) => /^\/(?:artists|dotgallery\/artists)\/?$/.test(p);
+  const isLegacyGalleryHubPath = (p: string) => /^\/(?:art-gallery|dotgallery|decor|dotkala)\/?$/.test(p);
   const isGalleryLandingLocation = () => {
     if (typeof window === 'undefined') return false;
     const p = window.location.pathname;
-    if (isArtistsPath(p) || /^\/art-gallery\/?$/.test(p)) return true;
+    if (isArtistsPath(p) || isLegacyGalleryHubPath(p)) {
+      return !hasEntityQuery(window.location.search);
+    }
     return (p === '/' || p === '/index.html') && !hasEntityQuery(window.location.search);
   };
   const isAdmin = user?.role === 'admin';
@@ -176,26 +174,9 @@ export default function App() {
   const [storeCategorySlug, setStoreCategorySlug] = useState<string | null>(null);
   const [selectionMode, setSelectionMode] = useState<'decor' | 'compare' | null>(null);
   const [selectionProducts, setSelectionProducts] = useState<any[]>([]);
-  const [selectionOrigin, setSelectionOrigin] = useState<{ product: any; store: boolean; category: Category | null; storeId: string | null } | null>(null);
-  const isGatewayLocation = () => {
-    const params = new URLSearchParams(window.location.search);
-    return (window.location.pathname === '/' || window.location.pathname === '/index.html') &&
-      !['category', 'productId', 'p', 'productName', 'slug', 'product', 'seller', 'brand'].some(key => params.has(key));
-  };
-  const [showGateway, setShowGateway] = useState(isGatewayLocation);
-  const isStoreLocation = () => {
-    const params = new URLSearchParams(window.location.search);
-    return (
-      window.location.pathname === '/dotgallery' ||
-      window.location.pathname === '/dotgallery/' ||
-      window.location.pathname === '/decor' ||
-      window.location.pathname === '/decor/'
-    ) && !['category', 'productId', 'p', 'productName', 'slug', 'product', 'seller', 'brand'].some(key => params.has(key));
-  };
-  const [showStore, setShowStore] = useState(isStoreLocation);
+  const [selectionOrigin, setSelectionOrigin] = useState<{ product: any; gallery: boolean; category: Category | null; storeId: string | null } | null>(null);
   const isCartLocation = () => typeof window !== 'undefined' && (window.location.pathname === '/cart' || window.location.pathname === '/cart/');
   const [showCart, setShowCart] = useState(isCartLocation);
-  const [bestCategory, setBestCategory] = useState<string | null>(() => { const match = window.location.pathname.match(/^\/(?:dotgallery|decor)\/best-products(?:\/([^/]+))?\/?$/); return match ? (match[1] || '') : null; });
   const [staticPage, setStaticPage] = useState<StaticPageRoute>(() => {
     if (typeof window === 'undefined') return null;
     const p = window.location.pathname;
@@ -223,12 +204,11 @@ export default function App() {
       const candidate = pool.find((item) => item.id === targetId);
       if (candidate && canViewProduct(candidate)) {
         setShowAccount(false);
-        setShowGateway(false);
         setNotFoundReason(null);
         window.history.pushState(
           {
             npvProductPage: true,
-            npvOrigin: { store: showStore, storeId, category: activeCategory, cart: showCart },
+            npvOrigin: { gallery: galleryRoute, storeId, category: activeCategory, cart: showCart },
           },
           '',
           productPath(candidate, allUserProfiles, allProducts)
@@ -238,7 +218,7 @@ export default function App() {
     };
     window.addEventListener('npv-open-product', handleOpenProductById);
     return () => window.removeEventListener('npv-open-product', handleOpenProductById);
-  }, [allProducts, products, allUserProfiles, showStore, storeId, activeCategory, showCart, isAdmin, isSeller, user, suspendedSellerIds]);
+  }, [allProducts, products, allUserProfiles, galleryRoute, storeId, activeCategory, showCart, isAdmin, isSeller, user, suspendedSellerIds]);
 
   const navigateToPath = (path: string) => {
     if (typeof window === 'undefined') return;
@@ -268,12 +248,12 @@ export default function App() {
       }
 
       if (navigationState?.npvSelection) {
-        const selected = navigationState.npvSelection as { mode: 'decor' | 'compare'; ids: string[]; originId: string; store: boolean; category: Category | null; storeId: string | null };
+        const selected = navigationState.npvSelection as { mode: 'decor' | 'compare'; ids: string[]; originId: string; gallery?: boolean; category: Category | null; storeId: string | null };
         const available = (allProducts.length ? allProducts : products).filter(canViewProduct);
         const origin = available.find(item => item.id === selected.originId);
         setSelectionMode(selected.mode);
         setSelectionProducts(selected.ids.map(id => available.find(item => item.id === id)).filter(Boolean));
-        if (origin) setSelectionOrigin({ product: origin, store: selected.store, category: selected.category, storeId: selected.storeId });
+        if (origin) setSelectionOrigin({ product: origin, gallery: Boolean(selected.gallery), category: selected.category, storeId: selected.storeId });
       } else {
         setSelectionMode(null);
       }
@@ -288,11 +268,9 @@ export default function App() {
         window.history.replaceState(window.history.state, '', target);
         setStaticPage('blog');
         setBlogArticleSlug(legacyArticleParam);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -303,11 +281,9 @@ export default function App() {
       if (pathname === '/about' || pathname === '/about/') {
         setStaticPage('about');
         setBlogArticleSlug(null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -316,11 +292,9 @@ export default function App() {
       if (pathname === '/contact' || pathname === '/contact/') {
         setStaticPage('contact');
         setBlogArticleSlug(null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -329,11 +303,9 @@ export default function App() {
       if (pathname === '/terms' || pathname === '/terms/') {
         setStaticPage('terms');
         setBlogArticleSlug(null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -342,11 +314,9 @@ export default function App() {
       if (pathname === '/privacy' || pathname === '/privacy/') {
         setStaticPage('privacy');
         setBlogArticleSlug(null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -355,11 +325,9 @@ export default function App() {
       if (pathname === '/return-policy' || pathname === '/return-policy/') {
         setStaticPage('return-policy');
         setBlogArticleSlug(null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -369,11 +337,9 @@ export default function App() {
       if (blogMatch) {
         setStaticPage('blog');
         setBlogArticleSlug(blogMatch[1] ? decodeURIComponent(blogMatch[1]) : null);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -382,15 +348,16 @@ export default function App() {
       setStaticPage(null);
       setBlogArticleSlug(null);
 
-      // 0b. Gallery landing & Artists directory (/dotgallery/artists, /artists, /art-gallery)
-      if (isArtistsPath(pathname) || /^\/art-gallery\/?$/.test(pathname)) {
+      // 0b. Gallery landing & Artists directory (/, /dotgallery/artists, /artists, legacy /dotgallery, /decor, /dotkala, /art-gallery)
+      if (isArtistsPath(pathname) || (isLegacyGalleryHubPath(pathname) && !hasEntityQuery(window.location.search))) {
         if (brandFilterRef.current) clearBrandFilterRef.current();
-        setShowGateway(false);
-        setShowStore(false);
+        if (isLegacyGalleryHubPath(pathname)) {
+          window.history.replaceState(window.history.state, '', '/' + window.location.search);
+        }
+        setGalleryRoute(true);
         setShowCart(false);
         setStoreId(null);
         setStoreCategorySlug(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -400,12 +367,10 @@ export default function App() {
       // 1. Cart & Dashboard routes (private / noindex)
       if (pathname === '/cart' || pathname === '/cart/') {
         if (brandFilterRef.current) clearBrandFilterRef.current();
+        setGalleryRoute(false);
         setShowCart(true);
-        setShowGateway(false);
-        setShowStore(false);
         setStoreId(null);
         setStoreCategorySlug(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -414,11 +379,9 @@ export default function App() {
       if (pathname === '/dashboard' || pathname === '/dashboard/') {
         if (brandFilterRef.current) clearBrandFilterRef.current();
         setShowCart(false);
-        setShowGateway(false);
-        setShowStore(true);
+        setGalleryRoute(true);
         setStoreId(null);
         setStoreCategorySlug(null);
-        setBestCategory(null);
         setActiveCategory(null);
         setShowSim(false);
         setActiveModalProduct(null);
@@ -431,29 +394,48 @@ export default function App() {
       }
       setShowCart(false);
 
-      // 2. Best products route
+      // 2. Removed /dotgallery/best-products legacy route -> redirect cleanly to category catalog or homepage
       const bestMatch = pathname.match(/^\/dotgallery\/best-products(?:\/([^/]+))?\/?$/);
-      setBestCategory(bestMatch ? (bestMatch[1] || '') : null);
       if (bestMatch) {
-        setShowGateway(false);
-        setShowStore(false);
+        const bestCatSlug = bestMatch[1] ? decodeURIComponent(bestMatch[1]) : '';
         setStoreId(null);
         setStoreCategorySlug(null);
-        setActiveCategory(null);
+        setShowSim(false);
+        setActiveModalProduct(null);
+        if (bestCatSlug && isCatalogSlug(bestCatSlug)) {
+          const target = `/dotgallery/dotvisionx/${encodeURIComponent(bestCatSlug)}`;
+          window.history.replaceState(window.history.state, '', target);
+          setGalleryRoute(false);
+          setActiveCategory(bestCatSlug as Category);
+        } else {
+          window.history.replaceState(window.history.state, '', '/');
+          setActiveCategory(null);
+          setGalleryRoute(true);
+        }
+        return;
+      }
+
+      // 2b. Standalone removed /dotgallery/studio hub -> forward directly to Virtual Exhibition Hall
+      if (pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/') {
+        if (brandFilterRef.current) clearBrandFilterRef.current();
+        window.history.replaceState(window.history.state, '', '/dotgallery/studio/exhibition');
+        setGalleryRoute(false);
+        setStoreId(null);
+        setStoreCategorySlug(null);
+        setActiveCategory('rug-expo');
         setShowSim(false);
         return;
       }
 
-      // 2b. Studio tool subroutes (/dotgallery/studio/compare | /room | /exhibition)
+      // 2c. Studio tool subroutes (/dotgallery/studio/compare | /room | /exhibition)
       const studioSubMatch = pathname.match(/^\/dotgallery\/studio\/([^/]+)\/?$/);
       if (studioSubMatch) {
         const mappedCat = studioSlugToCategory[decodeURIComponent(studioSubMatch[1]).toLowerCase()];
         if (mappedCat) {
           if (brandFilterRef.current) clearBrandFilterRef.current();
+          setGalleryRoute(false);
           setStoreId(null);
           setStoreCategorySlug(null);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(mappedCat);
           if (mappedCat === 'final-selection-test') {
             setFinalTestStep(navigationState?.npvStep === 'sim' ? 'sim' : 'gallery');
@@ -476,8 +458,7 @@ export default function App() {
             setShowSim(false);
           }
         } else if (!loading) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setStoreId(null);
           setActiveCategory(null);
           setNotFoundReason('page');
@@ -498,8 +479,7 @@ export default function App() {
         const product = candidate && canViewProduct(candidate) ? candidate : null;
         const origin = navigationState?.npvOrigin;
         if (origin) {
-          setShowGateway(false);
-          setShowStore(origin.store);
+          setGalleryRoute(Boolean(origin.gallery ?? origin.store));
           setStoreId(origin.storeId);
           setActiveCategory(origin.category);
           setShowSim(false);
@@ -510,14 +490,12 @@ export default function App() {
             window.history.replaceState(window.history.state, '', canonical);
           }
           if (!origin) {
-            setShowGateway(false);
-            setShowStore(false);
             setStoreId(null);
+            setGalleryRoute(true);
           }
           setActiveModalProduct(product);
         } else if (!loading) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setStoreId(null);
           setActiveModalProduct(null);
           setNotFoundReason('product');
@@ -526,12 +504,9 @@ export default function App() {
       }
       setActiveModalProduct(null);
 
-      // 4. Root gateway & Decor mall gateway & Studio
-      const gateway = isGatewayLocation();
-      setShowGateway(gateway);
-      const store = isStoreLocation();
-      setShowStore(store);
-      if (gateway || store || pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/') {
+      // 4. Root homepage
+      if ((pathname === '/' || pathname === '/index.html') && !hasEntityQuery(window.location.search)) {
+        setGalleryRoute(true);
         setStoreId(null);
         setActiveCategory(null);
         setShowSim(false);
@@ -544,9 +519,8 @@ export default function App() {
       if (motherCategory) {
         const catSlug = decodeURIComponent(motherCategory[1]);
         if (isCatalogSlug(catSlug)) {
+          setGalleryRoute(false);
           setStoreId(null);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(catSlug as Category);
           const simActive = params.get('view') === 'sim' || Boolean(navigationState?.npvSim);
           setShowSim(simActive);
@@ -555,9 +529,8 @@ export default function App() {
             setSelectedProductId(pid);
           }
         } else if (!loading) {
+          setGalleryRoute(false);
           setStoreId(null);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(null);
           setNotFoundReason('category');
         }
@@ -605,10 +578,9 @@ export default function App() {
           const rawCategorySeg = (newStoreMatch?.[2] || decorStoreOnlyMatch?.[2])
             ? decodeURIComponent(newStoreMatch?.[2] || decorStoreOnlyMatch?.[2] || '')
             : '';
+          setGalleryRoute(false);
           setStoreId(matchedSeller.uid);
           setStoreCategorySlug(rawCategorySeg && isCatalogSlug(rawCategorySeg) ? rawCategorySeg : null);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(null);
           setShowSim(false);
           if (newStoreMatch) {
@@ -617,10 +589,9 @@ export default function App() {
             if (pathname !== target) window.history.replaceState(window.history.state, '', target);
           }
         } else if (!loading) {
+          setGalleryRoute(false);
           setStoreId(null);
           setStoreCategorySlug(null);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(null);
           setNotFoundReason('store');
         }
@@ -652,12 +623,10 @@ export default function App() {
         );
         if (seller) {
           selectBrandRef.current(seller.displayName);
+          setGalleryRoute(false);
           setActiveCategory(pathSegments[0] as Category);
-          setShowGateway(false);
-          setShowStore(false);
         } else if (!loading) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setNotFoundReason('store');
         }
         return;
@@ -666,9 +635,8 @@ export default function App() {
       if (pathSegments.length === 1) {
         const seg = pathSegments[0];
         if (isKnownCategorySlug(seg)) {
+          setGalleryRoute(false);
           setActiveCategory(seg as Category);
-          setShowGateway(false);
-          setShowStore(false);
           if (seg === 'final-selection-test') {
             setFinalTestStep(navigationState?.npvStep === 'sim' ? 'sim' : 'gallery');
           }
@@ -752,8 +720,7 @@ export default function App() {
         const seller = foundProduct.sellerName || foundProduct.seller_name || targetSellerSlug;
         if (seller && selectBrandRef.current) selectBrandRef.current(seller);
 
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setActiveCategory(cat);
         if (params.get('view') === 'sim' || navigationState?.npvSim) {
           setShowSim(true);
@@ -765,8 +732,7 @@ export default function App() {
 
       // If explicit productId/productName query was given and product doesn't exist
       if ((prodIdParam || prodNameParam) && !loading) {
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setNotFoundReason('product');
         return;
       }
@@ -793,9 +759,8 @@ export default function App() {
 
         if (matchedProfile) {
           window.history.replaceState(window.history.state, '', storePath(matchedProfile, allUserProfiles));
+          setGalleryRoute(false);
           setStoreId(matchedProfile.uid);
-          setShowGateway(false);
-          setShowStore(false);
           setActiveCategory(null);
           setShowSim(false);
           return;
@@ -803,8 +768,7 @@ export default function App() {
 
         // If path has unmatched segments (not a real seller, category, or product)
         if (!loading && pathSegments.length >= 1) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setActiveCategory(null);
           setNotFoundReason('page');
         }
@@ -813,15 +777,13 @@ export default function App() {
 
       if (catParam) {
         if (isKnownCategorySlug(catParam)) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setActiveCategory(catParam);
           if (catParam === 'final-selection-test') {
             setFinalTestStep(navigationState?.npvStep === 'sim' ? 'sim' : 'gallery');
           }
         } else if (!loading) {
-          setShowGateway(false);
-          setShowStore(false);
+          setGalleryRoute(false);
           setNotFoundReason('category');
         }
         return;
@@ -829,8 +791,7 @@ export default function App() {
 
       // Any remaining unrecognized path -> 404
       if (!loading && pathSegments.length >= 1) {
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setActiveCategory(null);
         setNotFoundReason('page');
       }
@@ -845,7 +806,7 @@ export default function App() {
     if (typeof window === 'undefined' || window.location.hash) return;
     window.scrollTo({ top: 0, behavior: 'auto' });
     studioScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-  }, [showGateway, showStore, storeId, activeCategory, showSim, showCart, staticPage, notFoundReason, activeModalProduct?.id, premadeDecorStep, finalTestStep]);
+  }, [galleryRoute, storeId, activeCategory, showSim, showCart, staticPage, notFoundReason, activeModalProduct?.id, premadeDecorStep, finalTestStep]);
 
   const bgClass = theme === 'light' ? 'bg-[#F7F4EE]' : 'bg-[#121110]';
 
@@ -906,13 +867,13 @@ export default function App() {
     setShowCart(false);
     if (!cat) {
       if (brandFilter) clearBrandFilter();
-      window.history.pushState({ npvNavigation: true }, '', '/dotgallery');
-      setShowStore(true);
+      window.history.pushState({ npvNavigation: true }, '', '/');
+      setGalleryRoute(true);
       setActiveCategory(null);
       setShowSim(false);
       return;
     }
-    setShowStore(false);
+    setGalleryRoute(false);
     setActiveCategory(cat);
     setShowSim(false);
     setSelectedProductId('');
@@ -927,7 +888,7 @@ export default function App() {
     }
 
     if (typeof window !== 'undefined') {
-      const targetPath = cat ? categoryPathFor(cat) : '/dotgallery';
+      const targetPath = categoryPathFor(cat);
       if (window.location.pathname !== targetPath) {
         if (replace) window.history.replaceState({ ...window.history.state, category: cat }, '', targetPath);
         else window.history.pushState({ category: cat, npvNavigation: true }, '', targetPath);
@@ -936,7 +897,7 @@ export default function App() {
   };
 
   const openProductDetails = (product: any) => {
-    window.history.pushState({ npvProductPage: true, npvOrigin: { store: showStore, storeId, category: activeCategory, cart: showCart } }, '', productPath(product, allUserProfiles, allProducts));
+    window.history.pushState({ npvProductPage: true, npvOrigin: { gallery: galleryRoute, storeId, category: activeCategory, cart: showCart } }, '', productPath(product, allUserProfiles, allProducts));
     setActiveModalProduct(product);
   };
 
@@ -945,10 +906,11 @@ export default function App() {
     else if (showCart) {
       setActiveModalProduct(null);
     } else {
-      window.history.replaceState({}, '', '/dotgallery');
+      window.history.replaceState({}, '', '/');
       setActiveModalProduct(null);
       setActiveCategory(null);
-      setShowStore(true);
+      setStoreId(null);
+      setGalleryRoute(true);
     }
   };
 
@@ -956,10 +918,10 @@ export default function App() {
     if (window.location.pathname.startsWith('/product/') || productIdFromPath(window.location.pathname) || resolveProductPath(window.location.pathname, allProducts, allUserProfiles)) window.history.pushState({ npvNavigation: true }, '', path);
   };
 
-  // Launch handlers from ProductActionModal
+  // Launch handlers from ProductDetailsPage
   const handleLaunchAR = (prod: any) => {
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setSelectedProductId(prod.id);
@@ -973,22 +935,22 @@ export default function App() {
 
   const beginProductSelection = (prod: any, mode: 'decor' | 'compare') => {
     const category: Category = getEffectiveProductCategorySlug(prod, categories) || 'rug';
-    setSelectionOrigin({ product: prod, store: showStore, category: activeCategory, storeId });
+    setSelectionOrigin({ product: prod, gallery: galleryRoute, category: activeCategory, storeId });
+    setGalleryRoute(false);
     setStoreId(null);
     setShowCart(false);
     setSelectionProducts([prod]);
     setSelectionMode(mode);
     setActiveModalProduct(null);
-    setShowStore(false);
     setActiveCategory(category);
     setShowSim(false);
-    window.history.pushState({ npvNavigation: true, npvSelection: { mode, ids: [prod.id], originId: prod.id, store: showStore, category: activeCategory, storeId } }, '', categoryPathFor(category));
+    window.history.pushState({ npvNavigation: true, npvSelection: { mode, ids: [prod.id], originId: prod.id, gallery: galleryRoute, category: activeCategory, storeId } }, '', categoryPathFor(category));
   };
 
   const handleLaunchDecor = (prod: any, chooseMore = false) => {
     if (chooseMore) { beginProductSelection(prod, 'decor'); return; }
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setPremadeSelectedRugs([prod]);
@@ -1000,8 +962,8 @@ export default function App() {
   const handleLaunchDecorBatch = (prods: any[]) => {
     const selected = (Array.isArray(prods) ? prods : [prods]).filter(Boolean).slice(0, 5);
     if (selected.length === 0) return;
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setPremadeSelectedRugs(selected);
@@ -1012,8 +974,8 @@ export default function App() {
 
   const handleLaunchAtelier = (prod: any, chooseMore = false) => {
     if (chooseMore) { beginProductSelection(prod, 'compare'); return; }
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setPreselectedRugs([{ ...prod, nameFa: prod.nameFa || prod.titleFa, nameEn: prod.nameEn || prod.titleEn, customTextureUrl: prod.customTextureUrl || prod.imageUrl }]);
@@ -1032,8 +994,8 @@ export default function App() {
       nameEn: item.nameEn || item.titleEn,
       customTextureUrl: item.customTextureUrl || item.imageUrl,
     }));
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setPreselectedRugs(normalized);
@@ -1049,8 +1011,8 @@ export default function App() {
       openProductDetails(prod);
       return;
     }
+    setGalleryRoute(false);
     setStoreId(null);
-    setShowStore(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setSelectedProductId(prod.id);
@@ -1066,8 +1028,7 @@ export default function App() {
     if (!seller) return;
     if (brandFilter) clearBrandFilter();
     window.history.pushState({ npvNavigation: true, storeId: seller.uid }, '', storePath(seller, allUserProfiles));
-    setShowGateway(false);
-    setShowStore(false);
+    setGalleryRoute(false);
     setShowCart(false);
     setActiveModalProduct(null);
     setStoreId(seller.uid);
@@ -1081,8 +1042,7 @@ export default function App() {
       window.history.pushState({ npvNavigation: true }, '', '/cart');
     }
     setShowCart(true);
-    setShowGateway(false);
-    setShowStore(false);
+    setGalleryRoute(false);
     setStoreId(null);
     setActiveCategory(null);
     setShowSim(false);
@@ -1093,9 +1053,12 @@ export default function App() {
     if (window.history.state?.npvNavigation) {
       window.history.back();
     } else {
-      window.history.pushState({ npvNavigation: true }, '', '/dotgallery');
+      window.history.pushState({ npvNavigation: true }, '', '/');
       setShowCart(false);
-      setShowStore(true);
+      setStoreId(null);
+      setActiveCategory(null);
+      setShowSim(false);
+      setGalleryRoute(true);
     }
   };
 
@@ -1103,12 +1066,12 @@ export default function App() {
   const goBackToStore = () => {
     if (window.history.state?.npvNavigation) window.history.back();
     else {
-      window.history.replaceState({}, '', '/dotgallery');
+      window.history.replaceState({}, '', '/');
       setStoreId(null);
       setActiveCategory(null);
       setShowCart(false);
-      setShowStore(true);
-      setShowGateway(false);
+      setShowSim(false);
+      setGalleryRoute(true);
     }
   };
 
@@ -1125,8 +1088,7 @@ export default function App() {
       }}
       onLaunchSim={(category, presetId) => {
         setShowAccount(false);
-        setShowGateway(false);
-        setShowStore(false);
+        setGalleryRoute(false);
         setShowCart(false);
         setStoreId(null);
         setActiveCategory(category);
@@ -1176,10 +1138,10 @@ export default function App() {
       />
       <ErrorBoundary language={language}>
         <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری گالری...</div>}>
-          <ArtGallery products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => { if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod); else setGalleryPreview(prod); }} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio')} />
+          <ArtGallery products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => { if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod); else setGalleryPreview(prod); }} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio/exhibition')} />
         </Suspense>
       </ErrorBoundary>
-      {activeModalProduct && <Suspense fallback={null}><ProductActionModal isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setGalleryRoute(false); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setGalleryRoute(false); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setGalleryRoute(false); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setGalleryRoute(false); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setGalleryRoute(false); handleViewSellerBoutique(value); }} onOpenCart={() => { setGalleryRoute(false); openCartPage(); }} /></Suspense>}
+      {activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setGalleryRoute(false); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setGalleryRoute(false); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setGalleryRoute(false); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setGalleryRoute(false); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setGalleryRoute(false); handleViewSellerBoutique(value); }} onOpenCart={() => { setGalleryRoute(false); openCartPage(); }} /></Suspense>}
       {isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}
       <Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense>
     </>;
@@ -1223,47 +1185,6 @@ export default function App() {
     );
   }
 
-  if (bestCategory !== null) {
-    return <>
-      <SEO
-        language={language}
-        entityKey={activeProduct ? `product:${activeProduct.id}` : bestCategory ? `path:/dotgallery/best-products/${bestCategory}` : 'path:/dotgallery/best-products'}
-        title={
-          activeProduct
-            ? undefined
-            : language === 'fa'
-            ? 'آثار برگزیده و پرامتیاز | گالری هنر dotVisionX'
-            : 'Featured & Top Rated Artworks | dotVisionX'
-        }
-        description={
-          activeProduct
-            ? undefined
-            : language === 'fa'
-            ? 'مجموعه برگزیده‌ترین آثار هنری گالری dotVisionX بر اساس نظر کیوریتورها و مجموعه‌داران.'
-            : 'Explore top-rated curated artworks on dotVisionX Art Gallery.'
-        }
-        product={activeProduct}
-        categoryDef={activeProductCategoryDef}
-        price={activeSeoSourceProduct?.price ?? null}
-        priceInquiryOnly={Boolean(activeProductCategoryDef?.priceInquiryOnly)}
-        stockStatus={activeSeoSourceProduct?.stockStatus}
-        sellerName={activeSeoSourceProduct?.sellerName}
-        ratingStats={activeProductRatingStats}
-      />
-      <ErrorBoundary language={language}><Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}><BestProducts products={publicProducts} selectedCategory={bestCategory || null} onSelectCategory={category => { window.history.pushState({ npvNavigation: true }, '', `/dotgallery/best-products/${category}`); setBestCategory(category); }} onProduct={openProductDetails} onOpenCart={openCartPage} onBack={() => { const path = bestCategory ? '/dotgallery/best-products' : '/dotgallery'; window.history.replaceState({ npvNavigation: true }, '', path); setBestCategory(bestCategory ? '' : null); if (!bestCategory) setShowStore(true); }} /></Suspense></ErrorBoundary>
-      {activeModalProduct && <Suspense fallback={null}><ProductActionModal isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setBestCategory(null); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setBestCategory(null); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setBestCategory(null); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setBestCategory(null); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setBestCategory(null); handleViewSellerBoutique(value); }} onOpenCart={() => { setBestCategory(null); openCartPage(); }} /></Suspense>}
-      {isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}<Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense></>;
-  }
-
-  if (showGateway) {
-    return <ErrorBoundary language={language}><Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری...</div>}><Gateway onNavigate={navigateToPath} onEnterStore={() => {
-      window.history.pushState({ npvNavigation: true }, '', '/dotgallery');
-      setShowGateway(false);
-      setShowStore(true);
-      setShowCart(false);
-    }} /></Suspense></ErrorBoundary>;
-  }
-
   if (showCart) {
     return (
       <div className={`min-h-screen ${bgClass} ${theme === 'dark' ? 'dark' : ''}`}>
@@ -1293,7 +1214,7 @@ export default function App() {
         </ErrorBoundary>
         {activeModalProduct && (
           <Suspense fallback={null}>
-            <ProductActionModal
+            <ProductDetailsPage
               isOpen={true}
               onClose={closeProductDetails}
               product={activeModalProduct} onSelectProduct={setActiveModalProduct}
@@ -1313,80 +1234,6 @@ export default function App() {
         <Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense>
       </div>
     );
-  }
-
-  if (showStore) {
-    return <>
-      <SEO
-        category="decor"
-        language={language}
-        noIndex={isDashboardRoute}
-        entityKey={activeProduct ? `product:${activeProduct.id}` : 'path:/dotgallery'}
-        product={activeProduct}
-        categoryDef={activeProductCategoryDef}
-        price={activeSeoSourceProduct?.price ?? null}
-        priceInquiryOnly={Boolean(activeProductCategoryDef?.priceInquiryOnly)}
-        stockStatus={activeSeoSourceProduct?.stockStatus}
-        sellerName={activeSeoSourceProduct?.sellerName}
-        ratingStats={activeProductRatingStats}
-      />
-      <ErrorBoundary language={language}>
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری گالری...</div>}>
-          <DecorGateway
-            onNavigate={navigateToPath}
-            onOpenBestProducts={() => { window.history.pushState({ npvNavigation: true }, '', '/dotgallery/best-products'); setShowStore(false); setBestCategory(''); }}
-            onOpenAccount={() => setShowAccount(true)}
-            onOpenCart={openCartPage}
-            onSelectCategory={(category) => {
-              if (brandFilter) clearBrandFilter();
-              setShowStore(false);
-              setShowCart(false);
-              setActiveCategory(category);
-              setShowSim(false);
-              if (category === 'final-selection-test') setFinalTestStep('gallery');
-              if (category === 'premade-decor') {
-                setPremadeDecorStep('select-rugs');
-                setPremadeSelectedRugs([]);
-                setPremadeDecorScene(null);
-              }
-              window.history.pushState({ category, npvNavigation: true }, '', categoryPathFor(category));
-            }}
-            onSelectBrand={(name) => {
-              openStorefront(name);
-            }}
-            onOpenStudio={() => {
-              if (brandFilter) clearBrandFilter();
-              window.history.pushState({ npvNavigation: true }, '', '/dotgallery/studio');
-              setShowStore(false);
-              setShowCart(false);
-              setActiveCategory(null);
-              setShowSim(false);
-            }}
-            onOpenProduct={openProductDetails}
-          />
-        </Suspense>
-      </ErrorBoundary>
-      {activeModalProduct && (
-        <Suspense fallback={null}>
-          <ProductActionModal
-            isOpen={true}
-            onClose={closeProductDetails}
-            product={activeModalProduct} onSelectProduct={setActiveModalProduct}
-            language={language}
-            theme={theme}
-            onLaunchAR={handleLaunchAR}
-            onLaunchDecor={handleLaunchDecor}
-            onLaunchAtelier={handleLaunchAtelier}
-            onLaunch3DSim={handleLaunch3DSim}
-            onViewSellerBoutique={handleViewSellerBoutique}
-            onOpenCart={openCartPage}
-          />
-        </Suspense>
-      )}
-      {isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}
-      {accountPanel}
-      <Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense>
-    </>;
   }
 
   if (storeId) {
@@ -1436,7 +1283,7 @@ export default function App() {
       ) : (
         <NotFoundPage language={language} reason="store" onNavigate={navigateToPath} />
       )}
-    </Suspense></ErrorBoundary>{activeModalProduct && <Suspense fallback={null}><ProductActionModal isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} /></Suspense>}{isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}<Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense></>;
+    </Suspense></ErrorBoundary>{activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} /></Suspense>}{isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}<Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense></>;
   }
 
   return (
@@ -1451,7 +1298,7 @@ export default function App() {
         stockStatus={activeSeoSourceProduct?.stockStatus}
         sellerName={activeSeoSourceProduct?.sellerName}
         ratingStats={activeProductRatingStats}
-        entityKey={activeProduct ? `product:${activeProduct.id}` : activeCategory ? `category:${activeCategory}` : 'path:/dotgallery/studio'}
+        entityKey={activeProduct ? `product:${activeProduct.id}` : activeCategory ? `category:${activeCategory}` : 'homepage'}
         language={language} 
       />
 
@@ -1481,16 +1328,22 @@ export default function App() {
       <ErrorBoundary language={language}>
       <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">{language === 'fa' ? 'در حال آماده‌سازی...' : 'Loading...'}</div>}>
       {activeCategory === null ? (
-        <CategorySelection
-          onOpenAccount={() => setShowAccount(true)}
-          onOpenCart={openCartPage}
-          onSelectCategory={handleSelectCategory}
-          onOpenProductModal={openProductDetails}
-          onNavigate={navigateToPath}
-          language={language}
-          setLanguage={setLanguage}
-          theme={theme}
-          setTheme={setTheme}
+        <ArtGallery
+          products={publicProducts}
+          loading={loading}
+          artistsPage={false}
+          onHome={() => navigateToPath('/')}
+          onArtists={() => navigateToPath('/dotgallery/artists')}
+          onArtist={openStorefront}
+          onPreview={prod => {
+            if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod);
+            else setGalleryPreview(prod);
+          }}
+          onProduct={openProductDetails}
+          onAccount={() => user ? setShowAccount(true) : openAuthModal()}
+          onCart={openCartPage}
+          onSelectCategory={category => navigateToPath(categoryPathFor(category))}
+          onOpenStudio={() => navigateToPath('/dotgallery/studio/exhibition')}
         />
       ) : activeCategory === 'premade-decor' ? (
         premadeDecorStep === 'select-rugs' ? (
@@ -1582,7 +1435,7 @@ export default function App() {
               if (window.history.state?.npvSelection) {
                 window.history.back();
               } else {
-                setShowStore(selectionOrigin.store);
+                setGalleryRoute(selectionOrigin.gallery);
                 setStoreId(selectionOrigin.storeId);
                 setActiveCategory(selectionOrigin.category);
                 setActiveModalProduct(selectionOrigin.product);
@@ -1658,10 +1511,10 @@ export default function App() {
       </Suspense>
       </ErrorBoundary>
 
-      {/* Product Quick-Action & Visualization Studio Modal */}
+      {/* Product Details Page */}
       {activeModalProduct && (
         <Suspense fallback={null}>
-          <ProductActionModal
+          <ProductDetailsPage
             isOpen={true}
             onClose={closeProductDetails}
             product={activeModalProduct} onSelectProduct={setActiveModalProduct}

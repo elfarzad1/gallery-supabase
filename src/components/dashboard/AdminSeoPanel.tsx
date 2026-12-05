@@ -236,15 +236,15 @@ export default function AdminSeoPanel({
         `Sitemap: ${baseUrl}/sitemap.xml`,
       ].join('\n'),
       sitemapSummary: {
-        totalUrls: 7 + cats.length + activeStoresList.length + visible.length + magazineArticles.length,
-        staticUrls: 7,
+        totalUrls: 8 + cats.length + activeStoresList.length + visible.length + magazineArticles.length,
+        staticUrls: 8,
         categoryUrls: cats.length,
         storeUrls: activeStoresList.length,
         productUrls: visible.length,
         articleUrls: magazineArticles.length,
         sampleUrls: [
           { loc: `${baseUrl}/`, changefreq: 'daily', priority: '1.0' },
-          { loc: `${baseUrl}/dotgallery`, changefreq: 'daily', priority: '0.95' },
+          { loc: `${baseUrl}/dotgallery/artists`, changefreq: 'daily', priority: '0.9' },
           ...cats.slice(0, 6).map((c) => ({
             loc: `${baseUrl}/dotgallery/dotvisionx/${encodeURIComponent(c.slug)}`,
             changefreq: 'daily',
@@ -467,7 +467,7 @@ export default function AdminSeoPanel({
         return {
           title: isFa ? 'گالری یافت نشد' : 'Gallery not found',
           description: '',
-          url: `${cleanBase}/dotgallery`,
+          url: `${cleanBase}/dotgallery/artists`,
           schema: {},
           entityNameFa: '',
           entityNameEn: '',

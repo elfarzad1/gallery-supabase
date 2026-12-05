@@ -317,11 +317,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             <div className="flex items-center gap-2 shrink-0">
               <TopHeaderTools language={language} onOpenCart={onOpenCart} />
               <a
-                href="/dotgallery"
-                onClick={(e) => handleLinkClick('/dotgallery', e)}
+                href="/"
+                onClick={(e) => handleLinkClick('/', e)}
                 className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
               >
-                <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
+                <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
                 {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
               </a>
             </div>
@@ -490,11 +490,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
           <div className="flex items-center gap-2 shrink-0">
             <TopHeaderTools language={language} onOpenCart={onOpenCart} />
             <a
-              href="/dotgallery"
-              onClick={(e) => handleLinkClick('/dotgallery', e)}
+              href="/"
+              onClick={(e) => handleLinkClick('/', e)}
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
-              <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
+              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
               {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>

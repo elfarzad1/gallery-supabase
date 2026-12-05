@@ -132,7 +132,7 @@ export default function Select5RugsStep({
             }`}
           >
             {isFa ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
-            <span>{isFa ? 'بازگشت به استودیو' : 'Back to Studio'}</span>
+            <span>{isFa ? 'بازگشت به گالری' : 'Back to Gallery'}</span>
           </button>
 
           <div className="flex items-center gap-3">

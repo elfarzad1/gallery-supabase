@@ -333,7 +333,7 @@ export default function ARCamera({
     if (typeof window === 'undefined' || !mat) return '';
     const domain = window.location.origin;
 
-    if (mat.id === 'placeholder') return `${domain}/dotgallery`;
+    if (mat.id === 'placeholder') return `${domain}/`;
 
     const allProds = authContext?.allProducts?.length ? authContext.allProducts : (authContext?.products || []);
     const rawProduct = allProds.find((p: any) => p.id === mat.id);
@@ -353,7 +353,7 @@ export default function ARCamera({
     if (prodSlug) {
       return `${domain}/dotgallery/${sellerSlug}/${catSlug}/${prodSlug}`;
     }
-    return `${domain}/dotgallery/studio?productId=${encodeURIComponent(mat.id)}`;
+    return `${domain}/?productId=${encodeURIComponent(mat.id)}`;
   }, [authContext, category]);
 
   // Dynamically sync URL in browser bar to unique product URL

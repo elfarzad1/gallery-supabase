@@ -112,11 +112,11 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
           <div className="flex items-center gap-2 shrink-0">
             <TopHeaderTools language={language} onOpenCart={onOpenCart} />
             <a
-              href="/dotgallery"
-              onClick={(e) => handleLinkClick('/dotgallery', e)}
+              href="/"
+              onClick={(e) => handleLinkClick('/', e)}
               className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
-              <span>{isFa ? 'دات‌گالری' : 'Dotgallery'}</span>
+              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
               {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
             </a>
           </div>
@@ -253,12 +253,12 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
               <span>{isFa ? 'ارتباط با تیم کیوریشن' : 'Contact Curatorial Team'}</span>
             </a>
             <a
-              href="/dotgallery/studio"
-              onClick={(e) => handleLinkClick('/dotgallery/studio', e)}
+              href="/dotgallery/studio/exhibition"
+              onClick={(e) => handleLinkClick('/dotgallery/studio/exhibition', e)}
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#D6CEC1] bg-white px-5 py-2.5 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54]"
             >
               <Compass size={15} />
-              <span>{isFa ? 'ورود به استودیو' : 'Open Studio'}</span>
+              <span>{isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition'}</span>
             </a>
           </div>
         </section>
@@ -266,15 +266,15 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
         {/* Quick Links Row */}
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <a
-            href="/dotgallery"
-            onClick={(e) => handleLinkClick('/dotgallery', e)}
+            href="/"
+            onClick={(e) => handleLinkClick('/', e)}
             className="flex items-center justify-between rounded-2xl border border-[#E2DBD0] bg-white p-5 transition hover:border-[#9C7A54]"
           >
             <div className="flex items-center gap-3">
               <Store size={19} className="text-[#9C7A54]" />
               <div>
-                <p className="text-sm font-black text-[#1C1B18]">{isFa ? 'دات‌گالری · کاتالوگ آثار' : 'Dotgallery Catalog'}</p>
-                <p className="text-[11px] text-[#6E675F] mt-0.5">{isFa ? 'گشت‌وگذار در بخش‌ها و هنرمندان' : 'Browse wings & artists'}</p>
+                <p className="text-sm font-black text-[#1C1B18]">{isFa ? 'گالری آثار هنری' : 'Art Gallery'}</p>
+                <p className="text-[11px] text-[#6E675F] mt-0.5">{isFa ? 'گشت‌وگذار در بخش‌ها و هنرمندان' : 'Browse collections & artists'}</p>
               </div>
             </div>
             {isFa ? <ArrowUpLeft size={16} className="text-[#8A8177]" /> : <ArrowUpRight size={16} className="text-[#8A8177]" />}

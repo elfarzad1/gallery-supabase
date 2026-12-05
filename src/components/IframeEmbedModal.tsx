@@ -50,10 +50,10 @@ export default function IframeEmbedModal({ isOpen, onClose, language }: IframeEm
   } else if (targetView === 'expo') {
     iframeQuery += `&category=rug-expo&title=${encodeURIComponent('نمایشگاه-مجازی-و-گالری-هوشمند-3D')}`;
   } else if (targetView === 'catalog') {
-    iframeQuery += `&category=all-products&seller=${encodeURIComponent(createSlug(companyName))}`;
+    iframeQuery += `&seller=${encodeURIComponent(sellerId !== 'guest' ? sellerId : createSlug(companyName))}`;
   }
 
-  const directLink = `${domainUrl}/dotgallery?${iframeQuery}`;
+  const directLink = `${domainUrl}/?${iframeQuery}`;
 
   const embedCode = `<iframe 
   src="${directLink}" 

@@ -86,11 +86,11 @@ export default function NotFoundPage({
           </a>
 
           <a
-            href="/dotgallery"
-            onClick={(e) => handleLinkClick('/dotgallery', e)}
+            href="/"
+            onClick={(e) => handleLinkClick('/', e)}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
           >
-            <span>{isFa ? 'ورود به دات‌گالری' : 'Dotgallery'}</span>
+            <span>{isFa ? 'صفحه نخست گالری' : 'Home'}</span>
             {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
           </a>
         </div>
@@ -112,21 +112,21 @@ export default function NotFoundPage({
 
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <a
-              href="/dotgallery"
-              onClick={(e) => handleLinkClick('/dotgallery', e)}
+              href="/"
+              onClick={(e) => handleLinkClick('/', e)}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#2B2623] px-5 py-2.5 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
             >
-              <Store size={15} />
-              <span>{isFa ? 'دات‌گالری · کاتالوگ آثار' : 'Dotgallery'}</span>
+              <Home size={15} />
+              <span>{isFa ? 'صفحه نخست گالری' : 'Home'}</span>
             </a>
 
             <a
-              href="/"
-              onClick={(e) => handleLinkClick('/', e)}
+              href="/dotgallery/artists"
+              onClick={(e) => handleLinkClick('/dotgallery/artists', e)}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFEAE0] px-5 py-2.5 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54]"
             >
-              <Home size={15} />
-              <span>{isFa ? 'نخست گالری' : 'Home'}</span>
+              <Store size={15} />
+              <span>{isFa ? 'هنرمندان و نگارخانه‌ها' : 'Artists & Galleries'}</span>
             </a>
 
             <a
@@ -139,12 +139,12 @@ export default function NotFoundPage({
             </a>
 
             <a
-              href="/dotgallery/studio"
-              onClick={(e) => handleLinkClick('/dotgallery/studio', e)}
+              href="/dotgallery/studio/exhibition"
+              onClick={(e) => handleLinkClick('/dotgallery/studio/exhibition', e)}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E2DBD0] bg-white px-5 py-2.5 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54]"
             >
               <Compass size={15} />
-              <span>{isFa ? 'استودیو ۳بعدی' : '3D Studio'}</span>
+              <span>{isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition'}</span>
             </a>
           </div>
         </div>

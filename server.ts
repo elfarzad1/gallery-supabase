@@ -4789,12 +4789,10 @@ ${articleItems.join("\n")}
         seoScore: Number(a.seoScore || 0),
       }));
 
-      const staticUrlsCount = 10;
+      const staticUrlsCount = 8;
       const sampleUrls = [
         { loc: `${baseUrl}/`, changefreq: "daily", priority: "1.0" },
-        { loc: `${baseUrl}/dotgallery`, changefreq: "daily", priority: "0.95" },
         { loc: `${baseUrl}/dotgallery/artists`, changefreq: "daily", priority: "0.9" },
-        { loc: `${baseUrl}/dotgallery/studio`, changefreq: "weekly", priority: "0.85" },
         { loc: `${baseUrl}/blog`, changefreq: "daily", priority: "0.85" },
         ...activeCats.slice(0, 10).map((c) => ({
           loc: `${baseUrl}/dotgallery/dotvisionx/${encodeURIComponent(c.slug)}`,
@@ -5018,12 +5016,12 @@ ${articleItems.join("\n")}
       const normalizedKeywords = Array.isArray(parsed.keywordStrategy)
         ? parsed.keywordStrategy.map((kw: any) =>
             typeof kw === "string"
-              ? { keyword: kw, intent: "تجاری", volumeEstimate: "متوسط", targetPage: "/dotgallery" }
+              ? { keyword: kw, intent: "تجاری", volumeEstimate: "متوسط", targetPage: "/" }
               : {
                   keyword: String(kw.keyword || ""),
                   intent: String(kw.intent || "تجاری"),
                   volumeEstimate: String(kw.volumeEstimate || "متوسط"),
-                  targetPage: String(kw.targetPage || "/dotgallery"),
+                  targetPage: String(kw.targetPage || "/"),
                 }
           )
         : [];
