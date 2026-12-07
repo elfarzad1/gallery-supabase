@@ -2,6 +2,8 @@ import React from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Compass, Home, Store } from 'lucide-react';
 import { Language } from '../types';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { useAuth } from '../contexts/AuthContext';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 
 export type NotFoundReason = 'page' | 'product' | 'store' | 'category' | 'article';
@@ -18,6 +20,10 @@ export default function NotFoundPage({
   onNavigate,
 }: NotFoundPageProps) {
   const isFa = language === 'fa';
+  const { siteSettings } = useAuth();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
+  const brand = siteSettings.brand;
+  const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
 
   const copyMap: Record<NotFoundReason, { titleFa: string; descFa: string; titleEn: string; descEn: string }> = {
     page: {
@@ -77,12 +83,12 @@ export default function NotFoundPage({
             className="flex items-center gap-2.5 text-sm font-black"
           >
             <img
-              src={dotVisionXLogo}
-              alt="لوگوی گالری هنر dotVisionX"
+              src={activeLogo}
+              alt={isFa ? `لوگوی ${brand.nameFa}` : `${brand.nameEn} Logo`}
               referrerPolicy="no-referrer"
               className="h-10 w-10 rounded-full object-cover border border-[#E2DBD0]"
             />
-            <span>dotVisionX</span>
+            <span>{wordmark}</span>
           </a>
 
           <a

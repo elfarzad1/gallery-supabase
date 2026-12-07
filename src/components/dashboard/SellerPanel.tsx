@@ -1,5 +1,5 @@
 import { formatPriceInput, priceDigits } from '../../utils/priceInput';
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useContactMessages } from '../../contexts/ContactMessagesContext';
 import {
@@ -10,7 +10,13 @@ import {
   resolveProductOrderingRules,
 } from '../../utils/productCategories';
 import { ProductType, ProductItem, ProductSizeVariant, UserInteraction, ChatMessage, ProductStockStatus } from '../../types/database';
-import { getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import { getCuratedHashtagGroups, getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import {
+  analyzeImageFileDominantColors,
+  DetectedColorSwatch,
+  mergeDominantColorTags,
+} from '../../utils/colorPalette';
+import { CuratedHashtagGroupsPicker } from './CuratedHashtagGroupsPicker';
 import { formatFileSize } from '../../utils/imageCompressor';
 import {
   deleteImageFromStorage,
@@ -39,13 +45,18 @@ import {
   findDuplicateProductInStore,
   normalizeProductTitleKey,
 } from '../../utils/productTitleUniqueness';
-import { EditProductModal } from './EditProductModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
-import { LocalOrdersPanel } from './LocalOrdersPanel';
-import { SculptureUploadSection } from './SculptureUploadSection';
-import QuestionsManagementPanel from './QuestionsManagementPanel';
-import ReviewManagementPanel from '../ReviewManagementPanel';
 import ChatAttachmentImage from '../chat/ChatAttachmentImage';
+
+const EditProductModal = lazy(() => import('./EditProductModal'));
+const LocalOrdersPanel = lazy(() =>
+  import('./LocalOrdersPanel').then((mod) => ({ default: mod.LocalOrdersPanel }))
+);
+const SculptureUploadSection = lazy(() =>
+  import('./SculptureUploadSection').then((mod) => ({ default: mod.SculptureUploadSection }))
+);
+const QuestionsManagementPanel = lazy(() => import('./QuestionsManagementPanel'));
+const ReviewManagementPanel = lazy(() => import('../ReviewManagementPanel'));
 import {
   Upload,
   Layers,
@@ -636,6 +647,11 @@ export function SellerPanel({
     ? material
     : (singleValidMaterials[0]?.value || material);
 
+  const singleHashtagGroups = React.useMemo(
+    () => getCuratedHashtagGroups(category, activeSingleMaterial, categories),
+    [category, activeSingleMaterial, categories]
+  );
+
   const singlePredefinedTags = React.useMemo(
     () => getPredefinedTags(category, activeSingleMaterial, categories),
     [category, activeSingleMaterial, categories]
@@ -655,6 +671,7 @@ export function SellerPanel({
       .filter(Boolean)
   );
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [singleDetectedColors, setSingleDetectedColors] = useState<DetectedColorSwatch[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -663,11 +680,14 @@ export function SellerPanel({
     }
     if (lastSingleTagSyncKeyRef.current !== singleTagSyncKey) {
       lastSingleTagSyncKeyRef.current = singleTagSyncKey;
+      const baseDefaults = singlePredefinedTags
+        .slice(0, 4)
+        .map(resolveHashtagLabel)
+        .filter(Boolean);
       setSelectedTags(
-        singlePredefinedTags
-          .slice(0, 4)
-          .map(resolveHashtagLabel)
-          .filter(Boolean)
+        singleDetectedColors.length > 0
+          ? mergeDominantColorTags(baseDefaults, singleDetectedColors, isFa ? 'fa' : 'en')
+          : baseDefaults
       );
     }
   }, [activeSingleMaterial, material, singleTagSyncKey, singlePredefinedTags, isFa]);
@@ -692,6 +712,8 @@ export function SellerPanel({
     material: string;
     width: string;
     height: string;
+    color?: string;
+    detectedColors?: DetectedColorSwatch[];
     tags: string[];
     aspect?: number;
     status: BulkRowStatus;
@@ -744,6 +766,10 @@ export function SellerPanel({
   const bulkDefaultMaterial = React.useMemo(
     () => getMaterialsForCategory(bulkSharedCategory, categories)[0]?.value || 'carpet',
     [bulkSharedCategory, categories]
+  );
+  const bulkHashtagGroups = React.useMemo(
+    () => getCuratedHashtagGroups(bulkSharedCategory, bulkDefaultMaterial, categories),
+    [bulkSharedCategory, bulkDefaultMaterial, categories]
   );
   const bulkSuggestedTags = React.useMemo(
     () => getPredefinedTags(bulkSharedCategory, bulkDefaultMaterial, categories),
@@ -1043,6 +1069,19 @@ export function SellerPanel({
     }
   };
 
+  const applySingleFileColors = async (file: File) => {
+    try {
+      const result = await analyzeImageFileDominantColors(file);
+      setColor(result.primaryColorHex);
+      setSingleDetectedColors(result.colors);
+      if (result.colors.length > 0) {
+        setSelectedTags((prev) => mergeDominantColorTags(prev, result.colors, isFa ? 'fa' : 'en'));
+      }
+    } catch {
+      // non-blocking fallback if image cannot be decoded on canvas
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1050,9 +1089,10 @@ export function SellerPanel({
     setSelectedFile(file);
     setImageUrl('');
     setSinglePreviewObjectUrl(URL.createObjectURL(file));
+    void applySingleFileColors(file);
     showAppToast({
       type: 'info',
-      title: isFa ? 'پیش‌نمایش تصویر آماده شد.' : 'Image preview created.',
+      title: isFa ? 'پیش‌نمایش تصویر و تشخیص خودکار ۲ رنگ غالب آماده شد.' : 'Preview ready with 2-color palette detection.',
     });
     e.target.value = '';
   };
@@ -1065,9 +1105,10 @@ export function SellerPanel({
     setSelectedFile(file);
     setImageUrl('');
     setSinglePreviewObjectUrl(URL.createObjectURL(file));
+    void applySingleFileColors(file);
     showAppToast({
       type: 'info',
-      title: isFa ? 'پیش‌نمایش تصویر آماده شد.' : 'Image preview created.',
+      title: isFa ? 'پیش‌نمایش تصویر و تشخیص خودکار ۲ رنگ غالب آماده شد.' : 'Preview ready with 2-color palette detection.',
     });
   };
 
@@ -1165,6 +1206,8 @@ export function SellerPanel({
         const previewUrl = URL.createObjectURL(file);
         let aspect: number | undefined;
         let calculatedH = defaultBase === 'rug' || defaultBase === 'table-rug' ? 220 : 60;
+        let detectedColorHex = '#8C9094';
+        let detectedColors: DetectedColorSwatch[] = [];
 
         try {
           await new Promise<void>((resolve) => {
@@ -1183,7 +1226,15 @@ export function SellerPanel({
           // keep default dimensions
         }
 
-        return { file, previewUrl, aspect, calculatedH };
+        try {
+          const paletteResult = await analyzeImageFileDominantColors(file);
+          detectedColorHex = paletteResult.primaryColorHex;
+          detectedColors = paletteResult.colors;
+        } catch {
+          // fallback neutral palette
+        }
+
+        return { file, previewUrl, aspect, calculatedH, detectedColorHex, detectedColors };
       })
     );
 
@@ -1220,6 +1271,11 @@ export function SellerPanel({
       });
       nextNumber = uniqueTitles.nextNumber;
 
+      const rowTags =
+        item.detectedColors.length > 0
+          ? mergeDominantColorTags(starterTagsBase, item.detectedColors, isFa ? 'fa' : 'en')
+          : [...starterTagsBase];
+
       return {
         id: `bulk-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
         file: item.file,
@@ -1231,7 +1287,9 @@ export function SellerPanel({
         material: defaultMat,
         width: String(defaultW),
         height: String(item.calculatedH),
-        tags: [...starterTagsBase],
+        color: item.detectedColorHex,
+        detectedColors: item.detectedColors,
+        tags: rowTags,
         aspect: item.aspect,
         status: 'pending' as const,
         progress: 0,
@@ -1399,6 +1457,7 @@ export function SellerPanel({
       setSingleSizeVariants([]);
       setSinglePreviewObjectUrl(null);
       setSelectedFile(null);
+      setSingleDetectedColors([]);
       notifyFeedback(
         wasAutoCompressed
           ? isFa
@@ -1675,7 +1734,7 @@ export function SellerPanel({
                 .filter((tag) => Boolean(tag) && !tag.startsWith('collection:'))
             )
           );
-          const tags =
+          const baseRowTags =
             cleanedTags.length > 0
               ? cleanedTags
               : bulkHashtagMode === 'individual'
@@ -1684,6 +1743,10 @@ export function SellerPanel({
                   .slice(0, 4)
                   .map((t) => (isFa ? t.fa : t.en))
                   .filter((tag) => !tag.startsWith('collection:'));
+          const tags =
+            row.detectedColors && row.detectedColors.length > 0
+              ? mergeDominantColorTags(baseRowTags, row.detectedColors, isFa ? 'fa' : 'en')
+              : baseRowTags;
 
           await onAdd({
             titleFa: row.titleFa.trim(),
@@ -1695,7 +1758,7 @@ export function SellerPanel({
             category: resolveBaseType(bulkSharedCategory, categories) as ProductType,
             categorySlug: bulkSharedCategory,
             collectionId: bulkSharedCollectionId || null,
-            color: '#ffffff',
+            color: row.color || '#8C9094',
             material: row.material,
             tags,
             hasNudity: false,
@@ -1896,21 +1959,27 @@ export function SellerPanel({
             </div>
           </div>
 
-          {catalogSubTab === 'orders' && <LocalOrdersPanel isFa={isFa} />}
+          {catalogSubTab === 'orders' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <LocalOrdersPanel isFa={isFa} />
+            </Suspense>
+          )}
 
           {catalogSubTab === 'sculpture-upload' && (
-            <SculptureUploadSection
-              isFa={isFa}
-              user={user}
-              categories={categories}
-              products={products}
-              collections={myCollections}
-              onAdd={onAdd}
-              onRefreshPermission={refreshCurrentUser}
-              onGoToProducts={() => setCatalogSubTab('products')}
-              onGoToCollections={() => setCatalogSubTab('collections')}
-              notifyFeedback={notifyFeedback}
-            />
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <SculptureUploadSection
+                isFa={isFa}
+                user={user}
+                categories={categories}
+                products={products}
+                collections={myCollections}
+                onAdd={onAdd}
+                onRefreshPermission={refreshCurrentUser}
+                onGoToProducts={() => setCatalogSubTab('products')}
+                onGoToCollections={() => setCatalogSubTab('collections')}
+                notifyFeedback={notifyFeedback}
+              />
+            </Suspense>
           )}
 
           {feedback && (
@@ -3618,35 +3687,21 @@ export function SellerPanel({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-2">
+                  <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-2.5">
                     <span className="text-xs font-bold text-[#1C1B18] block">
-                      {isFa ? 'انتخاب برچسب‌های متریال و سبک:' : 'Select style hashtags:'}
+                      {isFa ? 'برچسب‌های مکتب هنری، ابزار خلق اثر و رنگ:' : 'Art Movement, Tools & Color Tags:'}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {singlePredefinedTags.map((tag, idx) => {
-                        const tagVal = resolveHashtagLabel(tag);
-                        if (!tagVal) return null;
-                        const isSelected = selectedTags.includes(tagVal);
-                        return (
-                          <button
-                            key={`${tag.en}-${tag.fa}-${idx}`}
-                            type="button"
-                            onClick={() => {
-                              setSelectedTags((prev) =>
-                                isSelected ? prev.filter((t) => t !== tagVal) : [...prev, tagVal]
-                              );
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                                : 'bg-white text-[#6E675F] border-[#E2DBD0] hover:text-[#1C1B18]'
-                            }`}
-                          >
-                            #{tagVal}
-                          </button>
+                    <CuratedHashtagGroupsPicker
+                      isFa={isFa}
+                      groups={singleHashtagGroups}
+                      selectedTags={selectedTags}
+                      detectedColors={singleDetectedColors}
+                      onToggleTag={(tagVal) => {
+                        setSelectedTags((prev) =>
+                          prev.includes(tagVal) ? prev.filter((t) => t !== tagVal) : [...prev, tagVal]
                         );
-                      })}
-                    </div>
+                      }}
+                    />
                   </div>
 
                   <button
@@ -3830,57 +3885,50 @@ export function SellerPanel({
 
                       {bulkHashtagMode === 'shared' ? (
                         <div className="space-y-2.5 pt-1 border-t border-[#E2DBD0]">
-                          <div className="flex flex-wrap gap-1.5">
-                            {bulkSuggestedTags.map((tag, idx) => {
-                              const tagVal = resolveHashtagLabel(tag);
-                              if (!tagVal) return null;
-                              const isSelected = bulkSharedTags.some(
-                                (t) => t.toLowerCase() === tagVal.toLowerCase()
-                              );
-                              return (
-                                <button
-                                  key={`${tag.en}-${tag.fa}-${idx}`}
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() =>
-                                    handleBulkSharedTagsUpdate((prev) =>
-                                      isSelected
-                                        ? prev.filter((t) => t.toLowerCase() !== tagVal.toLowerCase())
-                                        : [...prev, tagVal]
-                                    )
-                                  }
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                                      : 'bg-[#F7F4EE] text-[#6E675F] border-[#E2DBD0] hover:border-[#9C7A54]'
-                                  }`}
-                                >
-                                  #{tagVal}
-                                </button>
-                              );
-                            })}
-                            {bulkSharedTags
-                              .filter(
-                                (custom) =>
-                                  !bulkSuggestedTags.some(
-                                    (s) => resolveHashtagLabel(s).toLowerCase() === custom.toLowerCase()
-                                  )
+                          <CuratedHashtagGroupsPicker
+                            isFa={isFa}
+                            compact
+                            disabled={submitting}
+                            groups={bulkHashtagGroups}
+                            selectedTags={bulkSharedTags}
+                            onToggleTag={(tagVal) =>
+                              handleBulkSharedTagsUpdate((prev) =>
+                                prev.some((t) => t.toLowerCase() === tagVal.toLowerCase())
+                                  ? prev.filter((t) => t.toLowerCase() !== tagVal.toLowerCase())
+                                  : [...prev, tagVal]
                               )
-                              .map((custom) => (
-                                <button
-                                  key={custom}
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() =>
-                                    handleBulkSharedTagsUpdate((prev) => prev.filter((t) => t !== custom))
-                                  }
-                                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-[#2B2623] text-white border-[#2B2623] flex items-center gap-1 cursor-pointer"
-                                >
-                                  <span>#{custom}</span>
-                                  <X className="w-3 h-3" />
-                                </button>
-                              ))}
-                          </div>
+                            }
+                          />
+                          {bulkSharedTags.some(
+                            (custom) =>
+                              !bulkSuggestedTags.some(
+                                (s) => resolveHashtagLabel(s).toLowerCase() === custom.toLowerCase()
+                              )
+                          ) && (
+                            <div className="flex flex-wrap gap-1.5">
+                              {bulkSharedTags
+                                .filter(
+                                  (custom) =>
+                                    !bulkSuggestedTags.some(
+                                      (s) => resolveHashtagLabel(s).toLowerCase() === custom.toLowerCase()
+                                    )
+                                )
+                                .map((custom) => (
+                                  <button
+                                    key={custom}
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() =>
+                                      handleBulkSharedTagsUpdate((prev) => prev.filter((t) => t !== custom))
+                                    }
+                                    className="px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-[#2B2623] text-white border-[#2B2623] flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <span>#{custom}</span>
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                ))}
+                            </div>
+                          )}
 
                           <div className="flex flex-wrap gap-2">
                             <input
@@ -4339,86 +4387,106 @@ export function SellerPanel({
                                       </div>
 
                                       {bulkHashtagMode === 'shared' ? (
-                                        <div className="flex flex-wrap gap-1">
-                                          {bulkSharedTags.length > 0 ? (
-                                            bulkSharedTags.map((tag) => (
-                                              <span
-                                                key={tag}
-                                                className="px-2 py-0.5 rounded-md bg-[#EFE5D8] border border-[#E2DBD0] text-[10px] font-bold text-[#2F684E]"
-                                              >
-                                                #{tag}
-                                              </span>
-                                            ))
-                                          ) : (
-                                            <span className="text-[10px] text-[#8A8177]">
-                                              {isFa ? 'بدون هشتگ مشترک (از تنظیمات بالا انتخاب کنید)' : 'No shared hashtags'}
-                                            </span>
+                                        <div className="space-y-1.5">
+                                          {row.detectedColors && row.detectedColors.length > 0 && (
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              {row.detectedColors.map((sw) => (
+                                                <span
+                                                  key={sw.id}
+                                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-[#E2DBD0] text-[10px] font-bold text-[#4E4841]"
+                                                >
+                                                  <span
+                                                    className="w-2.5 h-2.5 rounded-sm border border-black/20"
+                                                    style={{ backgroundColor: sw.hex }}
+                                                  />
+                                                  <span>#{isFa ? sw.tagFa : sw.tagEn}</span>
+                                                </span>
+                                              ))}
+                                            </div>
                                           )}
+                                          <div className="flex flex-wrap gap-1">
+                                            {bulkSharedTags.length > 0 ? (
+                                              bulkSharedTags.map((tag) => (
+                                                <span
+                                                  key={tag}
+                                                  className="px-2 py-0.5 rounded-md bg-[#EFE5D8] border border-[#E2DBD0] text-[10px] font-bold text-[#2F684E]"
+                                                >
+                                                  #{tag}
+                                                </span>
+                                              ))
+                                            ) : (
+                                              <span className="text-[10px] text-[#8A8177]">
+                                                {isFa ? 'بدون هشتگ مشترک (از تنظیمات بالا انتخاب کنید)' : 'No shared hashtags'}
+                                              </span>
+                                            )}
+                                          </div>
                                         </div>
                                       ) : (
                                         <div className="space-y-2">
-                                          <div className="flex flex-wrap gap-1">
-                                            {(() => {
-                                              const suggested = getPredefinedTags(
-                                                bulkSharedCategory,
-                                                row.material,
-                                                categories
-                                              );
-                                              const customTags = row.tags.filter(
-                                                (rt) =>
-                                                  !suggested.some(
-                                                    (s) => resolveHashtagLabel(s).toLowerCase() === rt.toLowerCase()
-                                                  )
-                                              );
-                                              return (
-                                                <>
-                                                  {suggested.map((tag, tagIdx) => {
-                                                    const tagVal = resolveHashtagLabel(tag);
-                                                    if (!tagVal) return null;
+                                          {(() => {
+                                            const rowGroups = getCuratedHashtagGroups(
+                                              bulkSharedCategory,
+                                              row.material,
+                                              categories
+                                            );
+                                            const suggested = getPredefinedTags(
+                                              bulkSharedCategory,
+                                              row.material,
+                                              categories
+                                            );
+                                            const customTags = row.tags.filter(
+                                              (rt) =>
+                                                !suggested.some(
+                                                  (s) => resolveHashtagLabel(s).toLowerCase() === rt.toLowerCase()
+                                                ) &&
+                                                !(row.detectedColors || []).some(
+                                                  (dc) =>
+                                                    dc.tagFa.toLowerCase() === rt.toLowerCase() ||
+                                                    dc.tagEn.toLowerCase() === rt.toLowerCase()
+                                                )
+                                            );
+                                            return (
+                                              <>
+                                                <CuratedHashtagGroupsPicker
+                                                  isFa={isFa}
+                                                  compact
+                                                  disabled={lockRowInputs}
+                                                  groups={rowGroups}
+                                                  selectedTags={row.tags}
+                                                  detectedColors={row.detectedColors}
+                                                  onToggleTag={(tagVal) => {
                                                     const isSelected = row.tags.some(
                                                       (t) => t.toLowerCase() === tagVal.toLowerCase()
                                                     );
-                                                    return (
+                                                    const nextTags = isSelected
+                                                      ? row.tags.filter((t) => t.toLowerCase() !== tagVal.toLowerCase())
+                                                      : [...row.tags, tagVal];
+                                                    updateBulkRow(row.id, { tags: nextTags });
+                                                  }}
+                                                />
+                                                {customTags.length > 0 && (
+                                                  <div className="flex flex-wrap gap-1">
+                                                    {customTags.map((custom) => (
                                                       <button
-                                                        key={`${row.id}-${tag.en}-${tag.fa}-${tagIdx}`}
+                                                        key={`${row.id}-${custom}`}
                                                         type="button"
                                                         disabled={lockRowInputs}
-                                                        onClick={() => {
-                                                          const nextTags = isSelected
-                                                            ? row.tags.filter((t) => t.toLowerCase() !== tagVal.toLowerCase())
-                                                            : [...row.tags, tagVal];
-                                                          updateBulkRow(row.id, { tags: nextTags });
-                                                        }}
-                                                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer disabled:opacity-50 ${
-                                                          isSelected
-                                                            ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                                                            : 'bg-[#F7F4EE] text-[#6E675F] border-[#E2DBD0] hover:border-[#9C7A54]'
-                                                        }`}
+                                                        onClick={() =>
+                                                          updateBulkRow(row.id, {
+                                                            tags: row.tags.filter((t) => t !== custom),
+                                                          })
+                                                        }
+                                                        className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-[#2B2623] text-white border-[#2B2623] flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                                       >
-                                                        #{tagVal}
+                                                        <span>#{custom}</span>
+                                                        {!lockRowInputs && <X className="w-2.5 h-2.5" />}
                                                       </button>
-                                                    );
-                                                  })}
-                                                  {customTags.map((custom) => (
-                                                    <button
-                                                      key={`${row.id}-${custom}`}
-                                                      type="button"
-                                                      disabled={lockRowInputs}
-                                                      onClick={() =>
-                                                        updateBulkRow(row.id, {
-                                                          tags: row.tags.filter((t) => t !== custom),
-                                                        })
-                                                      }
-                                                      className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-[#2B2623] text-white border-[#2B2623] flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                                    >
-                                                      <span>#{custom}</span>
-                                                      {!lockRowInputs && <X className="w-2.5 h-2.5" />}
-                                                    </button>
-                                                  ))}
-                                                </>
-                                              );
-                                            })()}
-                                          </div>
+                                                    ))}
+                                                  </div>
+                                                )}
+                                              </>
+                                            );
+                                          })()}
 
                                           {!lockRowInputs && (
                                             <div className="flex gap-1.5">
@@ -5170,16 +5238,25 @@ export function SellerPanel({
           )}
 
           {/* SUB-TAB 2C: SELLER PRODUCT REVIEWS */}
-          {commsSubTab === 'reviews' && <ReviewManagementPanel language={isFa ? 'fa' : 'en'} />}
+          {commsSubTab === 'reviews' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <ReviewManagementPanel language={isFa ? 'fa' : 'en'} />
+            </Suspense>
+          )}
 
           {/* SUB-TAB 2D: SELLER CUSTOMER Q&A */}
-          {commsSubTab === 'questions' && <QuestionsManagementPanel isFa={isFa} />}
+          {commsSubTab === 'questions' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <QuestionsManagementPanel isFa={isFa} />
+            </Suspense>
+          )}
         </div>
       )}
 
       {/* Edit Product Modal */}
       {editingProduct && (
-        <EditProductModal
+        <Suspense fallback={null}>
+          <EditProductModal
           product={editingProduct}
           requirePrice
           lockApprovedImage
@@ -5216,6 +5293,7 @@ export function SellerPanel({
             }
           }}
         />
+        </Suspense>
       )}
 
       {/* Confirm Delete Modal */}

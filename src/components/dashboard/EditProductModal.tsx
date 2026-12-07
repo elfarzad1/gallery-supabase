@@ -13,7 +13,14 @@ import {
   getRenewalRemainingDays,
   isRenewableExpired,
 } from '../../utils/productVisibility';
-import { getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import { getCuratedHashtagGroups, getMaterialsForCategory } from '../../utils/hashtagHelper';
+import {
+  analyzeImageFileDominantColors,
+  analyzeImageUrlDominantColors,
+  DetectedColorSwatch,
+  mergeDominantColorTags,
+} from '../../utils/colorPalette';
+import { CuratedHashtagGroupsPicker } from './CuratedHashtagGroupsPicker';
 import { translateText } from '../../utils/translationHelper';
 import {
   formatGlbSizeMb,
@@ -116,7 +123,9 @@ export function EditProductModal({
   const isSculpture = resolveBaseType(categorySlug, categories) === 'sculpture';
   const supportsSizeVariants = Boolean(selectedCategoryDef?.hasSizeVariants) || sizeVariants.length > 0;
   const availableMaterials = getMaterialsForCategory(categorySlug, categories);
-  const suggestedHashtags = getPredefinedTags(categorySlug, material, categories);
+  const curatedGroups = getCuratedHashtagGroups(categorySlug, material, categories);
+  const [detectedColors, setDetectedColors] = useState<DetectedColorSwatch[]>([]);
+  const [analyzingColors, setAnalyzingColors] = useState(false);
 
   useEffect(() => {
     if (isSculpture || glbFileUrl) {
@@ -181,6 +190,42 @@ export function EditProductModal({
   const isImageLocked =
     (lockApprovedImage ?? (user?.role !== 'admin')) && product.approved !== false;
 
+  const applyDetectedColors = (primaryHex: string, swatches: DetectedColorSwatch[]) => {
+    setColor(primaryHex);
+    setDetectedColors(swatches);
+    if (swatches.length > 0) {
+      setTagsInput((prevInput) => {
+        const current = prevInput
+          .split(/[,،]+/)
+          .map((t) => t.trim().replace(/^#/, ''))
+          .filter(Boolean);
+        return mergeDominantColorTags(current, swatches, isFa ? 'fa' : 'en').join(', ');
+      });
+    }
+  };
+
+  const handleAnalyzeExistingImageColors = async () => {
+    if (!imageUrl || analyzingColors) return;
+    setAnalyzingColors(true);
+    try {
+      const res = await analyzeImageUrlDominantColors(imageUrl);
+      applyDetectedColors(res.primaryColorHex, res.colors);
+      setStatusMsg(
+        isFa
+          ? '۲ رنگ غالب کل اثر با پالت ۱۴ رنگ نرمال‌سازی و در هشتگ‌ها ثبت شد.'
+          : 'Extracted top 2 normalized colors and updated tags.'
+      );
+    } catch {
+      setStatusMsg(
+        isFa
+          ? 'دسترسی مستقیم مرورگر به پیکسل‌های این آدرس خارجی محدود است؛ تصویر را مجدداً آپلود کنید.'
+          : 'Could not read pixels from external URL due to CORS; upload the file directly.'
+      );
+    } finally {
+      setAnalyzingColors(false);
+    }
+  };
+
   const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (isImageLocked) return;
     const file = e.target.files?.[0];
@@ -190,6 +235,9 @@ export function EditProductModal({
       const exceededCeiling = file.size > maxBytes;
       try {
         setUploadingImage(true);
+        analyzeImageFileDominantColors(file)
+          .then((res) => applyDetectedColors(res.primaryColorHex, res.colors))
+          .catch(() => {});
         setStatusMsg(
           exceededCeiling
             ? isFa
@@ -211,7 +259,7 @@ export function EditProductModal({
           setStatusMsg(notice);
           showAppToast({ type: 'info', title: isFa ? 'بهینه‌سازی خودکار تصویر' : 'Image Auto-Optimized', message: notice });
         } else {
-          setStatusMsg(isFa ? 'تصویر با موفقیت ذخیره شد!' : 'Image uploaded successfully!');
+          setStatusMsg(isFa ? 'تصویر و ۲ رنگ غالب با موفقیت ذخیره شد!' : 'Image & dominant colors saved!');
         }
       } catch (err: any) {
         setStatusMsg(err?.message || (isFa ? 'خطا در آپلود تصویر' : 'Error uploading image'));
@@ -853,7 +901,7 @@ export function EditProductModal({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#C4A47C]">
                   <Box className="w-4 h-4" />
-                  <span>{isFa ? 'مدل سه‌بعدی مجسمه (GLB) برای واقعیت افزوده' : '3D Sculpture Model (.glb) for AR'}</span>
+                  <span>{isFa ? 'مدل سه‌بعدی مجسمه (GLB) برای مشاهده در فضا' : '3D Sculpture Model (.glb) for Live Space'}</span>
                 </div>
                 {glbFileSizeBytes != null && glbFileSizeBytes > 0 && (
                   <span className="px-2 py-0.5 rounded-lg bg-[#9C7A54]/20 border border-[#9C7A54]/40 text-[11px] font-bold text-[#F7F4EE] tabular-nums" dir="ltr">
@@ -1042,9 +1090,9 @@ export function EditProductModal({
             </div>
           </div>
 
-          {/* Dimensions & Tags */}
-          <div className="space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {/* Dimensions, Color & Tags */}
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] text-[#8A8177] block">{isFa ? 'عرض (سانتی‌متر)' : 'Width (cm)'}</label>
                 <input
@@ -1064,6 +1112,31 @@ export function EditProductModal({
                 />
               </div>
               <div className="space-y-1">
+                <label className="text-[11px] text-[#8A8177] block">{isFa ? 'رنگ شاخص' : 'Primary Color'}</label>
+                <div className="flex items-center justify-between gap-2 bg-[#141210] border border-[#2E2924] rounded-xl px-2.5 py-1.5 min-h-[34px]">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={color}
+                      onChange={(e) => setColor(e.target.value)}
+                      className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
+                    />
+                    <span className="text-[10px] font-mono text-[#D6CEC1] uppercase">{color}</span>
+                  </div>
+                  {imageUrl && (
+                    <button
+                      type="button"
+                      disabled={analyzingColors}
+                      onClick={handleAnalyzeExistingImageColors}
+                      title={isFa ? 'استخراج ۲ رنگ غالب از تصویر' : 'Auto-extract 2 dominant colors'}
+                      className="text-[10px] font-bold text-[#C4A47C] hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      {analyzingColors ? '...' : isFa ? 'تشخیص خودکار' : 'Auto'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-1">
                 <label className="text-[11px] text-[#8A8177] block">{isFa ? 'هشتگ‌ها (با ویرگول)' : 'Tags (comma separated)'}</label>
                 <input
                   type="text"
@@ -1073,37 +1146,30 @@ export function EditProductModal({
                 />
               </div>
             </div>
-            {suggestedHashtags.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {suggestedHashtags.map((tag) => {
-                  const tagVal = isFa ? tag.fa : tag.en;
+            <div className="rounded-xl border border-[#2E2924] bg-[#141210]/70 p-3">
+              <CuratedHashtagGroupsPicker
+                isFa={isFa}
+                compact
+                theme="dark"
+                groups={curatedGroups}
+                detectedColors={detectedColors}
+                selectedTags={tagsInput
+                  .split(/[,،]+/)
+                  .map((t) => t.trim().replace(/^#/, ''))
+                  .filter(Boolean)}
+                onToggleTag={(tagVal) => {
                   const currentList = tagsInput
                     .split(/[,،]+/)
                     .map((t) => t.trim().replace(/^#/, ''))
                     .filter(Boolean);
-                  const active = currentList.includes(tagVal);
-                  return (
-                    <button
-                      key={`${tag.en}-${tag.fa}`}
-                      type="button"
-                      onClick={() => {
-                        const next = active
-                          ? currentList.filter((t) => t !== tagVal)
-                          : [...currentList, tagVal];
-                        setTagsInput(next.join(', '));
-                      }}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#9C7A54] text-[#F7F4EE] border-[#9C7A54]'
-                          : 'bg-[#141210] text-[#D6CEC1] border-[#2E2924] hover:border-[#C4A47C]/60'
-                      }`}
-                    >
-                      #{tagVal}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                  const active = currentList.some((t) => t.toLowerCase() === tagVal.toLowerCase());
+                  const next = active
+                    ? currentList.filter((t) => t.toLowerCase() !== tagVal.toLowerCase())
+                    : [...currentList, tagVal];
+                  setTagsInput(next.join(', '));
+                }}
+              />
+            </div>
             {imageAspect && (
               <div className="flex items-center justify-between p-2 rounded-xl bg-[#9C7A54]/15 border border-[#9C7A54]/30 text-[11px] text-[#C4A47C]">
                 <div className="flex items-center gap-1.5">

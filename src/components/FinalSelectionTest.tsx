@@ -1339,7 +1339,7 @@ export default function FinalSelectionTest({
     if (isGenerating) return;
 
     if (selectedRugs.length < 1) {
-      setErrorMsg(isFa ? 'لطفاً حداقل یک اثر هنری برای نمایش واقعیت افزوده انتخاب کنید.' : 'Please select at least one artwork.');
+      setErrorMsg(isFa ? 'لطفاً حداقل یک اثر هنری برای مشاهده زنده در محیط انتخاب کنید.' : 'Please select at least one artwork.');
       return;
     }
 
@@ -1672,7 +1672,7 @@ export default function FinalSelectionTest({
               >
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-black uppercase text-[#9C7A54] dark:text-[#C4A47C] tracking-wider">
-                    {isFa ? 'انتخاب آثار بیشتر برای نمایش AR/3D:' : 'Select Artworks for 3D/AR Sequence:'}
+                    {isFa ? 'انتخاب آثار بیشتر برای مشاهده سه‌بعدی و در محیط:' : 'Select Artworks for 3D Live Sequence:'}
                   </span>
                 </div>
 
@@ -1681,8 +1681,9 @@ export default function FinalSelectionTest({
                   <Search className="w-3.5 h-3.5 text-[#8A8177] absolute right-3 top-2.5" />
                   <input
                     type="text"
+                    maxLength={80}
                     value={pickerSearch}
-                    onChange={(e) => setPickerSearch(e.target.value)}
+                    onChange={(e) => setPickerSearch(e.target.value.replace(/[\u0000-\u001F\u007F<>`]/g, '').slice(0, 80))}
                     placeholder={isFa ? 'جستجو در تمام آثار و مجموعه‌ها...' : 'Search all artworks...'}
                     className={`w-full py-2 pr-9 pl-3 text-[10px] rounded-xl border outline-none transition ${
                       isLight ? 'bg-[#FAF8F4] border-[#E2DBD0] text-[#1C1B18] focus:bg-white' : 'bg-[#141210]/70 border-[#2E2924] text-[#F7F4EE]'
@@ -1861,15 +1862,15 @@ export default function FinalSelectionTest({
                   <div className="w-4 h-4 border-2 border-[#C4A47C] border-t-transparent rounded-full animate-spin" />
                   <span>
                     {isFa 
-                      ? `در حال ساخت فایل واقعیت افزوده ${isApple ? 'آیفون (USDZ)' : 'اندروید (GLB)'} (${generationProgress}٪)...` 
-                      : `Generating ${isApple ? 'iOS USDZ' : 'Android GLB'} AR File (${generationProgress}%)...`}
+                      ? `در حال آماده‌سازی فایل سه‌بعدی ${isApple ? 'آیفون (USDZ)' : 'اندروید (GLB)'} (${generationProgress}٪)...` 
+                      : `Generating ${isApple ? 'iOS USDZ' : 'Android GLB'} 3D File (${generationProgress}%)...`}
                   </span>
                 </>
               ) : (
                 <>
                   <Camera className="w-5 h-5 text-[#EFE5D8]" />
                   <span>
-                    {isFa ? 'باز کردن دوربین برای نمایش در فضا (AR)' : 'Open Camera for AR Display'}
+                    {isFa ? 'باز کردن دوربین برای مشاهده زنده در محیط' : 'Open Camera for Live Space Display'}
                   </span>
                 </>
               )}
@@ -2023,7 +2024,7 @@ export default function FinalSelectionTest({
               <div className="flex items-center gap-2">
                 <Camera className="w-5 h-5 text-[#C4A47C]" />
                 <h3 className="text-sm font-black text-[#C4A47C]">
-                  {isFa ? 'نمایشگاه سه‌بعدی و واقعیت افزوده dotVisionX' : 'dotVisionX 3D & AR Exhibition Engine'}
+                  {isFa ? 'نمایشگاه سه‌بعدی و زنده در محیط dotVisionX' : 'dotVisionX 3D & Live Space Engine'}
                 </h3>
               </div>
               <button

@@ -11,10 +11,12 @@ import { Language } from '../types';
 import { MagazineArticle } from '../types/database';
 import { useAuth } from '../contexts/AuthContext';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import NotFoundPage from './NotFoundPage';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import { INPUT_LIMITS, sanitizeSearchQuery } from '../utils/inputSanitizer';
 
 interface BlogPageProps {
   language: Language;
@@ -28,17 +30,20 @@ const BLOG_CATEGORIES: { value: string; fa: string; en: string }[] = [
   { value: 'کیوریشن و فضا', fa: 'کیوریشن و فضا', en: 'Curation & Space' },
   { value: 'مجموعه‌داری و هنر', fa: 'مجموعه‌داری و هنر', en: 'Collecting & Art' },
   { value: 'معماری و نور', fa: 'معماری و نور', en: 'Architecture & Light' },
-  { value: 'تکنولوژی و AR', fa: 'تکنولوژی و AR', en: 'Technology & AR' },
+  { value: 'تکنولوژی و AR', fa: 'فناوری نمایش در فضا', en: 'Space Display Tech' },
 ];
 
 function resolveBlogCategoryLabel(catFa: string | undefined, catEn: string | undefined, isFa: boolean): string {
-  if (isFa) return catFa || '';
+  if (isFa) {
+    if (catFa && catFa.includes('تکنولوژی') && catFa.includes('AR')) return 'فناوری نمایش در فضا';
+    return catFa || '';
+  }
   if (catEn && catEn.trim()) return catEn.trim();
   const normalized = (catFa || '').trim();
   if (normalized.includes('کیوریشن')) return 'Curation & Space';
   if (normalized.includes('مجموعه‌داری')) return 'Collecting & Art';
   if (normalized.includes('معماری')) return 'Architecture & Light';
-  if (normalized.includes('تکنولوژی') || normalized.includes('AR')) return 'Technology & AR';
+  if (normalized.includes('تکنولوژی') || normalized.includes('AR')) return 'Space Display Tech';
   return normalized || 'Journal';
 }
 
@@ -115,7 +120,10 @@ function renderFormattedContent(content: string) {
 export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart }: BlogPageProps) {
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible(articleSlug);
-  const { magazineArticles } = useAuth();
+  const { magazineArticles, siteSettings } = useAuth();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
+  const brand = siteSettings.brand;
+  const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
 
   const [categoryFilter, setCategoryFilter] = useState<string>('همه');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -441,13 +449,13 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
         title={isFa ? 'مجله هنر و کیوریشن | گالری dotVisionX' : 'dotVisionX Curatorial Journal & AR Guides'}
         description={
           isFa
-            ? 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، تابلوفرش، نورپردازی فضا و پیش‌نمایش واقعیت افزوده در گالری dotVisionX.'
-            : 'Read curated essays on selecting artworks, gallery lighting, and visualizing pieces in 3D & AR.'
+            ? 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، تابلوفرش، نورپردازی فضا و پیش‌نمایش زنده در فضا در گالری dotVisionX.'
+            : 'Read curated essays on selecting artworks, gallery lighting, and visualizing pieces in 3D & live space view.'
         }
         keywords={
           isFa
-            ? ['مجله گالری هنر dotVisionX', 'کیوریشن آثار هنری', 'واقعیت افزوده هنر']
-            : ['art gallery journal', 'curatorial guide', 'AR art preview']
+            ? ['مجله گالری هنر dotVisionX', 'کیوریشن آثار هنری', 'مشاهده زنده هنر در فضا']
+            : ['art gallery journal', 'curatorial guide', 'live art preview']
         }
         language={language}
         url={typeof window !== 'undefined' ? window.location.href : undefined}
@@ -462,16 +470,16 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
           <a
             href="/"
             onClick={(e) => handleLinkClick('/', e)}
-            className="flex shrink-0 items-center gap-2.5 text-sm font-black"
+            className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-xs sm:text-sm font-black"
           >
             <img
-              src={dotVisionXLogo}
-              alt="لوگوی گالری هنر dotVisionX"
+              src={activeLogo}
+              alt={isFa ? `لوگوی ${brand.nameFa}` : `${brand.nameEn} Logo`}
               referrerPolicy="no-referrer"
-              className="h-10 w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
+              className="h-8 w-8 sm:h-10 sm:w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
             />
-            <span>
-              dotVisionX
+            <span className="truncate">
+              {wordmark}
             </span>
           </a>
 
@@ -526,13 +534,14 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             />
             <input
               type="text"
+              maxLength={INPUT_LIMITS.search}
               value={searchQuery}
               onChange={(e) => {
-                setSearchQuery(e.target.value);
+                setSearchQuery(sanitizeSearchQuery(e.target.value));
                 setPage(1);
               }}
               placeholder={isFa ? 'جستجو در عنوان یا کلیدواژه...' : 'Search articles...'}
-              className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-white ps-10 pe-4 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] placeholder:text-[#8A8177]"
+              className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-white ps-10 pe-4 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] placeholder:text-[#8A8177]"
             />
           </label>
         </div>

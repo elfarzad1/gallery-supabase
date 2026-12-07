@@ -17,6 +17,8 @@ import { createSlug } from '../utils/seo';
 import { productPath } from '../utils/productPath';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
 import { showAppToast } from './common/Toast';
+import { shouldOpenQrForLiveEnvironment } from '../utils/arLaunchHelpers';
+import { setAppLanguage } from '../i18n';
 
 import { 
   Camera, 
@@ -66,6 +68,8 @@ interface ARCameraProps {
   defaultWidth?: number;
   defaultHeight?: number;
   initialProductId?: string;
+  preserveUrl?: boolean;
+  embedded?: boolean;
 }
 
 export default function ARCamera({
@@ -83,7 +87,9 @@ export default function ARCamera({
   setTheme,
   defaultWidth,
   defaultHeight,
-  initialProductId
+  initialProductId,
+  preserveUrl = false,
+  embedded = false,
 }: ARCameraProps) {
   let authContext: any = null;
   try {
@@ -298,7 +304,9 @@ export default function ARCamera({
 
   const isFa = language === 'fa';
   const toggleLanguage = () => {
-    setLanguage(prev => (prev === 'fa' ? 'en' : 'fa'));
+    const nextLang: Language = language === 'fa' ? 'en' : 'fa';
+    setAppLanguage(nextLang);
+    setLanguage(nextLang);
   };
 
   const modelViewerRef = useRef<any>(null);
@@ -313,11 +321,7 @@ export default function ARCamera({
   const [isApple, setIsApple] = useState<boolean>(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState<boolean>(false);
 
-  const isMobileDevice = React.useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    const userAgent = navigator.userAgent || navigator.vendor || (window as any).opera;
-    return /android|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(userAgent.toLowerCase());
-  }, []);
+  const isDesktopBrowser = shouldOpenQrForLiveEnvironment();
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -356,8 +360,9 @@ export default function ARCamera({
     return `${domain}/?productId=${encodeURIComponent(mat.id)}`;
   }, [authContext, category]);
 
-  // Dynamically sync URL in browser bar to unique product URL
+  // Dynamically sync URL in browser bar to unique product URL unless embedded in-place
   useEffect(() => {
+    if (preserveUrl) return;
     if (selectedMaterial && selectedMaterial.id !== 'placeholder' && typeof window !== 'undefined') {
       const uniqueUrl = getProductUniqueUrl(selectedMaterial);
       if (uniqueUrl) {
@@ -369,7 +374,7 @@ export default function ARCamera({
         }
       }
     }
-  }, [selectedMaterial, getProductUniqueUrl]);
+  }, [selectedMaterial, getProductUniqueUrl, preserveUrl]);
 
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
@@ -630,10 +635,9 @@ export default function ARCamera({
     };
   }, [gltfUrl, selectedMaterial, preloadedImage, slabSize, params, placementMode, metallic, heightOffset, isRepeating]);
 
-  // Directly launches the device native Augmented Reality camera session
+  // Directly launches live space camera session on mobile/tablet or opens QR modal on desktop
   const startARSession = () => {
-    // If running on a desktop/laptop computer, open QR Code modal for mobile scanning
-    if (!isMobileDevice) {
+    if (isDesktopBrowser) {
       setIsQrModalOpen(true);
       return;
     }
@@ -666,7 +670,7 @@ export default function ARCamera({
   const isLight = theme === 'light';
 
   return (
-    <div dir={isFa ? 'rtl' : 'ltr'} className={`w-full h-[100dvh] flex flex-col ${isLight ? 'bg-[#F7F4EE] text-[#1C1B18]' : 'bg-[#141210] text-[#F7F4EE]'} font-sans overflow-hidden relative`}>
+    <div dir={isFa ? 'rtl' : 'ltr'} className={`w-full ${embedded ? 'h-full' : 'h-[100dvh]'} flex flex-col ${isLight ? 'bg-[#F7F4EE] text-[#1C1B18]' : 'bg-[#141210] text-[#F7F4EE]'} font-sans overflow-hidden relative`}>
       {/* Offscreen Canvas Generator */}
       <canvas ref={generatorCanvasRef} className="hidden" />
       <input 
@@ -677,18 +681,19 @@ export default function ARCamera({
         className="hidden" 
       />
 
-      {/* 1. MINIMALIST HEADER */}
-      <header className={`flex shrink-0 items-center justify-between gap-2 border-b px-3 py-3 sm:px-6 ${isLight ? 'border-[#E2DBD0] bg-[#FAF8F4]' : 'border-white/10 bg-[#181614]'}`}>
-        <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={onBackToMenu} aria-label={isFa ? 'بازگشت' : 'Back'} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{isFa ? <ChevronRight size={19} /> : <ChevronLeft size={19} />}</button>
-          <div className="min-w-0"><p className={`text-[10px] font-bold ${isLight ? 'text-[#8A8177]' : 'text-[#B5AEA4]'}`}>{isFa ? 'نمایش در فضای شما' : 'View in your space'}</p><h1 className="mt-1 truncate text-sm font-black">{selectedMaterial?.id !== 'placeholder' ? (isFa ? selectedMaterial?.nameFa : selectedMaterial?.nameEn) : (isFa ? 'پیش‌نمایش اثر هنری' : 'Artwork preview')}</h1></div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" onClick={() => setIsQrModalOpen(true)} aria-label={isFa ? 'نمایش کد QR' : 'Show QR code'} title={isFa ? 'نمایش کد QR' : 'Show QR code'} className={`flex h-11 w-11 items-center justify-center rounded-full border cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}><QrCode size={17} /></button>
-          <button type="button" onClick={handleCopyLink} aria-label={copied ? (isFa ? 'لینک کپی شد' : 'Link copied') : (isFa ? 'کپی لینک' : 'Copy link')} title={isFa ? 'کپی لینک' : 'Copy link'} className={`flex h-11 w-11 items-center justify-center rounded-full border cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{copied ? <Check size={17} /> : <Share2 size={17} />}</button>
-          <button type="button" onClick={toggleLanguage} aria-label={isFa ? 'Switch to English' : 'تغییر به فارسی'} className={`flex h-11 min-w-11 items-center justify-center rounded-full border px-2 text-xs font-bold cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{isFa ? 'EN' : 'فا'}</button>
-        </div>
-      </header>
+      {/* 1. MINIMALIST HEADER (omitted when embedded inside InPlaceARModal which provides its own bar) */}
+      {!embedded && (
+        <header className={`flex shrink-0 items-center justify-between gap-2 border-b px-3 py-3 sm:px-6 ${isLight ? 'border-[#E2DBD0] bg-[#FAF8F4]' : 'border-white/10 bg-[#181614]'}`}>
+          <div className="flex min-w-0 items-center gap-3">
+            <button type="button" onClick={onBackToMenu} aria-label={isFa ? 'بازگشت' : 'Back'} className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{isFa ? <ChevronRight size={19} /> : <ChevronLeft size={19} />}</button>
+            <div className="min-w-0"><p className={`text-[10px] font-bold ${isLight ? 'text-[#8A8177]' : 'text-[#B5AEA4]'}`}>{isFa ? 'نمایش در فضای شما' : 'View in your space'}</p><h1 className="mt-1 truncate text-sm font-black">{selectedMaterial?.id !== 'placeholder' ? (isFa ? selectedMaterial?.nameFa : selectedMaterial?.nameEn) : (isFa ? 'پیش‌نمایش اثر هنری' : 'Artwork preview')}</h1></div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button type="button" onClick={handleCopyLink} aria-label={copied ? (isFa ? 'لینک کپی شد' : 'Link copied') : (isFa ? 'کپی لینک' : 'Copy link')} title={isFa ? 'کپی لینک' : 'Copy link'} className={`flex h-11 w-11 items-center justify-center rounded-full border cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{copied ? <Check size={17} /> : <Share2 size={17} />}</button>
+            <button type="button" onClick={toggleLanguage} aria-label={isFa ? 'Switch to English' : 'تغییر به فارسی'} className={`flex h-11 min-w-11 items-center justify-center rounded-full border px-2 text-xs font-bold cursor-pointer ${isLight ? 'border-[#E2DBD0] bg-white text-[#1C1B18]' : 'border-white/10 bg-white/5 text-[#F7F4EE]'}`}>{isFa ? 'EN' : 'فا'}</button>
+          </div>
+        </header>
+      )}
 
       {/* 2. LIVE INTERACTIVE 3D PLATFORM */}
       <div className={`flex-1 min-h-0 relative w-full overflow-hidden flex flex-col items-center justify-center transition-colors duration-300 ${
@@ -706,7 +711,7 @@ export default function ARCamera({
           }`}>
             <p className="text-[11px] leading-relaxed font-bold">
               {isFa 
-                ? 'برای باز شدن دوربین و اجرای واقعیت افزوده روی سطح اتاق، لطفاً برنامه را در مرورگر مستقل گوشی باز کنید.'
+                ? 'برای باز شدن دوربین و مشاهده زنده اثر روی سطح فضا، لطفاً برنامه را در مرورگر مستقل گوشی باز کنید.'
                 : 'Camera access is sandboxed inside the iframe. Please open this app directly in a mobile web browser.'}
             </p>
             <button
@@ -739,7 +744,7 @@ export default function ARCamera({
           setIsSettingsOpen={setIsSettingsOpen}
           setPlacementMode={setPlacementMode}
           dimensions={{ widthMeters: (params.width || 100) / 100, heightMeters: (params.height || 100) / 100 }}
-          productTitle={selectedMaterial?.nameFa || selectedMaterial?.name || 'اثر هنری dotVisionX'}
+          productTitle={selectedMaterial?.nameFa || selectedMaterial?.nameEn || 'اثر هنری dotVisionX'}
         />
 
         {/* UNIFIED COLLAPSIBLE SETTINGS & COLOR CALIBRATION PANEL OVERLAY */}
@@ -957,12 +962,12 @@ export default function ARCamera({
                 <QrCode className="w-6 h-6" />
               </div>
               <h3 className="text-base font-extrabold leading-tight">
-                {isFa ? 'اسکن با دوربین گوشی برای واقعیت افزوده (AR)' : 'Scan with Phone for AR Experience'}
+                {isFa ? 'اسکن با دوربین گوشی برای مشاهده زنده در محیط' : 'Scan with Phone for Live Space Preview'}
               </h3>
               <p className="text-xs text-[#6E675F] font-medium leading-relaxed">
                 {isFa
-                  ? 'برای مشاهده مستقیم این اثر هنری با دوربین گوشی در فضای خود، کد زیر را اسکن کنید:'
-                  : 'Scan this QR code with your smartphone camera to view this artwork directly in AR:'}
+                  ? 'برای مشاهده مستقیم این اثر هنری با دوربین گوشی یا تبلت در فضای خود، کد زیر را اسکن کنید:'
+                  : 'Scan this QR code with your smartphone or tablet camera to preview this artwork in your space:'}
               </p>
             </div>
 
@@ -999,7 +1004,7 @@ export default function ARCamera({
                 includeMargin={true}
               />
               <span className="text-[9px] text-[#8A8177] font-mono mt-2 font-bold tracking-tight">
-                DOTVISIONX SMART AR LINK
+                DOTVISIONX LIVE SPACE LINK
               </span>
             </div>
 
@@ -1015,7 +1020,7 @@ export default function ARCamera({
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-4 h-4 rounded-full bg-[#EFE5D8] text-[#7D5F3E] font-black flex items-center justify-center text-[9px] shrink-0">3</span>
-                <span>{isFa ? 'اثر مستقیماً با دوربین روی زمین یا دیوار اجرا می‌شود' : 'Artwork opens directly in AR camera'}</span>
+                <span>{isFa ? 'اثر مستقیماً با دوربین روی زمین یا دیوار اجرا می‌شود' : 'Artwork opens directly in your camera'}</span>
               </div>
             </div>
 

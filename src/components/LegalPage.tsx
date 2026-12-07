@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { useAuth } from '../contexts/AuthContext';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
@@ -60,13 +62,13 @@ const LEGAL_CONTENT: Record<LegalPageKind, LegalCopy> = {
     titleFa: 'قوانین و مقررات استفاده از گالری هنر dotVisionX',
     titleEn: 'dotVisionX Art Gallery Terms of Service',
     summaryFa:
-      'استفاده از خدمات نمایش سه‌بعدی، واقعیت افزوده و ثبت سفارش آثار در گالری dotVisionX تابع ضوابط شفاف زیر میان مجموعه‌داران، هنرمندان و تیم کیوریشن گالری است.',
+      'استفاده از خدمات نمایش سه‌بعدی، مشاهده زنده در محیط و ثبت سفارش آثار در گالری dotVisionX تابع ضوابط شفاف زیر میان مجموعه‌داران، هنرمندان و تیم کیوریشن گالری است.',
     summaryEn:
-      'Using 3D visualization, augmented reality previews, and artwork acquisition services on dotVisionX Art Gallery is governed by these terms between collectors, artists, and the gallery.',
+      'Using 3D visualization, live space previews, and artwork acquisition services on dotVisionX Art Gallery is governed by these terms between collectors, artists, and the gallery.',
     seoTitleFa: 'قوانین و مقررات | گالری هنر dotVisionX',
     seoTitleEn: 'Terms of Service | dotVisionX Art Gallery',
     seoDescFa:
-      'شرایط عضویت، احراز هویت پیش از ثبت سفارش، پرداخت بانکی، اصالت آثار هنری و مسئولیت‌های پیش‌نمایش واقعیت افزوده در گالری هنر dotVisionX.',
+      'شرایط عضویت، احراز هویت پیش از ثبت سفارش، پرداخت بانکی، اصالت آثار هنری و مسئولیت‌های پیش‌نمایش زنده در محیط در گالری هنر dotVisionX.',
     seoDescEn:
       'Terms governing collector accounts, checkout authentication, bank transfer references, artwork authenticity, and AR preview disclaimers on dotVisionX.',
     keywordsFa: ['قوانین و مقررات dotVisionX', 'شرایط خرید اثر هنری', 'اصالت اثر گالری'],
@@ -87,11 +89,11 @@ const LEGAL_CONTENT: Record<LegalPageKind, LegalCopy> = {
         ],
       },
       {
-        titleFa: '۲. اصالت آثار و نمایش سه‌بعدی / واقعیت افزوده (AR)',
-        titleEn: '2. Artwork Provenance & 3D / AR Previews',
+        titleFa: '۲. اصالت آثار و نمایش سه‌بعدی / مشاهده زنده در محیط',
+        titleEn: '2. Artwork Provenance & 3D / Live Space Previews',
         paragraphsFa: [
           'تمامی آثار نمایش‌داده‌شده در دات‌گالری پس از بررسی مشخصات شناسنامه و تایید نگارخانه یا هنرمند همکار منتشر می‌شوند. شناسنامه اثر، ابعاد دقیق و قیمت اعلامی توسط هنرمند یا گالری ملاک نهایی توافق است.',
-          'استودیو سه‌بعدی و واقعیت افزوده dotVisionX با دقت سانتی‌متری برای ارزیابی تناسب ابعاد اثر با فضا طراحی شده است؛ با این حال تفاوت جزئی روشنایی محیط، تنظیمات نمایشگر یا بافت طبیعی کار دست ممکن است اختلاف اندکی با خروجی صفحه نمایش داشته باشد.',
+          'استودیو سه‌بعدی و پیش‌نمایش زنده در محیط dotVisionX با دقت سانتی‌متری برای ارزیابی تناسب ابعاد اثر با فضا طراحی شده است؛ با این حال تفاوت جزئی روشنایی محیط، تنظیمات نمایشگر یا بافت طبیعی کار دست ممکن است اختلاف اندکی با خروجی صفحه نمایش داشته باشد.',
         ],
         paragraphsEn: [
           'All artworks presented in Dotgallery undergo provenance and curatorial review with partner artists and galleries. Recorded artwork metadata and pricing govern the final acquisition.',
@@ -150,7 +152,7 @@ const LEGAL_CONTENT: Record<LegalPageKind, LegalCopy> = {
         titleEn: '1. Information We Collect',
         paragraphsFa: [
           'هنگام عضویت یا ثبت سفارش، اطلاعات ضروری شامل نام، ایمیل، شماره تماس، استان و شهر، نشانی پستی، کد پستی و در صورت انتخاب اختیاری شما مختصات جغرافیایی (طول و عرض) روی نقشه ثبت می‌شود.',
-          'در استودیو واقعیت افزوده (AR)، دسترسی به دوربین مرورگر صرفاً به‌صورت زنده روی دستگاه شما پردازش می‌شود و تصویر فضای منزل یا محل کار شما بدون ارسال فایل عکس در سرور ذخیره نمی‌گردد.',
+          'در استودیو مشاهده زنده در فضا، دسترسی به دوربین مرورگر صرفاً به‌صورت زنده روی دستگاه شما پردازش می‌شود و تصویر فضای منزل یا محل کار شما بدون ارسال فایل عکس در سرور ذخیره نمی‌گردد.',
         ],
         paragraphsEn: [
           'When creating an account or placing an order, we collect necessary contact details, postal address, postal code, and—if pinned by you—geographic latitude and longitude coordinates.',
@@ -273,7 +275,25 @@ const TABS: Array<{ kind: LegalPageKind; fa: string; en: string; icon: typeof Fi
 export default function LegalPage({ page, language, onNavigate, onOpenCart }: LegalPageProps) {
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible();
-  const copy = LEGAL_CONTENT[page];
+  const { siteSettings } = useAuth();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
+  const brand = siteSettings.brand;
+  const brandName = isFa ? brand.nameFa : brand.nameEn;
+  const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
+  const seoBase = LEGAL_CONTENT[page];
+  const dynamicLegal = siteSettings.legal[page];
+  const copy = {
+    ...seoBase,
+    eyebrowFa: dynamicLegal.eyebrowFa || seoBase.eyebrowFa,
+    eyebrowEn: dynamicLegal.eyebrowEn || seoBase.eyebrowEn,
+    titleFa: dynamicLegal.titleFa || seoBase.titleFa,
+    titleEn: dynamicLegal.titleEn || seoBase.titleEn,
+    summaryFa: dynamicLegal.summaryFa || seoBase.summaryFa,
+    summaryEn: dynamicLegal.summaryEn || seoBase.summaryEn,
+    updatedFa: dynamicLegal.updatedFa || seoBase.updatedFa,
+    updatedEn: dynamicLegal.updatedEn || seoBase.updatedEn,
+    sections: dynamicLegal.sections.length > 0 ? dynamicLegal.sections : seoBase.sections,
+  };
 
   const handleLinkClick = (path: string, e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -284,14 +304,14 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
   return (
     <div dir={isFa ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F7F4EE] text-[#1C1B18] pb-28">
       <SEO
-        title={isFa ? copy.seoTitleFa : copy.seoTitleEn}
-        description={isFa ? copy.seoDescFa : copy.seoDescEn}
-        keywords={isFa ? copy.keywordsFa : copy.keywordsEn}
+        title={`${isFa ? copy.titleFa : copy.titleEn} | ${brandName}`}
+        description={isFa ? copy.summaryFa || seoBase.seoDescFa : copy.summaryEn || seoBase.seoDescEn}
+        keywords={isFa ? seoBase.keywordsFa : seoBase.keywordsEn}
         language={language}
         url={typeof window !== 'undefined' ? window.location.href : undefined}
         breadcrumbs={[
           { name: isFa ? 'صفحه نخست' : 'Home', url: '/' },
-          { name: isFa ? copy.titleFa : copy.titleEn, url: copy.path },
+          { name: isFa ? copy.titleFa : copy.titleEn, url: seoBase.path },
         ]}
       />
 
@@ -300,19 +320,19 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
           isHeaderVisible
         )}`}
       >
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-4 px-3.5 py-3.5 sm:px-8 sm:py-4">
           <a
             href="/"
             onClick={(e) => handleLinkClick('/', e)}
-            className="flex shrink-0 items-center gap-2.5 text-sm font-black"
+            className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-xs sm:text-sm font-black"
           >
             <img
-              src={dotVisionXLogo}
-              alt="لوگوی گالری هنر dotVisionX"
+              src={activeLogo}
+              alt={isFa ? `لوگوی ${brandName}` : `${brandName} Logo`}
               referrerPolicy="no-referrer"
-              className="h-10 w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
+              className="h-8 w-8 sm:h-10 sm:w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
             />
-            <span>dotVisionX</span>
+            <span className="truncate">{wordmark}</span>
           </a>
 
           <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
@@ -439,7 +459,7 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
         <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
           <span className="inline-flex items-center gap-1.5 font-bold text-[#1C1B18]">
             <Phone size={13} className="text-[#9C7A54]" />
-            <span>dotVisionX Art Gallery</span>
+            <span>{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
           </span>
           <nav className="flex flex-wrap items-center gap-5 font-bold">
             <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">

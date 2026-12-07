@@ -6,6 +6,12 @@ import { secureGetItem, secureSetItem } from '../../utils/secureStorage';
 import { showAppToast, requestAppConfirm } from '../common/Toast';
 import AddressLocationMap from '../common/AddressLocationMap';
 import { validateShippingDetails } from '../../utils/orderValidation';
+import {
+  INPUT_LIMITS,
+  sanitizeNumericString,
+  sanitizePhoneInput,
+  sanitizeTextInput,
+} from '../../utils/inputSanitizer';
 
 interface AddressBookPanelProps {
   language: 'fa' | 'en';
@@ -325,10 +331,11 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <label className="block font-bold text-[#2B2623] mb-1">{isFa ? 'عنوان آدرس' : 'Label'}</label>
               <input
                 type="text"
+                maxLength={INPUT_LIMITS.title}
                 value={label}
-                onChange={(e) => setLabel(e.target.value)}
+                onChange={(e) => setLabel(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.title }))}
                 placeholder={isFa ? 'مثلاً: خانه، محل کار...' : 'Home, Work...'}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54]"
               />
             </div>
             <div>
@@ -338,9 +345,10 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <input
                 type="text"
                 required
+                maxLength={INPUT_LIMITS.name}
                 value={recipientName}
-                onChange={(e) => setRecipientName(e.target.value)}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
+                onChange={(e) => setRecipientName(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.name }))}
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54]"
               />
             </div>
             <div>
@@ -350,9 +358,10 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <input
                 type="tel"
                 required
+                maxLength={INPUT_LIMITS.phone}
                 value={recipientPhone}
-                onChange={(e) => setRecipientPhone(e.target.value)}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623] tabular-nums"
+                onChange={(e) => setRecipientPhone(sanitizePhoneInput(e.target.value))}
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54] tabular-nums"
               />
             </div>
           </div>
@@ -363,7 +372,7 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <select
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54]"
               >
                 {PROVINCES.map((p) => (
                   <option key={p} value={p}>
@@ -376,9 +385,10 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <label className="block font-bold text-[#2B2623] mb-1">{isFa ? 'شهر' : 'City'}</label>
               <input
                 type="text"
+                maxLength={INPUT_LIMITS.name}
                 value={city}
-                onChange={(e) => setCity(e.target.value)}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
+                onChange={(e) => setCity(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.name }))}
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54]"
               />
             </div>
             <div>
@@ -388,10 +398,11 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               <input
                 type="text"
                 required
+                maxLength={INPUT_LIMITS.postalCode}
                 value={postalCode}
-                onChange={(e) => setPostalCode(e.target.value)}
+                onChange={(e) => setPostalCode(sanitizeNumericString(e.target.value, INPUT_LIMITS.postalCode))}
                 placeholder={isFa ? '۱۰ رقم بدون خط تیره' : '10-digit code'}
-                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623] tabular-nums"
+                className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54] tabular-nums"
               />
             </div>
           </div>
@@ -404,9 +415,10 @@ export default function AddressBookPanel({ language }: AddressBookPanelProps) {
               rows={2}
               required
               minLength={10}
+              maxLength={INPUT_LIMITS.address}
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#2B2623]"
+              onChange={(e) => setAddress(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.address, multiline: true }))}
+              className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 outline-none focus:border-[#9C7A54]"
             />
           </div>
 

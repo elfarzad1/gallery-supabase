@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpLeft, ArrowUpRight, Grid2X2, Search, ShoppingBag, Sparkles, Store, X } from 'lucide-react';
+import { ArrowUpLeft, ArrowUpRight, Globe, Grid2X2, Search, ShoppingBag, Sparkles, Store, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
 import { productPath, storePath } from '../utils/productPath';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
 import { showAppToast } from './common/Toast';
+import { setAppLanguage } from '../i18n';
+import { INPUT_LIMITS, sanitizeSearchQuery } from '../utils/inputSanitizer';
 
 interface TopHeaderToolsProps {
   language?: 'fa' | 'en';
   variant?: 'light' | 'dark';
   onOpenCart?: () => void;
   showCart?: boolean;
+  showLanguageSwitcher?: boolean;
+  onLanguageChange?: (lang: 'fa' | 'en') => void;
   onAfterNavigate?: () => void;
   className?: string;
 }
@@ -20,6 +24,8 @@ export default function TopHeaderTools({
   variant = 'light',
   onOpenCart,
   showCart = true,
+  showLanguageSwitcher = true,
+  onLanguageChange,
   onAfterNavigate,
   className = '',
 }: TopHeaderToolsProps) {
@@ -294,29 +300,36 @@ export default function TopHeaderTools({
   };
 
   const isSearchPopoverOpen = (desktopFocused || mobileSearchOpen) && Boolean(normalizedQuery);
+  const nextLanguage: 'fa' | 'en' = isFa ? 'en' : 'fa';
+
+  const handleLanguageToggle = () => {
+    setAppLanguage(nextLanguage);
+    onLanguageChange?.(nextLanguage);
+  };
 
   return (
     <div ref={wrapperRef} className={`relative flex items-center gap-1.5 sm:gap-2 shrink-0 ${className}`}>
       {/* Unified Always-Visible Search Bar (Mobile + Desktop) */}
       <div className="relative">
         <div
-          className={`flex h-9 sm:h-10 w-28 min-[390px]:w-32 sm:w-52 md:w-60 lg:w-64 items-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3 transition focus-within:ring-2 ${
+          className={`npv-field-box flex h-9 sm:h-10 w-24 min-[390px]:w-28 sm:w-36 md:w-36 lg:w-56 xl:w-64 items-center gap-1.5 sm:gap-2 rounded-full border px-2.5 sm:px-3 transition ${
             isLight
-              ? 'border-[#E2DBD0] bg-white text-[#1C1B18] focus-within:border-[#2B2623] focus-within:ring-[#9C7A54]/20'
-              : 'border-white/15 bg-white/10 text-white focus-within:border-[#9C7A54] focus-within:ring-[#9C7A54]/25'
+              ? 'border-[#E2DBD0] bg-white text-[#1C1B18]'
+              : 'border-white/15 bg-white/10 text-white'
           }`}
         >
           <Search size={14} className={isLight ? 'text-[#6E675F] shrink-0' : 'text-[#EFE5D8] shrink-0'} />
           <input
             ref={mobileInputRef}
             type="search"
+            maxLength={INPUT_LIMITS.search}
             value={query}
             onFocus={() => setDesktopFocused(true)}
             onChange={(e) => {
-              setQuery(e.target.value);
+              setQuery(sanitizeSearchQuery(e.target.value));
               setDesktopFocused(true);
             }}
-            placeholder={isFa ? 'جستجو در آثار هنری...' : 'Search artworks...'}
+            placeholder={isFa ? 'جستجو...' : 'Search...'}
             aria-label={isFa ? 'جستجو در آثار و هنرمندان' : 'Search artworks and artists'}
             className={`min-w-0 flex-1 bg-transparent text-[11px] sm:text-xs font-medium outline-none ${
               isLight ? 'placeholder:text-[#8A8177]' : 'placeholder:text-[#EFE5D8]/60'
@@ -341,6 +354,26 @@ export default function TopHeaderTools({
         )}
       </div>
 
+      {/* Header Language Switcher (Desktop, Tablet, & Compact Mobile) */}
+      {showLanguageSwitcher && (
+        <button
+          type="button"
+          onClick={handleLanguageToggle}
+          data-testid="header-language-toggle"
+          aria-label={isFa ? 'Switch language to English' : 'تغییر زبان به فارسی'}
+          title={isFa ? 'English' : 'فارسی'}
+          className={`flex h-9 sm:h-10 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2 sm:px-2.5 lg:px-3 text-[11px] sm:text-xs font-bold transition active:scale-95 cursor-pointer ${
+            isLight
+              ? 'border-[#E2DBD0] bg-white text-[#2B2623] hover:border-[#9C7A54] hover:bg-[#EFEAE0]'
+              : 'border-white/15 bg-white/10 text-white hover:bg-white/20'
+          }`}
+        >
+          <Globe size={14} className="text-[#9C7A54] shrink-0" aria-hidden="true" />
+          <span className="lg:hidden">{isFa ? 'EN' : 'فا'}</span>
+          <span className="hidden lg:inline whitespace-nowrap">{isFa ? 'English' : 'فارسی'}</span>
+        </button>
+      )}
+
       {/* Top Header Collection Bag Button */}
       {showCart && (
         <button
@@ -359,14 +392,14 @@ export default function TopHeaderTools({
               ? `سبد انتخاب آثار، ${count} اثر`
               : `Selection bag, ${count} artworks`
           }
-          className={`relative flex h-9 sm:h-10 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 sm:px-3 text-xs font-bold transition active:scale-95 cursor-pointer ${
+          className={`relative flex h-9 sm:h-10 shrink-0 items-center gap-1 sm:gap-1.5 rounded-full border px-2.5 lg:px-3 text-xs font-bold transition active:scale-95 cursor-pointer ${
             isLight
               ? 'border-[#E2DBD0] bg-white text-[#2B2623] hover:bg-[#EFEAE0]'
               : 'border-white/15 bg-white/10 text-white hover:bg-white/20'
           }`}
         >
           <ShoppingBag size={15} className="shrink-0" />
-          <span className="hidden sm:inline whitespace-nowrap">{isFa ? 'سبد انتخاب' : 'Selection'}</span>
+          <span className="hidden lg:inline whitespace-nowrap">{isFa ? 'سبد انتخاب' : 'Selection'}</span>
           {user && count > 0 && (
             <span className="flex h-4.5 min-w-4.5 sm:h-5 sm:min-w-5 items-center justify-center rounded-full bg-[#9C7A54] px-1 sm:px-1.5 text-[10px] font-black text-white tabular-nums">
               {count.toLocaleString(isFa ? 'fa-IR' : 'en-US')}

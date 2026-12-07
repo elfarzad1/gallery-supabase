@@ -64,14 +64,14 @@ export interface SEOProps {
 }
 
 const DEFAULT_SEO = {
-  siteNameFa: 'گالری هنر dotVisionX | نمایشگاه آثار هنری و واقعیت افزوده',
-  siteNameEn: 'dotVisionX Art Gallery | 3D & AR Exhibition Studio',
+  siteNameFa: 'گالری هنر dotVisionX | نمایشگاه آثار هنری و پیش‌نمایش در فضا',
+  siteNameEn: 'dotVisionX Art Gallery | 3D & Live Space Exhibition Studio',
   defaultTitleFa: 'گالری هنر dotVisionX | کشف آثار هنری و تماشا در فضای واقعی',
-  defaultTitleEn: 'dotVisionX Art Gallery | Curated Artworks & 3D/AR Space Preview',
+  defaultTitleEn: 'dotVisionX Art Gallery | Curated Artworks & 3D Space Preview',
   defaultDescFa:
-    'کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و واقعیت افزوده (AR) گالری هنر dotVisionX.',
+    'کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و پیش‌نمایش زنده گالری هنر dotVisionX.',
   defaultDescEn:
-    'Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & Mobile AR with dotVisionX Art Gallery.',
+    'Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & live camera view with dotVisionX Art Gallery.',
   domainUrl: typeof window !== 'undefined' ? window.location.origin : 'https://dotvisionx.com',
 };
 
@@ -179,34 +179,34 @@ export const CATEGORY_SEO_DATA: Record<
   cart: {
     titleFa: 'سبد انتخاب و مقایسه آثار | گالری هنر dotVisionX',
     titleEn: 'Artwork Selection & Comparison Basket | dotVisionX Art Gallery',
-    descFa: 'بررسی، مقایسه هم‌زمان و پیش‌نمایش سه‌بعدی و واقعیت افزوده آثار منتخب شما از هنرمندان گالری dotVisionX.',
-    descEn: 'Review, compare, and preview your selected artworks in 3D and Mobile AR from dotVisionX artists.',
+    descFa: 'بررسی، مقایسه هم‌زمان و پیش‌نمایش سه‌بعدی و زنده در محیط آثار منتخب شما از هنرمندان گالری dotVisionX.',
+    descEn: 'Review, compare, and preview your selected artworks in 3D and live space view from dotVisionX artists.',
     keywordsFa: ['سبد انتخاب آثار', 'مقایسه آثار هنری', 'پیش‌نمایش هم‌زمان', 'خرید اثر هنری'],
-    keywordsEn: ['artwork basket', 'art comparison', 'gallery cart', 'AR art preview'],
+    keywordsEn: ['artwork basket', 'art comparison', 'gallery cart', '3D art preview'],
   },
   decor: {
     titleFa: 'دات‌گالری dotVisionX | هنرمندان و کلکسیون آثار هنری',
     titleEn: 'Dotgallery by dotVisionX | Artists & Curated Art Collections',
-    descFa: 'گردش در گالری آنلاین هنر، کشف هنرمندان همکار و تماشای سه‌بعدی و واقعیت افزوده انواع آثار هنری دیواری و کف.',
-    descEn: 'Explore partner artists, discover curated art collections, and preview artworks in interactive 3D and AR.',
+    descFa: 'گردش در گالری آنلاین هنر، کشف هنرمندان همکار و تماشای سه‌بعدی و زنده در محیط انواع آثار هنری دیواری و کف.',
+    descEn: 'Explore partner artists, discover curated art collections, and preview artworks in interactive 3D and space view.',
     keywordsFa: ['دات‌گالری', 'گالری هنر', 'هنرمندان معاصر', 'آثار هنری', 'شبیه‌ساز گالری'],
     keywordsEn: ['dotgallery', 'art gallery', 'contemporary artists', 'curated artworks'],
   },
   sculpture: {
-    titleFa: 'مجسمه و آثار حجمی | نمایش سه‌بعدی GLB و واقعیت افزوده',
-    titleEn: 'Sculpture & 3D Works | Interactive GLB & Live AR',
-    descFa: 'مشاهده سه‌بعدی ۳۶۰ درجه و واقعیت افزوده مجسمه‌ها و آثار حجمی معاصر در ابعاد واقعی درون فضای شما.',
-    descEn: 'Explore contemporary sculptures and 3D works in interactive GLB 360° and true-scale Augmented Reality.',
-    keywordsFa: ['مجسمه', 'آثار حجمی', 'تندیس معاصر', 'واقعیت افزوده مجسمه', 'مدل GLB'],
-    keywordsEn: ['sculpture', '3D artwork', 'GLB sculpture', 'AR sculpture preview', 'contemporary art'],
+    titleFa: 'مجسمه و آثار حجمی | نمایش سه‌بعدی GLB و مشاهده زنده در فضا',
+    titleEn: 'Sculpture & 3D Works | Interactive GLB & Live Space View',
+    descFa: 'مشاهده سه‌بعدی ۳۶۰ درجه و زنده در محیط مجسمه‌ها و آثار حجمی معاصر در ابعاد واقعی درون فضای شما.',
+    descEn: 'Explore contemporary sculptures and 3D works in interactive GLB 360° and true-scale live space view.',
+    keywordsFa: ['مجسمه', 'آثار حجمی', 'تندیس معاصر', 'مشاهده زنده مجسمه', 'مدل GLB'],
+    keywordsEn: ['sculpture', '3D artwork', 'GLB sculpture', 'sculpture space preview', 'contemporary art'],
   },
   rug: {
-    titleFa: 'هنر کف و بافت‌های دست‌ساز | نمایش سه‌بعدی و واقعیت افزوده',
-    titleEn: 'Floor Art & Textile Works | 3D & Augmented Reality Preview',
-    descFa: 'تماشای سه‌بعدی و واقعیت افزوده آثار هنر کف و دست‌بافت‌های اصیل در ابعاد واقعی درون فضای شما.',
-    descEn: 'View handcrafted floor art and textile pieces in high-fidelity 3D and Mobile Augmented Reality.',
-    keywordsFa: ['هنر کف', 'اثر دست‌ساز', 'بافت هنری', 'واقعیت افزوده هنر', 'پیش‌نمایش در فضا'],
-    keywordsEn: ['floor art', 'handcrafted textile', 'fiber art', 'AR art visualizer', '3D space preview'],
+    titleFa: 'هنر کف و بافت‌های دست‌ساز | نمایش سه‌بعدی و زنده در محیط',
+    titleEn: 'Floor Art & Textile Works | 3D & Live Space Preview',
+    descFa: 'تماشای سه‌بعدی و مشاهده زنده آثار هنر کف و دست‌بافت‌های اصیل در ابعاد واقعی درون فضای شما.',
+    descEn: 'View handcrafted floor art and textile pieces in high-fidelity 3D and live space view.',
+    keywordsFa: ['هنر کف', 'اثر دست‌ساز', 'بافت هنری', 'مشاهده زنده هنر', 'پیش‌نمایش در فضا'],
+    keywordsEn: ['floor art', 'handcrafted textile', 'fiber art', '3D art visualizer', '3D space preview'],
   },
   'table-rug': {
     titleFa: 'آثار هنری دیواری و قاب‌شده | شبیه‌ساز سه‌بعدی قاب و دیوار',
@@ -218,11 +218,11 @@ export const CATEGORY_SEO_DATA: Record<
   },
   'rug-expo': {
     titleFa: 'نمایشگاه مجازی و تالار سه‌بعدی آثار | dotVisionX Expo',
-    titleEn: 'Virtual Exhibition Hall | dotVisionX AR Expo',
-    descFa: 'تجربه بازدید از تالار نمایشگاهی سه‌بعدی آثار هنری در فضای واقعیت افزوده و نمایش آنلاین.',
-    descEn: 'Virtual 3D exhibition halls and mobile AR galleries for curated art collections.',
-    keywordsFa: ['نمایشگاه مجازی هنر', 'تالار گالری', 'واقعیت افزوده آثار', 'dotVisionX Expo'],
-    keywordsEn: ['virtual art expo', 'AR exhibition', '3D gallery hall', 'dotVisionX expo'],
+    titleEn: 'Virtual Exhibition Hall | dotVisionX 3D Expo',
+    descFa: 'تجربه بازدید از تالار نمایشگاهی سه‌بعدی آثار هنری و مشاهده زنده در فضا.',
+    descEn: 'Virtual 3D exhibition halls and live space galleries for curated art collections.',
+    keywordsFa: ['نمایشگاه مجازی هنر', 'تالار گالری', 'نمایشگاه سه‌بعدی آثار', 'dotVisionX Expo'],
+    keywordsEn: ['virtual art expo', '3D exhibition', '3D gallery hall', 'dotVisionX expo'],
   },
   'premade-decor': {
     titleFa: 'چیدمان در اتاق دکور | dotVisionX Studio',
@@ -580,7 +580,7 @@ export function updateDynamicMetaTags(props: SEOProps) {
       const prodName = isFa ? props.product.nameFa : props.product.nameEn;
       description =
         prodDesc ||
-        `${isFa ? 'مشاهده سه‌بعدی و واقعیت افزوده' : 'Interactive 3D & AR preview for'} ${prodName}. ${
+        `${isFa ? 'مشاهده سه‌بعدی و زنده در محیط' : 'Interactive 3D & AR preview for'} ${prodName}. ${
           isFa
             ? 'بررسی مقیاس و نورپردازی اثر در فضای شما با گالری هنر dotVisionX'
             : 'Preview scale and lighting in your space with dotVisionX Art Gallery.'

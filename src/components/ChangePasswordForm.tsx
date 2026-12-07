@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { localAuthMode } from '../lib/localAuth';
 import { Lock, KeyRound, ShieldCheck, CheckCircle2, Eye, EyeOff, Mail, RefreshCw, ArrowRight } from 'lucide-react';
+import { INPUT_LIMITS, sanitizePasswordInput } from '../utils/inputSanitizer';
 
 interface ChangePasswordFormProps {
   language: 'fa' | 'en';
@@ -213,8 +214,9 @@ export default function ChangePasswordForm({ language, onSuccess }: ChangePasswo
                     <Lock className={`absolute top-3 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
                     <input
                       type={showPasswords ? 'text' : 'password'}
+                      maxLength={INPUT_LIMITS.password}
                       value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      onChange={(e) => setCurrentPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                       placeholder="••••••••••••"
                       dir="ltr"
                       required
@@ -310,8 +312,9 @@ export default function ChangePasswordForm({ language, onSuccess }: ChangePasswo
                   <input
                     type={showPasswords ? 'text' : 'password'}
                     minLength={8}
+                    maxLength={INPUT_LIMITS.password}
                     value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
+                    onChange={(e) => setNewPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                     placeholder="••••••••"
                     dir="ltr"
                     required
@@ -337,8 +340,9 @@ export default function ChangePasswordForm({ language, onSuccess }: ChangePasswo
                   <input
                     type={showPasswords ? 'text' : 'password'}
                     minLength={8}
+                    maxLength={INPUT_LIMITS.password}
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    onChange={(e) => setConfirmPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                     placeholder="••••••••"
                     dir="ltr"
                     required

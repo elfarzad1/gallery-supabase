@@ -9,6 +9,7 @@ import GlobalNavigation from './components/GlobalNavigation';
 import { GlobalToastHost } from './components/common/Toast';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { installGlobalErrorListeners } from './utils/clientErrorReporter';
+import './i18n';
 import '@fontsource/vazirmatn/arabic-400.css';
 import '@fontsource/vazirmatn/arabic-500.css';
 import '@fontsource/vazirmatn/arabic-700.css';

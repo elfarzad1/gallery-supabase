@@ -19,6 +19,7 @@ import { ProductQuestion } from '../../types/database';
 import { localAuthMode } from '../../lib/localAuth';
 import { secureGetItem, secureSetItem } from '../../utils/secureStorage';
 import { showAppToast, requestAppConfirm } from '../common/Toast';
+import { INPUT_LIMITS, sanitizeSearchQuery, sanitizeTextInput } from '../../utils/inputSanitizer';
 
 interface QuestionsManagementPanelProps {
   isFa: boolean;
@@ -418,10 +419,11 @@ export default function QuestionsManagementPanel({ isFa, onOpenChatThread, onPen
             <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
+              maxLength={INPUT_LIMITS.search}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => setSearchQuery(sanitizeSearchQuery(e.target.value))}
               placeholder={isFa ? 'جستجو در نام کاربر، ایمیل، پرسش یا اثر...' : 'Search user, question, or artwork...'}
-              className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#2B2623]"
+              className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 py-2 text-xs text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54]"
             />
           </div>
         </div>
@@ -605,14 +607,20 @@ export default function QuestionsManagementPanel({ isFa, onOpenChatThread, onPen
                     </div>
                     <textarea
                       rows={2}
+                      maxLength={INPUT_LIMITS.message}
                       value={directMsgDrafts[q.id] ?? ''}
-                      onChange={(e) => setDirectMsgDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                      onChange={(e) =>
+                        setDirectMsgDrafts((prev) => ({
+                          ...prev,
+                          [q.id]: sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }),
+                        }))
+                      }
                       placeholder={
                         isFa
                           ? 'پیام مستقیم خود را برای کاربر بنویسید...'
                           : 'Write your direct message to the user...'
                       }
-                      className="w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs outline-none focus:border-[#2B2623]"
+                      className="w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs outline-none focus:border-[#9C7A54]"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       {onOpenChatThread && (
@@ -684,8 +692,14 @@ export default function QuestionsManagementPanel({ isFa, onOpenChatThread, onPen
                 <div className="flex items-center gap-2 pt-1">
                   <input
                     type="text"
+                    maxLength={INPUT_LIMITS.message}
                     value={replyDrafts[q.id] ?? ''}
-                    onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                    onChange={(e) =>
+                      setReplyDrafts((prev) => ({
+                        ...prev,
+                        [q.id]: sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message }),
+                      }))
+                    }
                     placeholder={
                       q.answer
                         ? isFa
@@ -697,7 +711,7 @@ export default function QuestionsManagementPanel({ isFa, onOpenChatThread, onPen
                           : 'پاسخ رسمی خود را بنویسید...'
                         : 'Write an official answer...'
                     }
-                    className="flex-1 min-h-9 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 py-1.5 text-xs outline-none focus:border-[#2B2623]"
+                    className="flex-1 min-h-9 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 py-1.5 text-xs outline-none focus:border-[#9C7A54]"
                   />
                   <button
                     type="button"

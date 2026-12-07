@@ -39,12 +39,11 @@ export default function IframeEmbedModal({ isOpen, onClose, language }: IframeEm
   let iframeQuery = `embed=true&sellerId=${encodeURIComponent(sellerId)}&limit=${uploadLimit}`;
   if (targetView === 'product' && selectedProductId) {
     const activeProd = sellerProducts.find(p => p.id === selectedProductId);
-    const prodName = activeProd ? (activeProd.title || activeProd.nameFa || activeProd.nameEn || 'artwork') : 'artwork';
+    const prodName = activeProd ? (activeProd.titleFa || activeProd.titleEn || 'artwork') : 'artwork';
     const prodSlug = createSlug(prodName);
     const cat = activeProd?.category || 'rug';
-    const repeat = activeProd?.repeatType || 'repetitive';
-    
-    iframeQuery += `&category=${cat}&productId=${encodeURIComponent(selectedProductId)}&productName=${encodeURIComponent(prodSlug)}&repeatType=${repeat}`;
+
+    iframeQuery += `&category=${cat}&productId=${encodeURIComponent(selectedProductId)}&productName=${encodeURIComponent(prodSlug)}`;
   } else if (targetView === 'final-selection') {
     iframeQuery += `&category=final-selection-test&title=${encodeURIComponent('آتلیه-چیدمان-و-مقایسه-آثار-هنری')}`;
   } else if (targetView === 'expo') {
@@ -61,7 +60,7 @@ export default function IframeEmbedModal({ isOpen, onClose, language }: IframeEm
   height="700" 
   style="border: none; border-radius: 16px; box-shadow: 0 10px 30px rgba(0,0,0,0.15);" 
   allow="camera; microphone; accelerometer; gyroscope; magnetometer; VR" 
-  title="نمایش واقعیت افزوده گالری ${companyName}"
+  title="مشاهده زنده در محیط گالری ${companyName}"
 ></iframe>`;
 
   const handleCopyCode = () => {
@@ -94,13 +93,13 @@ export default function IframeEmbedModal({ isOpen, onClose, language }: IframeEm
               </div>
               <div>
                 <h3 className="text-base font-bold text-[#F7F4EE] flex items-center gap-2">
-                  {isFa ? 'کد Embed و پیوند مستقیم واقعیت افزوده (A-Frame)' : 'A-Frame AR Direct Link & iFrame Generator'}
+                  {isFa ? 'کد Embed و پیوند مستقیم مشاهده زنده در محیط' : 'A-Frame Live Space Direct Link & iFrame Generator'}
                   <span className="text-[10px] bg-[#9C7A54]/20 text-[#C4A47C] px-2 py-0.5 rounded-full border border-[#9C7A54]/30">
-                    Deep Link & AR
+                    {isFa ? 'پیوند مستقیم و ۳۶۰°' : 'Deep Link & 3D'}
                   </span>
                 </h3>
                 <p className="text-xs text-[#A89F94]">
-                  {isFa ? 'پیوند مستقیم AR یا کد آی‌فریم اختصاصی برای قرار دادن در وب‌سایت گالری یا هنرمند' : 'Generate artwork-locked AR links or embed codes for your gallery website'}
+                  {isFa ? 'پیوند مستقیم یا کد آی‌فریم اختصاصی برای قرار دادن در وب‌سایت گالری یا هنرمند' : 'Generate artwork-locked live preview links or embed codes for your gallery website'}
                 </p>
               </div>
             </div>
@@ -190,7 +189,7 @@ export default function IframeEmbedModal({ isOpen, onClose, language }: IframeEm
                     >
                       {sellerProducts.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.title} ({p.id.slice(0, 8)})
+                          {p.titleFa || p.titleEn || p.id} ({p.id.slice(0, 8)})
                         </option>
                       ))}
                     </select>

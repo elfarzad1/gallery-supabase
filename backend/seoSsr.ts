@@ -1,4 +1,4 @@
-import type { CategoryDefinition, ProductItem, UserProfile } from '../src/types/database';
+import type { CategoryDefinition, ProductItem, SiteSettings, UserProfile } from '../src/types/database';
 import {
   RESERVED_GALLERY_SLUGS,
   normalizeGalleryPath,
@@ -61,6 +61,7 @@ export interface ResolveSsrRouteInput {
   articles?: any[];
   seoOverrides?: SeoOverrideRecord[];
   reviewStatsByProduct?: Map<string, ReviewStatsSummary>;
+  siteSettings?: SiteSettings;
 }
 
 export interface SsrResolvedMeta {
@@ -406,14 +407,18 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
   const dir: 'rtl' | 'ltr' = lang === 'en' ? 'ltr' : 'rtl';
   const isFa = lang !== 'en';
 
-  const siteNameFa = input.siteNameFa || 'گالری هنر dotVisionX | نمایشگاه آثار هنری و واقعیت افزوده';
-  const siteNameEn = input.siteNameEn || 'dotVisionX Art Gallery | 3D & AR Exhibition Studio';
-  const defaultTitleFa = 'گالری هنر dotVisionX | کشف آثار هنری و تماشا در فضای واقعی';
-  const defaultTitleEn = 'dotVisionX Art Gallery | Curated Artworks & 3D/AR Space Preview';
+  const dynamicBrand = input.siteSettings?.brand;
+  const brandNameFa = dynamicBrand?.nameFa?.trim() || 'گالری هنر dotVisionX';
+  const brandNameEn = dynamicBrand?.nameEn?.trim() || 'dotVisionX Art Gallery';
+  const dynamicLogo = dynamicBrand?.logoUrl?.trim();
+  const siteNameFa = input.siteNameFa || `${brandNameFa} | نمایشگاه آثار هنری و مشاهده زنده در محیط`;
+  const siteNameEn = input.siteNameEn || `${brandNameEn} | 3D & Live Space Exhibition Studio`;
+  const defaultTitleFa = `${brandNameFa} | کشف آثار هنری و تماشا در فضای واقعی`;
+  const defaultTitleEn = `${brandNameEn} | Curated Artworks & 3D/Live Space Preview`;
   const defaultDescFa =
-    'کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و واقعیت افزوده (AR) گالری هنر dotVisionX.';
+    `کشف آثار هنری اصیل، آشنایی با هنرمندان و تماشای آنلاین آثار در فضای واقعی با شبیه‌ساز سه‌بعدی و مشاهده زنده در محیط ${brandNameFa}.`;
   const defaultDescEn =
-    'Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & Mobile AR with dotVisionX Art Gallery.';
+    `Discover original artworks, explore artist studios, and preview pieces at true scale in 3D & Live Mobile Preview with ${brandNameEn}.`;
 
   const categories = (input.categories || []).filter((c) => c.isActive !== false);
   const allSellers = (input.sellers || []).filter((u) => u.role === 'seller' && !u.isSuspended);
@@ -441,10 +446,10 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
   const baseOrgSchema = {
     '@context': 'https://schema.org',
     '@type': 'Organization',
-    name: 'dotVisionX',
-    alternateName: 'گالری هنر dotVisionX',
+    name: dynamicBrand?.wordmarkPrimary?.trim() || 'dotVisionX',
+    alternateName: brandNameFa,
     url: cleanBase,
-    logo: `${cleanBase}/logo.png`,
+    logo: dynamicLogo ? resolvePublicImageUrl(cleanBase, dynamicLogo) : `${cleanBase}/logo.png`,
     description: defaultDescFa,
   };
 
@@ -677,42 +682,86 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
     });
   }
 
+  const aboutCfg = input.siteSettings?.about;
+  const contactCfg = input.siteSettings?.contact;
+  const legalCfg = input.siteSettings?.legal;
+
   const staticMetaMap: Record<string, { titleFa: string; titleEn: string; descFa: string; descEn: string }> = {
     '/about': {
-      titleFa: 'درباره گالری هنر dotVisionX | استودیو سه‌بعدی و واقعیت افزوده',
-      titleEn: 'About dotVisionX Art Gallery | 3D & AR Exhibition Studio',
-      descFa: 'آشنایی با گالری هنر و نگارخانه آنلاین dotVisionX؛ نمایشگاه آثار هنری با پیش‌نمایش سه‌بعدی و واقعیت افزوده.',
-      descEn: 'Discover dotVisionX Art Gallery — interactive 3D and AR art exhibition studio.',
+      titleFa: aboutCfg?.headlineFa
+        ? `${aboutCfg.headlineFa} | ${brandNameFa}`
+        : `درباره ${brandNameFa} | استودیو سه‌بعدی و مشاهده زنده در محیط`,
+      titleEn: aboutCfg?.headlineEn
+        ? `${aboutCfg.headlineEn} | ${brandNameEn}`
+        : `About ${brandNameEn} | 3D & Live Space Studio`,
+      descFa:
+        aboutCfg?.storyFa?.slice(0, 160) ||
+        `آشنایی با ${brandNameFa}؛ نمایشگاه آثار هنری با پیش‌نمایش سه‌بعدی و مشاهده زنده در محیط.`,
+      descEn:
+        aboutCfg?.storyEn?.slice(0, 160) ||
+        `Discover ${brandNameEn} — interactive 3D and Mobile live space exhibition studio.`,
     },
     '/contact': {
-      titleFa: 'تماس با گالری هنر dotVisionX | مشاوره کیوریشن و پشتیبانی',
-      titleEn: 'Contact & Gallery Desk | dotVisionX',
-      descFa: 'اطلاعات تماس رسمی، مشاوره مجموعه‌داران و فرم ارتباط با تیم کیوریشن dotVisionX.',
-      descEn: 'Official dotVisionX Art Gallery contact details and curatorial inquiry desk.',
+      titleFa: contactCfg?.headlineFa
+        ? `${contactCfg.headlineFa} | ${brandNameFa}`
+        : `تماس با ${brandNameFa} | مشاوره کیوریشن و پشتیبانی`,
+      titleEn: contactCfg?.headlineEn
+        ? `${contactCfg.headlineEn} | ${brandNameEn}`
+        : `Contact & Gallery Desk | ${brandNameEn}`,
+      descFa:
+        contactCfg?.subtitleFa?.slice(0, 160) ||
+        `اطلاعات تماس رسمی، مشاوره مجموعه‌داران و فرم ارتباط با تیم کیوریشن ${brandNameFa}.`,
+      descEn:
+        contactCfg?.subtitleEn?.slice(0, 160) ||
+        `Official ${brandNameEn} contact details and curatorial inquiry desk.`,
     },
     '/terms': {
-      titleFa: 'قوانین و مقررات استفاده | گالری هنر dotVisionX',
-      titleEn: 'Terms & Conditions | dotVisionX Art Gallery',
-      descFa: 'شرایط و ضوابط استفاده از خدمات، اصالت آثار هنری و ثبت سفارش در گالری dotVisionX.',
-      descEn: 'Terms of service, artwork authenticity, and order guidelines for dotVisionX.',
+      titleFa: legalCfg?.terms?.titleFa
+        ? `${legalCfg.terms.titleFa} | ${brandNameFa}`
+        : `قوانین و مقررات استفاده | ${brandNameFa}`,
+      titleEn: legalCfg?.terms?.titleEn
+        ? `${legalCfg.terms.titleEn} | ${brandNameEn}`
+        : `Terms & Conditions | ${brandNameEn}`,
+      descFa:
+        legalCfg?.terms?.summaryFa?.slice(0, 160) ||
+        `شرایط و ضوابط استفاده از خدمات، اصالت آثار هنری و ثبت سفارش در ${brandNameFa}.`,
+      descEn:
+        legalCfg?.terms?.summaryEn?.slice(0, 160) ||
+        `Terms of service, artwork authenticity, and order guidelines for ${brandNameEn}.`,
     },
     '/privacy': {
-      titleFa: 'حریم خصوصی و امنیت داده‌ها | گالری هنر dotVisionX',
-      titleEn: 'Privacy Policy | dotVisionX Art Gallery',
-      descFa: 'سیاست حفاظت از اطلاعات کاربران، تصاویر محیطی واقعیت افزوده و حریم خصوصی در dotVisionX.',
-      descEn: 'Data protection and AR camera privacy policy for dotVisionX Art Gallery.',
+      titleFa: legalCfg?.privacy?.titleFa
+        ? `${legalCfg.privacy.titleFa} | ${brandNameFa}`
+        : `حریم خصوصی و امنیت داده‌ها | ${brandNameFa}`,
+      titleEn: legalCfg?.privacy?.titleEn
+        ? `${legalCfg.privacy.titleEn} | ${brandNameEn}`
+        : `Privacy Policy | ${brandNameEn}`,
+      descFa:
+        legalCfg?.privacy?.summaryFa?.slice(0, 160) ||
+        `سیاست حفاظت از اطلاعات کاربران، تصاویر محیطی و حریم خصوصی در ${brandNameFa}.`,
+      descEn:
+        legalCfg?.privacy?.summaryEn?.slice(0, 160) ||
+        `Data protection and live space camera privacy policy for ${brandNameEn}.`,
     },
     '/return-policy': {
-      titleFa: 'شرایط مرجوعی و ضمانت اصالت آثار | گالری هنر dotVisionX',
-      titleEn: 'Return Policy & Authenticity Guarantee | dotVisionX',
-      descFa: 'ضوابط بررسی کیفیت، بازگشت اثر و ضمانت اصالت آثار هنری سفارش‌داده‌شده در dotVisionX.',
-      descEn: 'Quality inspection, return rules, and authenticity guarantee for dotVisionX orders.',
+      titleFa: legalCfg?.['return-policy']?.titleFa
+        ? `${legalCfg['return-policy'].titleFa} | ${brandNameFa}`
+        : `شرایط مرجوعی و ضمانت اصالت آثار | ${brandNameFa}`,
+      titleEn: legalCfg?.['return-policy']?.titleEn
+        ? `${legalCfg['return-policy'].titleEn} | ${brandNameEn}`
+        : `Return Policy & Authenticity Guarantee | ${brandNameEn}`,
+      descFa:
+        legalCfg?.['return-policy']?.summaryFa?.slice(0, 160) ||
+        `ضوابط بررسی کیفیت، بازگشت اثر و ضمانت اصالت آثار هنری سفارش‌داده‌شده در ${brandNameFa}.`,
+      descEn:
+        legalCfg?.['return-policy']?.summaryEn?.slice(0, 160) ||
+        `Quality inspection, return rules, and authenticity guarantee for ${brandNameEn} orders.`,
     },
     '/blog': {
-      titleFa: 'مجله هنر و کیوریشن | گالری dotVisionX',
-      titleEn: 'dotVisionX Curatorial Journal & AR Guides',
-      descFa: 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، نورپردازی فضا و واقعیت افزوده.',
-      descEn: 'Curated essays on selecting artworks, gallery lighting, and 3D/AR previewing.',
+      titleFa: `مجله هنر و کیوریشن | ${brandNameFa}`,
+      titleEn: `${brandNameEn} Curatorial Journal & Visual Guides`,
+      descFa: 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، نورپردازی فضا و مشاهده زنده در محیط.',
+      descEn: 'Curated essays on selecting artworks, gallery lighting, and 3D/live space previewing.',
     },
   };
 

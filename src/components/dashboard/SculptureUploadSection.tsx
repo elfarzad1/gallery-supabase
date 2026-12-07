@@ -18,7 +18,13 @@ import {
   StoreCollection,
   UserProfile,
 } from '../../types/database';
-import { getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import { getCuratedHashtagGroups, getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import {
+  analyzeImageFileDominantColors,
+  DetectedColorSwatch,
+  mergeDominantColorTags,
+} from '../../utils/colorPalette';
+import { CuratedHashtagGroupsPicker } from './CuratedHashtagGroupsPicker';
 import { formatFileSize } from '../../utils/imageCompressor';
 import { localAuthMode } from '../../lib/localAuth';
 import { formatPriceInput, priceDigits } from '../../utils/priceInput';
@@ -40,6 +46,7 @@ import {
 } from '../../utils/storageUploader';
 import { translateText } from '../../utils/translationHelper';
 import { showAppToast } from '../common/Toast';
+import { INPUT_LIMITS, sanitizeTextInput } from '../../utils/inputSanitizer';
 
 export interface SculptureUploadSectionProps {
   isFa: boolean;
@@ -109,6 +116,11 @@ export function SculptureUploadSection({
     ? material
     : initialMaterial;
 
+  const curatedGroups = useMemo(
+    () => getCuratedHashtagGroups(sculptureSlug, activeMaterial, categories),
+    [sculptureSlug, activeMaterial, categories]
+  );
+
   const predefinedTags = useMemo(
     () => getPredefinedTags(sculptureSlug, activeMaterial, categories),
     [sculptureSlug, activeMaterial, categories]
@@ -117,6 +129,7 @@ export function SculptureUploadSection({
   const resolveTagLabel = (tag: { en: string; fa: string }) =>
     (isFa ? tag.fa?.trim() || tag.en?.trim() : tag.en?.trim() || tag.fa?.trim()) || '';
 
+  const [detectedColors, setDetectedColors] = useState<DetectedColorSwatch[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>(() =>
     getPredefinedTags(sculptureSlug, initialMaterial, categories)
       .slice(0, 4)
@@ -132,7 +145,12 @@ export function SculptureUploadSection({
     }
     if (tagSyncRef.current !== tagSyncKey) {
       tagSyncRef.current = tagSyncKey;
-      setSelectedTags(predefinedTags.slice(0, 4).map(resolveTagLabel).filter(Boolean));
+      const baseDefaults = predefinedTags.slice(0, 4).map(resolveTagLabel).filter(Boolean);
+      setSelectedTags(
+        detectedColors.length > 0
+          ? mergeDominantColorTags(baseDefaults, detectedColors, isFa ? 'fa' : 'en')
+          : baseDefaults
+      );
     }
   }, [activeMaterial, material, tagSyncKey, predefinedTags, isFa]);
 
@@ -267,6 +285,15 @@ export function SculptureUploadSection({
     setSelectedImageFile(file);
     setCoverImageUrlInput('');
     updateImagePreview(URL.createObjectURL(file));
+    analyzeImageFileDominantColors(file)
+      .then((res) => {
+        setColor(res.primaryColorHex);
+        setDetectedColors(res.colors);
+        if (res.colors.length > 0) {
+          setSelectedTags((prev) => mergeDominantColorTags(prev, res.colors, isFa ? 'fa' : 'en'));
+        }
+      })
+      .catch(() => {});
   };
 
   const handleGlbPick = async (file: File | null | undefined) => {
@@ -501,6 +528,7 @@ export function SculptureUploadSection({
       setMaxOrderQty('');
       setCoverImageUrlInput('');
       setSelectedImageFile(null);
+      setDetectedColors([]);
       updateImagePreview(null);
       setSelectedGlbFile(null);
       updateGlbPreview(null);
@@ -546,12 +574,12 @@ export function SculptureUploadSection({
             </div>
             <div>
               <h3 className="text-sm sm:text-base font-black text-[#1C1B18]">
-                {isFa ? 'آپلود مجسمه سه‌بعدی (واقعیت افزوده GLB)' : 'Upload 3D Sculpture (AR / .GLB)'}
+                {isFa ? 'آپلود مجسمه سه‌بعدی (مدل GLB)' : 'Upload 3D Sculpture (3D / .GLB)'}
               </h3>
               <p className="text-[11px] text-[#6E675F] mt-0.5">
                 {isFa
-                  ? 'بخش اختصاصی بارگذاری فایل‌های سه‌بعدی .glb با پیش‌نمایش ۳۶۰ درجه و نمایش واقعیت افزوده در موبایل'
-                  : 'Dedicated workspace for binary .glb 3D sculpture models with interactive 360° & mobile AR.'}
+                  ? 'بخش اختصاصی بارگذاری فایل‌های سه‌بعدی .glb با پیش‌نمایش ۳۶۰ درجه و مشاهده زنده در محیط'
+                  : 'Dedicated workspace for binary .glb 3D sculpture models with interactive 360° & live space preview.'}
               </p>
             </div>
           </div>
@@ -595,8 +623,8 @@ export function SculptureUploadSection({
           </span>
           <span>
             {isFa
-              ? '• ظرفیت مجسمه‌های AR مستقل از سقف آثار عادی محاسبه می‌شود.'
-              : '• Sculpture AR quota is counted independently from regular 2D artworks.'}
+              ? '• ظرفیت مجسمه‌های سه‌بعدی مستقل از سقف آثار عادی محاسبه می‌شود.'
+              : '• 3D Sculpture quota is counted independently from regular 2D artworks.'}
           </span>
         </div>
 
@@ -667,8 +695,8 @@ export function SculptureUploadSection({
           </h4>
           <p className="text-xs text-[#6E675F] max-w-lg mx-auto leading-6">
             {isFa
-              ? 'برای فعال‌سازی این بخش و تعیین تعداد مجسمه‌های مجاز، از مدیر کل پلتفرم درخواست فعال‌سازی «مجوز مجسمه واقعیت افزوده» بدهید. بلافاصله پس از تایید ادمین، با زدن دکمه «بروزرسانی مجوز» فرم آپلود همین‌جا باز می‌شود.'
-              : 'Ask the platform Admin to enable Sculpture AR access and set your sculpture quota. Click "Sync Permission" once approved to unlock uploads immediately.'}
+              ? 'برای فعال‌سازی این بخش و تعیین تعداد مجسمه‌های مجاز، از مدیر کل پلتفرم درخواست فعال‌سازی «مجوز مجسمه سه‌بعدی» بدهید. بلافاصله پس از تایید ادمین، با زدن دکمه «بروزرسانی مجوز» فرم آپلود همین‌جا باز می‌شود.'
+              : 'Ask the platform Admin to enable 3D Sculpture access and set your sculpture quota. Click "Sync Permission" once approved to unlock uploads immediately.'}
           </p>
           <button
             type="button"
@@ -1096,8 +1124,9 @@ export function SculptureUploadSection({
                   {isFa ? 'توضیحات فارسی مجسمه (اختیاری)' : 'Description (Persian)'}
                 </span>
                 <textarea
+                  maxLength={INPUT_LIMITS.description}
                   value={descFa}
-                  onChange={(e) => setDescFa(e.target.value)}
+                  onChange={(e) => setDescFa(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.description, multiline: true }))}
                   onBlur={() => {
                     if (descFa && !descEn) void handleTranslate(descFa, 'en', setDescEn);
                   }}
@@ -1111,8 +1140,9 @@ export function SculptureUploadSection({
                 </span>
                 <textarea
                   dir="ltr"
+                  maxLength={INPUT_LIMITS.description}
                   value={descEn}
-                  onChange={(e) => setDescEn(e.target.value)}
+                  onChange={(e) => setDescEn(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.description, multiline: true }))}
                   onBlur={() => {
                     if (descEn && !descFa) void handleTranslate(descEn, 'fa', setDescFa);
                   }}
@@ -1129,8 +1159,9 @@ export function SculptureUploadSection({
                 </span>
                 <input
                   type="text"
+                  maxLength={INPUT_LIMITS.tag}
                   value={unitLabelFa}
-                  onChange={(e) => setUnitLabelFa(e.target.value)}
+                  onChange={(e) => setUnitLabelFa(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.tag }))}
                   placeholder={sculptureRules.unitLabelFa}
                   className="w-full min-h-9 rounded-lg border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18]"
                 />
@@ -1142,8 +1173,9 @@ export function SculptureUploadSection({
                 <input
                   type="text"
                   dir="ltr"
+                  maxLength={INPUT_LIMITS.tag}
                   value={unitLabelEn}
-                  onChange={(e) => setUnitLabelEn(e.target.value)}
+                  onChange={(e) => setUnitLabelEn(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.tag }))}
                   placeholder={sculptureRules.unitLabelEn}
                   className="w-full min-h-9 rounded-lg border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18]"
                 />
@@ -1166,36 +1198,22 @@ export function SculptureUploadSection({
               </label>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-2">
+            <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-2.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-[#1C1B18]">
                 <Sparkles className="w-3.5 h-3.5 text-[#9C7A54]" />
-                <span>{isFa ? 'برچسب‌های تخصصی مجسمه:' : 'Sculpture Tags:'}</span>
+                <span>{isFa ? 'برچسب‌های مکتب، ابزار خلق اثر و رنگ:' : 'Art Movement, Tool & Color Tags:'}</span>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {predefinedTags.map((tag, idx) => {
-                  const tagVal = resolveTagLabel(tag);
-                  if (!tagVal) return null;
-                  const active = selectedTags.includes(tagVal);
-                  return (
-                    <button
-                      key={`${tag.en}-${tag.fa}-${idx}`}
-                      type="button"
-                      onClick={() =>
-                        setSelectedTags((prev) =>
-                          active ? prev.filter((t) => t !== tagVal) : [...prev, tagVal]
-                        )
-                      }
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                          : 'bg-white text-[#6E675F] border-[#E2DBD0] hover:text-[#1C1B18]'
-                      }`}
-                    >
-                      #{tagVal}
-                    </button>
-                  );
-                })}
-              </div>
+              <CuratedHashtagGroupsPicker
+                isFa={isFa}
+                groups={curatedGroups}
+                selectedTags={selectedTags}
+                detectedColors={detectedColors}
+                onToggleTag={(tagVal) =>
+                  setSelectedTags((prev) =>
+                    prev.includes(tagVal) ? prev.filter((t) => t !== tagVal) : [...prev, tagVal]
+                  )
+                }
+              />
             </div>
 
             {submitting && uploadProgress != null && (

@@ -5,7 +5,10 @@ import {
   ArrowUpRight,
   BookOpen,
   Camera,
+  Check,
+  ChevronDown,
   FileText,
+  Globe,
   Grid2X2,
   Home,
   Images,
@@ -17,6 +20,7 @@ import {
   Phone,
   RotateCcw,
   Search,
+  ShoppingBag,
   Sparkles,
   Store,
   UserRound,
@@ -27,8 +31,15 @@ import { useContactMessages } from '../contexts/ContactMessagesContext';
 import { CategoryDefinition } from '../types/database';
 import { productPath, storePath } from '../utils/productPath';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
-import { subscribeMobileDockAction, type MobileDockAction } from '../utils/mobileBottomDock';
+import {
+  subscribeMobileDockAction,
+  subscribeProductStickyCta,
+  type MobileDockAction,
+  type ProductStickyCta,
+} from '../utils/mobileBottomDock';
 import { resolveLanguageFromLocation, shouldHideGlobalDock } from '../utils/navigationState';
+import { SUPPORTED_LANGUAGES, setAppLanguage } from '../i18n';
+import { INPUT_LIMITS, sanitizeSearchQuery } from '../utils/inputSanitizer';
 
 const MAIN_LINKS = [
   { path: '/', labelFa: 'صفحه نخست گالری', labelEn: 'Gallery Home', icon: Home },
@@ -112,8 +123,18 @@ export default function GlobalNavigation() {
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuTab, setMenuTab] = useState<'categories' | 'stores'>('categories');
+  const [openGroups, setOpenGroups] = useState<{
+    explore: boolean;
+    studio: boolean;
+    support: boolean;
+  }>({
+    explore: true,
+    studio: true,
+    support: false,
+  });
   const [query, setQuery] = useState('');
   const [dockAction, setDockAction] = useState<MobileDockAction | null>(null);
+  const [stickyCta, setStickyCta] = useState<ProductStickyCta | null>(null);
   const [isDockHidden, setIsDockHidden] = useState(() => {
     if (typeof window === 'undefined') return false;
     return shouldHideGlobalDock(
@@ -123,7 +144,12 @@ export default function GlobalNavigation() {
     );
   });
 
+  const toggleGroup = (key: 'explore' | 'studio' | 'support') => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   useEffect(() => subscribeMobileDockAction(setDockAction), []);
+  useEffect(() => subscribeProductStickyCta(setStickyCta), []);
 
   const syncLocationState = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -253,44 +279,40 @@ export default function GlobalNavigation() {
   return (
     <div dir={isFa ? 'rtl' : 'ltr'}>
       <div
+        aria-hidden="true"
+        className="hidden md:block pointer-events-none fixed inset-x-0 bottom-0 h-20 z-[44] bg-gradient-to-t from-[#F7F4EE]/90 via-[#F7F4EE]/40 to-transparent"
+      />
+      <div
         className={`fixed bottom-0 inset-x-0 border-t border-[#E2DBD0] bg-[#FFFFFF]/95 backdrop-blur-md shadow-[0_-8px_28px_rgba(28,27,24,0.10)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform md:bottom-4 md:left-1/2 md:right-auto md:inset-x-auto md:-translate-x-1/2 md:w-auto md:max-w-[94vw] md:rounded-full md:border md:border-[#E2DBD0] md:pb-0 md:shadow-[0_14px_38px_rgba(28,27,24,0.16)] ${
           dockAction ? 'z-[60] md:z-[45]' : 'z-[45]'
         }`}
       >
         <div
           className={`mx-auto flex max-w-3xl items-center justify-center py-2 md:gap-2 md:px-3 md:py-2 ${
-            dockAction ? 'gap-1.5 px-2' : 'gap-2.5 sm:gap-3.5 px-3'
+            dockAction || stickyCta ? 'gap-1.5 px-2' : 'gap-2 sm:gap-3 px-2.5'
           }`}
         >
-          {/* First Button: Menu Toggle */}
+          {/* First Button (Far Right in RTL): Menu Toggle */}
           <button
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
             aria-expanded={menuOpen}
             aria-label={isFa ? 'باز کردن منوی بخش‌های گالری و هنرمندان' : 'Open gallery navigation menu'}
             className={`flex h-10 shrink-0 items-center justify-center rounded-full bg-[#2B2623] font-bold text-[#F7F4EE] shadow-sm transition hover:bg-[#171412] active:scale-95 cursor-pointer ${
-              dockAction ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3.5 text-xs'
+              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
             }`}
           >
             <Menu size={15} className="shrink-0" />
             <span className="inline whitespace-nowrap">{isFa ? 'منو' : 'Menu'}</span>
           </button>
 
-          {/* Inline Current Page / Route Indicator on tablet/desktop rounded pill */}
-          <span
-            className="hidden md:inline-flex h-10 max-w-[160px] shrink-0 items-center truncate rounded-full bg-[#EFEAE0] px-3 text-[11px] font-bold text-[#6E675F] border border-[#E2DBD0]"
-            title={routeLabel}
-          >
-            <span className="truncate">{routeLabel}</span>
-          </span>
-
-          {/* Contextual Mobile AR / Camera Pill Action */}
-          {dockAction && (
+          {/* Contextual Mobile AR / Camera Pill Action (hidden when sticky CTA takes focus) */}
+          {dockAction && !stickyCta && (
             <button
               type="button"
               onClick={dockAction.onClick}
               disabled={dockAction.disabled || dockAction.loading}
-              className={`md:hidden flex h-10 min-w-0 shrink items-center gap-1 rounded-full px-2.5 text-[11px] font-black text-[#F7F4EE] shadow-sm transition active:scale-95 disabled:opacity-55 cursor-pointer ${
+              className={`md:hidden flex h-10 min-w-0 shrink items-center gap-1 rounded-full px-2 text-[11px] font-black text-[#F7F4EE] shadow-sm transition active:scale-95 disabled:opacity-55 cursor-pointer ${
                 dockAction.loading
                   ? 'bg-[#2B2623]'
                   : 'bg-[#2B2623] hover:bg-[#171412] ring-1 ring-[#9C7A54]/60'
@@ -301,7 +323,7 @@ export default function GlobalNavigation() {
               ) : (
                 <Camera size={14} className="shrink-0 text-[#EFE5D8]" />
               )}
-              <span className="max-w-[92px] min-[390px]:max-w-[116px] truncate">{dockAction.label}</span>
+              <span className="max-w-[78px] min-[390px]:max-w-[96px] truncate">{dockAction.label}</span>
             </button>
           )}
 
@@ -319,7 +341,7 @@ export default function GlobalNavigation() {
                 : 'Live Chat & Messages'
             }
             className={`relative flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              dockAction ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3.5 text-xs'
+              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
             }`}
           >
             <MessageSquare size={15} className="shrink-0 text-[#9C7A54]" />
@@ -342,7 +364,7 @@ export default function GlobalNavigation() {
               }
             }}
             className={`flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              dockAction ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3.5 text-xs'
+              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
             }`}
           >
             <UserRound size={15} className="shrink-0 text-[#2B2623]" />
@@ -350,6 +372,44 @@ export default function GlobalNavigation() {
               {user ? (isFa ? 'پنل من' : 'My Panel') : isFa ? 'ورود' : 'Login'}
             </span>
           </button>
+
+          {/* Far-Left Slot in RTL: Sticky Glowy Product CTA (when scrolled down past CTA) OR Route Name */}
+          {stickyCta ? (
+            <button
+              type="button"
+              data-testid="dock-sticky-cta"
+              onClick={stickyCta.onClick}
+              disabled={stickyCta.disabled || stickyCta.loading}
+              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 sm:px-4 text-[11px] sm:text-xs font-black text-white transition active:scale-95 cursor-pointer disabled:cursor-default ${
+                stickyCta.sent || stickyCta.inCart
+                  ? 'bg-[#2F684E] hover:bg-[#26543F] shadow-sm'
+                  : 'bg-gradient-to-l from-[#9C7A54] via-[#B28C62] to-[#7D5F3E] hover:brightness-105 npv-glow-cta ring-1 ring-[#EFE5D8]/60'
+              }`}
+            >
+              {stickyCta.loading ? (
+                <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin shrink-0" />
+              ) : stickyCta.sent || stickyCta.inCart ? (
+                <Check size={14} className="shrink-0" aria-hidden="true" />
+              ) : stickyCta.mode === 'inquiry' ? (
+                <MessageSquare size={14} className="shrink-0" aria-hidden="true" />
+              ) : (
+                <ShoppingBag size={14} className="shrink-0" aria-hidden="true" />
+              )}
+              <span className="whitespace-nowrap">{stickyCta.label}</span>
+            </button>
+          ) : (
+            <span
+              data-testid="dock-route-label"
+              className={`inline-flex h-10 shrink items-center truncate rounded-full bg-[#EFEAE0] font-bold text-[#6E675F] border border-[#E2DBD0] ${
+                dockAction
+                  ? 'max-w-[74px] min-[390px]:max-w-[92px] sm:max-w-[140px] md:max-w-[175px] px-2 sm:px-3 text-[10px] sm:text-[11px]'
+                  : 'max-w-[116px] sm:max-w-[160px] md:max-w-[180px] px-2.5 sm:px-3 text-[10px] sm:text-[11px]'
+              }`}
+              title={routeLabel}
+            >
+              <span className="truncate">{routeLabel}</span>
+            </span>
+          )}
         </div>
       </div>
 
@@ -440,13 +500,42 @@ export default function GlobalNavigation() {
                   <NavArrow size={17} className="shrink-0 opacity-80" />
                 </button>
 
+                {/* Accessible Language Selector (Great for Mobile Thumb Navigation) */}
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#E2DBD0] bg-white px-3.5 py-2.5">
+                  <span className="flex items-center gap-2 text-xs font-bold text-[#1C1B18]">
+                    <Globe size={15} className="text-[#9C7A54]" aria-hidden="true" />
+                    <span>{isFa ? 'زبان نمایش' : 'Language'}</span>
+                  </span>
+                  <div className="flex items-center gap-1 rounded-xl bg-[#EFEAE0] p-1" role="group" aria-label={isFa ? 'انتخاب زبان' : 'Select language'}>
+                    {SUPPORTED_LANGUAGES.map((opt) => {
+                      const active = language === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setAppLanguage(opt.code as 'fa' | 'en')}
+                          className={`min-h-8 rounded-lg px-3 text-[11px] font-black transition cursor-pointer ${
+                            active
+                              ? 'bg-[#2B2623] text-[#F7F4EE] shadow-xs'
+                              : 'text-[#6E675F] hover:text-[#1C1B18]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Unified Search */}
                 <div className="space-y-2">
-                  <span className="flex items-center gap-2 rounded-xl border border-[#E2DBD0] bg-white px-3 focus-within:border-[#9C7A54]">
+                  <span className="npv-field-box flex items-center gap-2 rounded-xl border border-[#E2DBD0] bg-white px-3">
                     <Search size={16} className="text-[#8A8177]" />
                     <input
                       value={query}
-                      onChange={(e) => setQuery(e.target.value)}
+                      maxLength={INPUT_LIMITS.search}
+                      onChange={(e) => setQuery(sanitizeSearchQuery(e.target.value))}
                       placeholder={
                         isFa
                           ? 'جست‌وجوی نام اثر، بخش یا هنرمند...'
@@ -513,10 +602,10 @@ export default function GlobalNavigation() {
                   )}
                 </div>
 
-                {/* Segmented Switcher: Categories vs Artists */}
+                {/* Segmented Switcher: Categorized Sections vs Artists */}
                 <div
                   role="tablist"
-                  aria-label={isFa ? 'جابجایی سریع بین بخش‌ها و هنرمندان' : 'Switch between sections and artists'}
+                  aria-label={isFa ? 'جابجایی سریع بین دسته‌بندی منو و هنرمندان' : 'Switch between categorized menu and artists'}
                   className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2DBD0] bg-[#EFEAE0] p-1"
                 >
                   <button
@@ -531,7 +620,7 @@ export default function GlobalNavigation() {
                     }`}
                   >
                     <Grid2X2 size={14} />
-                    <span>{isFa ? 'بخش‌ها و مدیوم‌ها' : 'Collections'}</span>
+                    <span>{isFa ? 'دسته‌بندی بخش‌ها' : 'Sections & Themes'}</span>
                   </button>
                   <button
                     type="button"
@@ -554,139 +643,196 @@ export default function GlobalNavigation() {
                 </div>
 
                 {menuTab === 'categories' ? (
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-black text-[#6E675F]">
-                        {isFa ? 'بخش‌ها و مدیوم‌های هنری' : 'Art Mediums & Sections'}
-                      </p>
-                      <div className="grid grid-cols-1 gap-2 text-xs font-bold">
-                        {activeCategories.map((cat) => {
-                          const catPath = `/dotgallery/dotvisionx/${cat.slug}`;
-                          const isActive =
-                            pathname === catPath ||
-                            pathname === `/dotgallery/npv/${cat.slug}` ||
-                            pathname === `/${cat.slug}`;
-                          return (
-                            <a
-                              key={cat.slug}
-                              href={catPath}
-                              onClick={(e) => navigateTo(catPath, e)}
-                              className={`flex items-center justify-between rounded-xl border px-4 py-3 transition ${
-                                isActive
-                                  ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
-                                  : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                              }`}
-                            >
-                              <div className="min-w-0">
-                                <span className="block font-black truncate">
-                                  {isFa ? cat.nameFa : cat.nameEn || cat.nameFa}
+                  <div className="space-y-3">
+                    {/* Group 1: Gallery & Art Categories */}
+                    <section className="overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white">
+                      <button
+                        type="button"
+                        aria-expanded={openGroups.explore}
+                        onClick={() => toggleGroup('explore')}
+                        className="flex w-full items-center justify-between gap-2 bg-[#FAF8F4] px-4 py-3 text-xs font-black text-[#1C1B18] cursor-pointer hover:bg-[#EFEAE0] transition"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Grid2X2 size={15} className="text-[#9C7A54]" aria-hidden="true" />
+                          <span>{isFa ? '۱. گالری و دسته‌بندی آثار' : '1. Gallery & Art Mediums'}</span>
+                        </span>
+                        <span className="flex items-center gap-2 text-[11px] font-bold text-[#6E675F]">
+                          <span className="tabular-nums">
+                            {(MAIN_LINKS.length + activeCategories.length).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                          </span>
+                          <ChevronDown
+                            size={15}
+                            className={`transition-transform ${openGroups.explore ? 'rotate-180' : ''}`}
+                          />
+                        </span>
+                      </button>
+
+                      {openGroups.explore && (
+                        <div className="space-y-2 border-t border-[#E2DBD0] p-3">
+                          <nav className="grid grid-cols-2 gap-1.5 text-xs font-bold">
+                            {MAIN_LINKS.map((item) => {
+                              const Icon = item.icon;
+                              const isActive =
+                                item.path === '/'
+                                  ? pathname === '/'
+                                  : pathname === item.path || pathname.startsWith(item.path);
+                              return (
+                                <a
+                                  key={item.path}
+                                  href={item.path}
+                                  onClick={(e) => navigateTo(item.path, e)}
+                                  className={`flex items-center gap-2 rounded-xl border p-2.5 transition ${
+                                    isActive
+                                      ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
+                                      : 'border-[#E2DBD0] bg-[#FAF8F4] text-[#1C1B18] hover:border-[#9C7A54]'
+                                  }`}
+                                >
+                                  <Icon size={14} className="shrink-0 text-[#9C7A54]" />
+                                  <span className="truncate">{isFa ? item.labelFa : item.labelEn}</span>
+                                </a>
+                              );
+                            })}
+                          </nav>
+
+                          <div className="grid grid-cols-1 gap-1.5 text-xs font-bold pt-1">
+                            {activeCategories.map((cat) => {
+                              const catPath = `/dotgallery/dotvisionx/${cat.slug}`;
+                              const isActive =
+                                pathname === catPath ||
+                                pathname === `/dotgallery/npv/${cat.slug}` ||
+                                pathname === `/${cat.slug}`;
+                              return (
+                                <a
+                                  key={cat.slug}
+                                  href={catPath}
+                                  onClick={(e) => navigateTo(catPath, e)}
+                                  className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 transition ${
+                                    isActive
+                                      ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
+                                      : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <span className="block font-black truncate">
+                                      {isFa ? cat.nameFa : cat.nameEn || cat.nameFa}
+                                    </span>
+                                    <span className="mt-0.5 block text-[10px] font-normal text-[#6E675F] truncate">
+                                      {isFa
+                                        ? cat.descriptionFa || cat.nameEn
+                                        : cat.descriptionEn || cat.nameFa}
+                                    </span>
+                                  </div>
+                                  <NavArrow size={14} className="shrink-0 text-[#8A8177]" />
+                                </a>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+
+                    {/* Group 2: Spatial Preview & 3D Studio */}
+                    <section className="overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white">
+                      <button
+                        type="button"
+                        aria-expanded={openGroups.studio}
+                        onClick={() => toggleGroup('studio')}
+                        className="flex w-full items-center justify-between gap-2 bg-[#FAF8F4] px-4 py-3 text-xs font-black text-[#1C1B18] cursor-pointer hover:bg-[#EFEAE0] transition"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Layers3 size={15} className="text-[#9C7A54]" aria-hidden="true" />
+                          <span>{isFa ? '۲. استودیو و مشاهده در فضا' : '2. Studio & Spatial Tools'}</span>
+                        </span>
+                        <span className="flex items-center gap-2 text-[11px] font-bold text-[#6E675F]">
+                          <span className="tabular-nums">
+                            {EXPERIENCE_LINKS.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                          </span>
+                          <ChevronDown
+                            size={15}
+                            className={`transition-transform ${openGroups.studio ? 'rotate-180' : ''}`}
+                          />
+                        </span>
+                      </button>
+
+                      {openGroups.studio && (
+                        <div className="grid gap-1.5 border-t border-[#E2DBD0] p-3 text-xs font-bold">
+                          {EXPERIENCE_LINKS.map((exp) => {
+                            const Icon = exp.icon;
+                            const isActive =
+                              pathname.startsWith(exp.path) || pathname.startsWith(exp.legacyPath);
+                            return (
+                              <a
+                                key={exp.path}
+                                href={exp.path}
+                                onClick={(e) => navigateTo(exp.path, e)}
+                                className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 transition ${
+                                  isActive
+                                    ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
+                                    : 'border-[#E2DBD0] bg-[#FAF8F4] text-[#1C1B18] hover:border-[#9C7A54]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <Icon size={15} className="text-[#9C7A54]" />
+                                  {isFa ? exp.labelFa : exp.labelEn}
                                 </span>
-                                <span className="mt-0.5 block text-[10px] font-normal text-[#6E675F] truncate">
-                                  {isFa
-                                    ? cat.descriptionFa || cat.nameEn
-                                    : cat.descriptionEn || cat.nameFa}
-                                </span>
-                              </div>
-                              <NavArrow size={15} className="shrink-0 text-[#8A8177]" />
-                            </a>
-                          );
-                        })}
-                      </div>
-                    </div>
+                                <NavArrow size={14} className="text-[#8A8177]" />
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
 
-                    {/* Main Pages */}
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-black text-[#6E675F]">
-                        {isFa ? 'بخش‌های اصلی گالری' : 'Primary Destinations'}
-                      </p>
-                      <nav className="grid grid-cols-2 gap-2 text-xs font-bold">
-                        {MAIN_LINKS.map((item) => {
-                          const Icon = item.icon;
-                          const isActive =
-                            item.path === '/'
-                              ? pathname === '/'
-                              : pathname === item.path || pathname.startsWith(item.path);
-                          return (
-                            <a
-                              key={item.path}
-                              href={item.path}
-                              onClick={(e) => navigateTo(item.path, e)}
-                              className={`flex items-center gap-2 rounded-xl border p-3 transition ${
-                                isActive
-                                  ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
-                                  : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                              }`}
-                            >
-                              <Icon size={15} className="shrink-0 text-[#9C7A54]" />
-                              <span className="truncate">{isFa ? item.labelFa : item.labelEn}</span>
-                            </a>
-                          );
-                        })}
-                      </nav>
-                    </div>
+                    {/* Group 3: Info, Journal, Contact & Legal */}
+                    <section className="overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white">
+                      <button
+                        type="button"
+                        aria-expanded={openGroups.support}
+                        onClick={() => toggleGroup('support')}
+                        className="flex w-full items-center justify-between gap-2 bg-[#FAF8F4] px-4 py-3 text-xs font-black text-[#1C1B18] cursor-pointer hover:bg-[#EFEAE0] transition"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Info size={15} className="text-[#9C7A54]" aria-hidden="true" />
+                          <span>{isFa ? '۳. راهنما، تماس و قوانین' : '3. Info, Journal & Legal'}</span>
+                        </span>
+                        <span className="flex items-center gap-2 text-[11px] font-bold text-[#6E675F]">
+                          <span className="tabular-nums">
+                            {INFO_LINKS.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                          </span>
+                          <ChevronDown
+                            size={15}
+                            className={`transition-transform ${openGroups.support ? 'rotate-180' : ''}`}
+                          />
+                        </span>
+                      </button>
 
-                    {/* Smart Experiences */}
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-black text-[#6E675F]">
-                        {isFa ? 'ابزارهای نمایش در فضا و شبیه‌سازی' : '3D & AR Visualization Tools'}
-                      </p>
-                      <div className="grid gap-1.5 text-xs font-bold">
-                        {EXPERIENCE_LINKS.map((exp) => {
-                          const Icon = exp.icon;
-                          const isActive =
-                            pathname.startsWith(exp.path) || pathname.startsWith(exp.legacyPath);
-                          return (
-                            <a
-                              key={exp.path}
-                              href={exp.path}
-                              onClick={(e) => navigateTo(exp.path, e)}
-                              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 transition ${
-                                isActive
-                                  ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
-                                  : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2">
-                                <Icon size={15} className="text-[#9C7A54]" />
-                                {isFa ? exp.labelFa : exp.labelEn}
-                              </span>
-                              <NavArrow size={14} className="text-[#8A8177]" />
-                            </a>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Website Info Pages */}
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-black text-[#6E675F]">
-                        {isFa ? 'آشنایی و ارتباط با گالری' : 'About & Policies'}
-                      </p>
-                      <nav className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-bold">
-                        {INFO_LINKS.map((item) => {
-                          const Icon = item.icon;
-                          const isActive =
-                            item.path === '/blog'
-                              ? pathname === '/blog' || pathname.startsWith('/blog/')
-                              : pathname === item.path;
-                          return (
-                            <a
-                              key={item.path}
-                              href={item.path}
-                              onClick={(e) => navigateTo(item.path, e)}
-                              className={`flex items-center justify-center gap-1.5 rounded-xl border p-2.5 text-[11px] transition ${
-                                isActive
-                                  ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
-                                  : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                              }`}
-                            >
-                              <Icon size={14} className="shrink-0 text-[#9C7A54]" />
-                              <span className="truncate">{isFa ? item.labelFa : item.labelEn}</span>
-                            </a>
-                          );
-                        })}
-                      </nav>
-                    </div>
+                      {openGroups.support && (
+                        <nav className="grid grid-cols-2 gap-1.5 border-t border-[#E2DBD0] p-3 text-xs font-bold">
+                          {INFO_LINKS.map((item) => {
+                            const Icon = item.icon;
+                            const isActive =
+                              item.path === '/blog'
+                                ? pathname === '/blog' || pathname.startsWith('/blog/')
+                                : pathname === item.path;
+                            return (
+                              <a
+                                key={item.path}
+                                href={item.path}
+                                onClick={(e) => navigateTo(item.path, e)}
+                                className={`flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-[11px] transition ${
+                                  isActive
+                                    ? 'border-[#9C7A54] bg-[#EFE5D8] text-[#1C1B18]'
+                                    : 'border-[#E2DBD0] bg-[#FAF8F4] text-[#1C1B18] hover:border-[#9C7A54]'
+                                }`}
+                              >
+                                <Icon size={14} className="shrink-0 text-[#9C7A54]" />
+                                <span className="truncate">{isFa ? item.labelFa : item.labelEn}</span>
+                              </a>
+                            );
+                          })}
+                        </nav>
+                      )}
+                    </section>
                   </div>
                 ) : (
                   <div className="space-y-2.5">

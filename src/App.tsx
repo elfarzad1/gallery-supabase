@@ -23,11 +23,22 @@ import { isProductPubliclyVisible } from './utils/productVisibility';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import { Code } from 'lucide-react';
 import { resolveLanguageFromLocation } from './utils/navigationState';
+import {
+  resolveProductArConfig,
+  resolveProductTitle,
+  shouldOpenQrForLiveEnvironment,
+} from './utils/arLaunchHelpers';
+import { buildArtworkQrUrl } from './utils/galleryFilters';
+import { sanitizeSafeAssetUrl } from './utils/siteSettings';
+import i18n from './i18n';
+import { RUG_MATERIALS, TABLO_RUG_MATERIALS, SCULPTURE_MATERIALS } from './data';
+import { initVisitorAnalyticsTracker } from './utils/visitorTracker';
 
 const DashboardPanels = lazy(() => import('./components/DashboardPanels'));
 const ProductSelectScreen = lazy(() => import('./components/ProductSelectScreen'));
-const RugViewer = lazy(() => import('./components/RugViewer'));
-const TableRugViewer = lazy(() => import('./components/TableRugViewer'));
+const ARCamera = lazy(() => import('./components/ARCamera'));
+const InPlaceARModal = lazy(() => import('./components/common/InPlaceARModal'));
+const ARQrModal = lazy(() => import('./components/common/ARQrModal'));
 const RugExpoViewer = lazy(() => import('./components/RugExpoViewer'));
 const FinalSelectionTest = lazy(() => import('./components/FinalSelectionTest'));
 const Select5RugsStep = lazy(() => import('./components/premadeDecor/Select5RugsStep'));
@@ -51,7 +62,7 @@ type StaticPageRoute = 'about' | 'contact' | 'blog' | 'terms' | 'privacy' | 'ret
 type NotFoundReason = 'page' | 'product' | 'store' | 'category' | 'article';
 
 export default function App() {
-  const { isAuthModalOpen, openAuthModal, closeAuthModal, authModalNotice, products, allProducts, user, selectBrand, clearBrandFilter, brandFilter, allUserProfiles, loading, categories } = useAuth();
+  const { isAuthModalOpen, openAuthModal, closeAuthModal, authModalNotice, products, allProducts, user, selectBrand, clearBrandFilter, brandFilter, allUserProfiles, loading, categories, siteSettings } = useAuth();
   const { getProductRating } = useReviews();
   const toolCategories = ['rug-expo', 'premade-decor', 'final-selection-test'];
   const studioSlugToCategory: Record<string, Category> = {
@@ -115,24 +126,74 @@ export default function App() {
   const [customWidth, setCustomWidth] = useState<number>(150);
   const [customHeight, setCustomHeight] = useState<number>(220);
   const [selectedExpoId, setSelectedExpoId] = useState<string>('');
-  const [language, setLanguage] = useState<Language>(() =>
-    typeof window !== 'undefined'
-      ? resolveLanguageFromLocation(window.location.search, document.documentElement.lang)
-      : 'fa'
-  );
+  const [language, setLanguage] = useState<Language>(() => {
+    if (typeof window === 'undefined') return 'fa';
+    const initial = resolveLanguageFromLocation(window.location.search, i18n.language || document.documentElement.lang);
+    return initial;
+  });
   useEffect(() => {
     if (typeof document === 'undefined') return;
     document.documentElement.lang = language;
     document.documentElement.dir = language === 'en' ? 'ltr' : 'rtl';
+    if (i18n.language !== language) {
+      void i18n.changeLanguage(language);
+    }
+    try {
+      window.localStorage.setItem('npv_language', language);
+    } catch {}
+    if (typeof window !== 'undefined' && window.location.search.includes('lang=')) {
+      const url = new URL(window.location.href);
+      if (language === 'fa') url.searchParams.delete('lang');
+      else url.searchParams.set('lang', language);
+      const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+      if (nextUrl !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+        window.history.replaceState(window.history.state, '', nextUrl);
+      }
+    }
     window.dispatchEvent(new CustomEvent('npv-language-change', { detail: language }));
   }, [language]);
+  useEffect(() => {
+    const onRequestLanguage = (event: Event) => {
+      const nextLang = (event as CustomEvent<{ language?: Language }>).detail?.language;
+      if (nextLang === 'fa' || nextLang === 'en') {
+        setLanguage((prev) => (prev === nextLang ? prev : nextLang));
+      }
+    };
+    window.addEventListener('npv-request-language-change', onRequestLanguage);
+    return () => window.removeEventListener('npv-request-language-change', onRequestLanguage);
+  }, []);
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const safeLogo = sanitizeSafeAssetUrl(siteSettings?.brand?.logoUrl);
+    const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!iconLink) return;
+    if (!iconLink.dataset.defaultHref) {
+      iconLink.dataset.defaultHref = iconLink.getAttribute('href') || '';
+    }
+    if (safeLogo) {
+      iconLink.setAttribute('href', safeLogo);
+    } else if (iconLink.dataset.defaultHref) {
+      iconLink.setAttribute('href', iconLink.dataset.defaultHref);
+    }
+  }, [siteSettings?.brand?.logoUrl]);
   const [theme, setTheme] = useState<'light' | 'dark'>('light'); // Day/Light mode default
   const [galleryRoute, setGalleryRoute] = useState(isGalleryLandingLocation);
-  const [galleryPreview, setGalleryPreview] = useState<any | null>(null);
+  const [inPlaceAr, setInPlaceAr] = useState<{ product: any; mode: 'ar' | 'camera' } | null>(null);
+  const [desktopQrProduct, setDesktopQrProduct] = useState<any | null>(null);
+  const openInPlaceAr = (prod: any, mode: 'ar' | 'camera' = 'ar') => {
+    if (!prod) return;
+    // Desktop computers do not have native mobile camera live placement: open scan QR prompt directly.
+    if (shouldOpenQrForLiveEnvironment()) {
+      setDesktopQrProduct(prod);
+      return;
+    }
+    setInPlaceAr({ product: prod, mode });
+  };
   useEffect(() => {
     const syncGallery = () => {
       setGalleryRoute(isGalleryLandingLocation());
-      setGalleryPreview(null);
+      setInPlaceAr(null);
+      setDesktopQrProduct(null);
     };
     window.addEventListener('popstate', syncGallery);
     return () => window.removeEventListener('popstate', syncGallery);
@@ -159,6 +220,21 @@ export default function App() {
   const [isIframeModalOpen, setIsIframeModalOpen] = useState<boolean>(false);
   const [activeModalProduct, setActiveModalProduct] = useState<any | null>(null);
   const studioScrollRef = useRef<HTMLDivElement>(null);
+  const visitorTrackerRef = useRef<ReturnType<typeof initVisitorAnalyticsTracker> | null>(null);
+  useEffect(() => {
+    const controller = initVisitorAnalyticsTracker();
+    visitorTrackerRef.current = controller;
+    return () => {
+      controller.destroy();
+      visitorTrackerRef.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    visitorTrackerRef.current?.setActiveProductId(activeModalProduct?.id || null);
+  }, [activeModalProduct?.id]);
+  useEffect(() => {
+    visitorTrackerRef.current?.notifyAuthChanged();
+  }, [user?.uid, user?.role]);
   const brandFilterRef = useRef(brandFilter);
   const selectBrandRef = useRef(selectBrand);
   const clearBrandFilterRef = useRef(clearBrandFilter);
@@ -918,19 +994,9 @@ export default function App() {
     if (window.location.pathname.startsWith('/product/') || productIdFromPath(window.location.pathname) || resolveProductPath(window.location.pathname, allProducts, allUserProfiles)) window.history.pushState({ npvNavigation: true }, '', path);
   };
 
-  // Launch handlers from ProductDetailsPage
+  // Launch handlers: open AR / 3D preview in-place without navigating away or altering URL
   const handleLaunchAR = (prod: any) => {
-    setGalleryRoute(false);
-    setStoreId(null);
-    setShowCart(false);
-    setActiveModalProduct(null);
-    setSelectedProductId(prod.id);
-    if (prod.width) setCustomWidth(prod.width);
-    if (prod.height) setCustomHeight(prod.height);
-    const cat: Category = getEffectiveProductCategorySlug(prod, categories) || 'rug';
-    setActiveCategory(cat);
-    setShowSim(true);
-    window.history.pushState({ npvNavigation: true, npvSim: true, productId: prod.id, category: cat }, '', `${categoryPathFor(cat)}?view=sim&productId=${encodeURIComponent(prod.id)}`);
+    openInPlaceAr(prod, 'camera');
   };
 
   const beginProductSelection = (prod: any, mode: 'decor' | 'compare') => {
@@ -1006,21 +1072,7 @@ export default function App() {
   };
 
   const handleLaunch3DSim = (prod: any) => {
-    const cat: Category = getEffectiveProductCategorySlug(prod, categories) || 'rug';
-    if (resolveBaseType(cat, categories) === 'sculpture') {
-      openProductDetails(prod);
-      return;
-    }
-    setGalleryRoute(false);
-    setStoreId(null);
-    setShowCart(false);
-    setActiveModalProduct(null);
-    setSelectedProductId(prod.id);
-    if (prod.width) setCustomWidth(prod.width);
-    if (prod.height) setCustomHeight(prod.height);
-    setActiveCategory(cat);
-    setShowSim(true);
-    window.history.pushState({ npvNavigation: true, npvSim: true, productId: prod.id, category: cat }, '', `${categoryPathFor(cat)}?view=sim&productId=${encodeURIComponent(prod.id)}`);
+    openInPlaceAr(prod, 'ar');
   };
 
   const openStorefront = (sellerName: string) => {
@@ -1099,14 +1151,42 @@ export default function App() {
     />
   </Suspense>;
 
+  const inPlaceArOverlay = inPlaceAr ? (
+    <Suspense fallback={null}>
+      <InPlaceARModal
+        isOpen={true}
+        onClose={() => setInPlaceAr(null)}
+        product={inPlaceAr.product}
+        initialMode={inPlaceAr.mode}
+        language={language}
+        setLanguage={setLanguage}
+        theme={theme}
+        setTheme={setTheme}
+        onOpenDetails={activeModalProduct ? undefined : openProductDetails}
+      />
+    </Suspense>
+  ) : null;
+
+  const desktopQrOverlay = desktopQrProduct ? (
+    <Suspense fallback={null}>
+      <ARQrModal
+        isOpen={true}
+        onClose={() => setDesktopQrProduct(null)}
+        title={resolveProductTitle(desktopQrProduct, language)}
+        sellerName={desktopQrProduct.sellerName}
+        imageUrl={desktopQrProduct.imageUrl}
+        qrUrl={buildArtworkQrUrl(
+          typeof window !== 'undefined' ? window.location.origin : 'https://dotvisionx.com',
+          productPath(desktopQrProduct, allUserProfiles, allProducts),
+          true
+        )}
+        language={language}
+      />
+    </Suspense>
+  ) : null;
+
   if (galleryRoute) {
-    return galleryPreview ? (
-      <ErrorBoundary language={language}>
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال آماده‌سازی نمایش اثر...</div>}>
-          {resolveBaseType(galleryPreview.categorySlug || galleryPreview.category, categories) === 'rug' ? <RugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} /> : <TableRugViewer onBack={() => setGalleryPreview(null)} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} defaultWidth={galleryPreview.width} defaultHeight={galleryPreview.height} initialProductId={galleryPreview.id} />}
-        </Suspense>
-      </ErrorBoundary>
-    ) : <>
+    return <>
       <SEO
         language={language}
         entityKey={activeProduct ? `product:${activeProduct.id}` : isArtistsPath(typeof window !== 'undefined' ? window.location.pathname : '/') ? 'path:/dotgallery/artists' : 'homepage'}
@@ -1137,11 +1217,13 @@ export default function App() {
         ratingStats={activeProductRatingStats}
       />
       <ErrorBoundary language={language}>
-        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">در حال بارگذاری گالری...</div>}>
-          <ArtGallery products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => { if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod); else setGalleryPreview(prod); }} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio/exhibition')} />
+        <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">{language === 'fa' ? 'در حال بارگذاری گالری...' : 'Loading gallery...'}</div>}>
+          <ArtGallery language={language} products={publicProducts} loading={loading} artistsPage={isArtistsPath(window.location.pathname)} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onArtist={artistId => { setGalleryRoute(false); openStorefront(artistId); }} onPreview={prod => openInPlaceAr(prod, 'ar')} onProduct={openProductDetails} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={() => { setGalleryRoute(false); openCartPage(); }} onSelectCategory={category => navigateToPath(categoryPathFor(category))} onOpenStudio={() => navigateToPath('/dotgallery/studio/exhibition')} />
         </Suspense>
       </ErrorBoundary>
-      {activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={value => { setGalleryRoute(false); handleLaunchAR(value); }} onLaunchDecor={(product, more) => { setGalleryRoute(false); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setGalleryRoute(false); handleLaunchAtelier(product, more); }} onLaunch3DSim={value => { setGalleryRoute(false); handleLaunch3DSim(value); }} onViewSellerBoutique={value => { setGalleryRoute(false); handleViewSellerBoutique(value); }} onOpenCart={() => { setGalleryRoute(false); openCartPage(); }} /></Suspense>}
+      {activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={(product, more) => { setGalleryRoute(false); handleLaunchDecor(product, more); }} onLaunchAtelier={(product, more) => { setGalleryRoute(false); handleLaunchAtelier(product, more); }} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={value => { setGalleryRoute(false); handleViewSellerBoutique(value); }} onOpenCart={() => { setGalleryRoute(false); openCartPage(); }} /></Suspense>}
+      {inPlaceArOverlay}
+      {desktopQrOverlay}
       {isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}
       <Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense>
     </>;
@@ -1195,10 +1277,7 @@ export default function App() {
               language={language}
               onBack={leaveCartToStore}
               onOpenProduct={openProductDetails}
-              onLaunch3DSim={(prod) => {
-                setShowCart(false);
-                handleLaunch3DSim(prod);
-              }}
+              onLaunch3DSim={(prod) => handleLaunch3DSim(prod)}
               onLaunchAtelier={(prods) => {
                 setShowCart(false);
                 handleLaunchAtelierBatch(prods);
@@ -1229,6 +1308,8 @@ export default function App() {
             />
           </Suspense>
         )}
+        {inPlaceArOverlay}
+        {desktopQrOverlay}
         {isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}
         {accountPanel}
         <Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense>
@@ -1279,11 +1360,11 @@ export default function App() {
           </div>
         </main>
       ) : storefront ? (
-        <div key={storefront.uid}><ArtistProfile artist={storefront} products={filteredStoreProducts} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onProduct={openProductDetails} onPreview={handleLaunch3DSim} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={openCartPage} /></div>
+        <div key={storefront.uid}><ArtistProfile language={language} artist={storefront} products={filteredStoreProducts} onHome={() => navigateToPath('/')} onArtists={() => navigateToPath('/dotgallery/artists')} onProduct={openProductDetails} onPreview={prod => openInPlaceAr(prod, 'ar')} onAccount={() => user ? setShowAccount(true) : openAuthModal()} onCart={openCartPage} /></div>
       ) : (
         <NotFoundPage language={language} reason="store" onNavigate={navigateToPath} />
       )}
-    </Suspense></ErrorBoundary>{activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} /></Suspense>}{isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}<Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense></>;
+    </Suspense></ErrorBoundary>{activeModalProduct && <Suspense fallback={null}><ProductDetailsPage isOpen={true} onClose={closeProductDetails} product={activeModalProduct} onSelectProduct={setActiveModalProduct} language={language} theme={theme} onLaunchAR={handleLaunchAR} onLaunchDecor={handleLaunchDecor} onLaunchAtelier={handleLaunchAtelier} onLaunch3DSim={handleLaunch3DSim} onViewSellerBoutique={handleViewSellerBoutique} onOpenCart={openCartPage} /></Suspense>}{inPlaceArOverlay}{desktopQrOverlay}{isAuthModalOpen && <Suspense fallback={null}><AuthPortal onClose={closeAuthModal} language={language} noticeMessage={authModalNotice} /></Suspense>}{accountPanel}<Suspense fallback={null}><FloatingChatWidget language={language} /></Suspense></>;
   }
 
   return (
@@ -1329,16 +1410,14 @@ export default function App() {
       <Suspense fallback={<div role="status" className="flex min-h-screen items-center justify-center bg-[#F7F4EE] text-sm text-[#6E675F]">{language === 'fa' ? 'در حال آماده‌سازی...' : 'Loading...'}</div>}>
       {activeCategory === null ? (
         <ArtGallery
+          language={language}
           products={publicProducts}
           loading={loading}
           artistsPage={false}
           onHome={() => navigateToPath('/')}
           onArtists={() => navigateToPath('/dotgallery/artists')}
           onArtist={openStorefront}
-          onPreview={prod => {
-            if (resolveBaseType(getEffectiveProductCategorySlug(prod, categories), categories) === 'sculpture') openProductDetails(prod);
-            else setGalleryPreview(prod);
-          }}
+          onPreview={prod => openInPlaceAr(prod, 'ar')}
           onProduct={openProductDetails}
           onAccount={() => user ? setShowAccount(true) : openAuthModal()}
           onCart={openCartPage}
@@ -1451,6 +1530,7 @@ export default function App() {
           }}
           onSelectCategory={(cat) => handleSelectCategory(cat, true)}
           onOpenProductModal={openProductDetails}
+          onOpenDirectAR={(prod) => openInPlaceAr(prod, 'ar')}
           onLaunchSim={(productId, width, height, expoId) => {
             setSelectedProductId(productId);
             setCustomWidth(width);
@@ -1483,27 +1563,31 @@ export default function App() {
             />
           );
         }
-        const simBaseType = resolveBaseType(activeCategory, categories);
-        return simBaseType === 'table-rug' ? (
-          <TableRugViewer
-            onBack={handleExitSim}
+        const simPool = allProducts.length > 0 ? allProducts : products;
+        const simProduct = simPool.find((item: any) => item.id === selectedProductId) || null;
+        const simConfig = resolveProductArConfig(simProduct, categories, activeCategory);
+        const simInitialMaterials =
+          simConfig.presetKey === 'table-rug'
+            ? TABLO_RUG_MATERIALS
+            : simConfig.presetKey === 'sculpture'
+            ? SCULPTURE_MATERIALS
+            : RUG_MATERIALS;
+        return (
+          <ARCamera
+            category={simConfig.presetKey}
+            initialMaterials={simInitialMaterials}
+            defaultPlacementMode={simConfig.placementMode}
+            defaultPattern="single"
+            defaultGlossiness={simConfig.defaultGlossiness}
+            defaultMetallic={simConfig.defaultMetallic}
+            isRepeating={false}
+            onBackToMenu={handleExitSim}
             language={language}
             setLanguage={setLanguage}
             theme={theme}
             setTheme={setTheme}
-            defaultWidth={customWidth}
-            defaultHeight={customHeight}
-            initialProductId={selectedProductId}
-          />
-        ) : (
-          <RugViewer
-            onBack={handleExitSim}
-            language={language}
-            setLanguage={setLanguage}
-            theme={theme}
-            setTheme={setTheme}
-            defaultWidth={customWidth}
-            defaultHeight={customHeight}
+            defaultWidth={customWidth || simConfig.defaultWidthCm}
+            defaultHeight={customHeight || simConfig.defaultHeightCm}
             initialProductId={selectedProductId}
           />
         );
@@ -1529,6 +1613,9 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      {inPlaceArOverlay}
+      {desktopQrOverlay}
 
       {isAuthModalOpen && (
         <Suspense fallback={null}>

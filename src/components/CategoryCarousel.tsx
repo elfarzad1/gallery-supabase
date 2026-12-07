@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, type ReactNode, type MouseEvent } from 'react';
-import { ChevronLeft, ChevronRight, Grid2X2, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Grid2X2 } from 'lucide-react';
 import { useReducedMotion } from 'motion/react';
 
 interface CategoryCarouselProps {
@@ -133,14 +133,6 @@ export default function CategoryCarousel({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setPaused((value) => !value)}
-                aria-label={paused ? 'پخش خودکار دسته‌ها' : 'توقف چرخش دسته‌ها'}
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-[#E2DBD0] bg-white text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
-              >
-                {paused ? <Play size={15} /> : <Pause size={15} />}
-              </button>
               <button
                 type="button"
                 onClick={() => {

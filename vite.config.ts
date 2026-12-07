@@ -57,6 +57,13 @@ export default defineConfig(() => {
             if (id.includes('/node_modules/@supabase/')) return 'vendor-supabase';
             if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons';
             if (
+              id.includes('/node_modules/i18next/') ||
+              id.includes('/node_modules/react-i18next/')
+            ) {
+              return 'vendor-i18n';
+            }
+            if (id.includes('/node_modules/qrcode.react/')) return 'vendor-qr';
+            if (
               id.includes('/node_modules/react/') ||
               id.includes('/node_modules/react-dom/') ||
               id.includes('/node_modules/scheduler/')

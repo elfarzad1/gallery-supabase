@@ -11,7 +11,6 @@ import {
   Heart,
   ImageOff,
   Layers,
-  QrCode,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -21,7 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
-import { productPath, storePath } from '../utils/productPath';
+import { storePath } from '../utils/productPath';
 import { Category, Language } from '../types';
 import { CategoryFilterKey, ProductItem, UserProfile } from '../types/database';
 import {
@@ -34,10 +33,10 @@ import {
 import { getMaterialsForCategory } from '../utils/hashtagHelper';
 import { resolveEffectiveDiscount, isDiscountWindowActive, normalizeDiscountPercent } from '../utils/discount';
 import ProductReviewsModal from './ProductReviewsModal';
-import ARQrModal from './common/ARQrModal';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
-import { buildArtworkQrUrl, hasNative3DModel, resolveProductDescription } from '../utils/galleryFilters';
+import { hasNative3DModel, resolveProductDescription } from '../utils/galleryFilters';
+import { INPUT_LIMITS, sanitizeNumericString, sanitizeSearchQuery } from '../utils/inputSanitizer';
 
 interface MarketplaceCatalogProps {
   category: Category;
@@ -46,6 +45,7 @@ interface MarketplaceCatalogProps {
   onBack: () => void;
   onSelectCategory?: (category: Category) => void;
   onOpenProduct: (product: ProductItem) => void;
+  onOpenDirectAR?: (product: ProductItem) => void;
   onOpenAccount: () => void;
   onOpenCart?: () => void;
   selection?: { products: ProductItem[]; onToggle: (product: ProductItem) => void; onFinish: () => void };
@@ -114,6 +114,7 @@ export default function MarketplaceCatalog({
   onBack,
   onSelectCategory,
   onOpenProduct,
+  onOpenDirectAR: _onOpenDirectAR,
   onOpenCart,
   selection,
   storefront,
@@ -167,7 +168,6 @@ export default function MarketplaceCatalog({
   const [minWidth, setMinWidth] = useState('');
   const [minHeight, setMinHeight] = useState('');
   const [only3D, setOnly3D] = useState(false);
-  const [qrProduct, setQrProduct] = useState<ProductItem | null>(null);
   const [isFiltersExpanded, setIsFiltersExpanded] = useState<boolean>(false);
 
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
@@ -844,7 +844,7 @@ export default function MarketplaceCatalog({
                   {is3DArtwork && (
                     <span className="pointer-events-none absolute start-3 bottom-[44%] z-10 inline-flex items-center gap-1 rounded-lg bg-[#2B2623]/90 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE] backdrop-blur-sm">
                       <Box size={11} className="text-[#C4A47C]" />
-                      <span>{isFa ? '۳بعدی · AR' : '3D · AR'}</span>
+                      <span>{isFa ? '۳بعدی · ۳۶۰°' : '3D · 360°'}</span>
                     </span>
                   )}
                   <button
@@ -894,19 +894,6 @@ export default function MarketplaceCatalog({
                       </span>
                     </span>
                   </button>
-
-                  {is3DArtwork && (
-                    <div className="border-t border-[#EFEAE0] px-4 py-2 flex items-center justify-end">
-                      <button
-                        type="button"
-                        onClick={() => setQrProduct(product)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E2DBD0] px-2.5 text-[11px] font-bold text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
-                      >
-                        <QrCode size={13} className="text-[#9C7A54]" />
-                        <span>{isFa ? 'کد QR موبایل' : 'Mobile QR'}</span>
-                      </button>
-                    </div>
-                  )}
 
                   <button
                     type="button"
@@ -964,7 +951,8 @@ export default function MarketplaceCatalog({
                   <Search size={18} className="pointer-events-none absolute start-4 top-1/2 -translate-y-1/2 text-[#8A8177]" />
                   <input
                     value={search}
-                    onChange={event => setSearch(event.target.value)}
+                    maxLength={INPUT_LIMITS.search}
+                    onChange={event => setSearch(sanitizeSearchQuery(event.target.value))}
                     placeholder={storefront ? (isFa ? `جست‌وجو در آثار ${storefront.displayName}` : `Search in ${storefront.displayName}`) : (isFa ? 'جست‌وجوی اثر هنری، هنرمند یا سبک' : 'Search artworks or studios')}
                     className="h-12 w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] pe-4 ps-11 text-sm text-[#1C1B18] outline-none focus:border-[#9C7A54]"
                   />
@@ -1001,7 +989,7 @@ export default function MarketplaceCatalog({
                     }`}
                   >
                     <Box size={15} className={only3D ? 'text-[#C4A47C]' : 'text-[#9C7A54]'} />
-                    <span>{isFa ? 'فقط آثار ۳بعدی · AR' : '3D · AR Only'}</span>
+                    <span>{isFa ? 'فقط آثار ۳بعدی' : '3D Only'}</span>
                   </button>
 
                   <button
@@ -1045,7 +1033,7 @@ export default function MarketplaceCatalog({
                   <span className="text-[11px] font-bold text-[#6E675F]">{isFa ? 'فیلترهای فعال:' : 'Active filters:'}</span>
                   {only3D && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE5D8] px-3 py-1 text-xs font-bold text-[#2B2623]">
-                      <span>{isFa ? 'آثار ۳بعدی و AR' : '3D · AR works'}</span>
+                      <span>{isFa ? 'آثار ۳بعدی' : '3D works'}</span>
                       <button type="button" onClick={() => setOnly3D(false)} aria-label="حذف فیلتر سه‌بعدی"><X size={13} /></button>
                     </span>
                   )}
@@ -1222,10 +1210,11 @@ export default function MarketplaceCatalog({
                     <label className="text-xs text-[#6E675F]">
                       {isFa ? 'حداقل عرض (سانتی‌متر)' : 'Minimum width (cm)'}
                       <input
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={INPUT_LIMITS.dimension}
                         value={minWidth}
-                        onChange={e => setMinWidth(e.target.value)}
+                        onChange={e => setMinWidth(sanitizeNumericString(e.target.value, INPUT_LIMITS.dimension))}
                         className="mt-1 h-11 w-full rounded-xl border border-[#E2DBD0] bg-white px-3 text-[#1C1B18]"
                       />
                     </label>
@@ -1233,10 +1222,11 @@ export default function MarketplaceCatalog({
                     <label className="text-xs text-[#6E675F]">
                       {isFa ? 'حداقل طول (سانتی‌متر)' : 'Minimum length (cm)'}
                       <input
-                        type="number"
-                        min="0"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={INPUT_LIMITS.dimension}
                         value={minHeight}
-                        onChange={e => setMinHeight(e.target.value)}
+                        onChange={e => setMinHeight(sanitizeNumericString(e.target.value, INPUT_LIMITS.dimension))}
                         className="mt-1 h-11 w-full rounded-xl border border-[#E2DBD0] bg-white px-3 text-[#1C1B18]"
                       />
                     </label>
@@ -1313,7 +1303,7 @@ export default function MarketplaceCatalog({
                         {is3DArtwork && (
                           <span className="pointer-events-none absolute start-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-lg bg-[#2B2623]/90 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE] backdrop-blur-sm">
                             <Box size={11} className="text-[#C4A47C]" />
-                            <span>{isFa ? '۳بعدی · AR' : '3D · AR'}</span>
+                            <span>{isFa ? '۳بعدی · ۳۶۰°' : '3D · 360°'}</span>
                           </span>
                         )}
                       </span>
@@ -1386,16 +1376,6 @@ export default function MarketplaceCatalog({
                       >
                         {isFa ? 'دیدگاه‌ها' : 'Reviews'}
                       </button>
-                      {is3DArtwork && (
-                        <button
-                          type="button"
-                          onClick={() => setQrProduct(product)}
-                          className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E2DBD0] px-2 text-[11px] font-bold text-[#2B2623] hover:bg-[#EFEAE0] transition cursor-pointer"
-                        >
-                          <QrCode size={12} className="text-[#9C7A54]" />
-                          <span>QR</span>
-                        </button>
-                      )}
                     </div>
                   </article>
                   );
@@ -1480,25 +1460,6 @@ export default function MarketplaceCatalog({
         />
       )}
 
-      {/* 3D Mobile AR QR Code Modal */}
-      <ARQrModal
-        isOpen={Boolean(qrProduct)}
-        onClose={() => setQrProduct(null)}
-        title={qrProduct ? (isFa ? qrProduct.titleFa : qrProduct.titleEn || qrProduct.titleFa) : ''}
-        sellerName={qrProduct?.sellerName}
-        imageUrl={qrProduct?.imageUrl}
-        qrUrl={
-          qrProduct
-            ? buildArtworkQrUrl(
-                typeof window !== 'undefined' ? window.location.origin : '',
-                productPath(qrProduct, allUserProfiles, products),
-                true
-              )
-            : ''
-        }
-        language={language}
-        onOpenDirectAR={qrProduct ? () => onOpenProduct(qrProduct) : undefined}
-      />
     </main>
   );
 }

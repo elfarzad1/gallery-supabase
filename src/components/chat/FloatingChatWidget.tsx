@@ -23,6 +23,7 @@ import { ChatMessage } from '../../types/database';
 import { showAppToast } from '../common/Toast';
 import { uploadImageToStorage } from '../../utils/storageUploader';
 import ChatAttachmentImage from './ChatAttachmentImage';
+import { INPUT_LIMITS, sanitizeTextInput } from '../../utils/inputSanitizer';
 
 interface FloatingChatWidgetProps {
   language: Language;
@@ -707,8 +708,9 @@ export default function FloatingChatWidget({ language }: FloatingChatWidgetProps
                       <ImagePlus size={18} />
                     </button>
                     <textarea
+                      maxLength={INPUT_LIMITS.message}
                       value={inputText}
-                      onChange={(e) => setInputText(e.target.value)}
+                      onChange={(e) => setInputText(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }))}
                       onKeyDown={handleKeyDown}
                       rows={1}
                       placeholder={isFa ? 'پاسخ خود را بنویسید...' : 'Write a reply...'}
@@ -1043,8 +1045,9 @@ export default function FloatingChatWidget({ language }: FloatingChatWidgetProps
               </button>
 
               <textarea
+                maxLength={INPUT_LIMITS.message}
                 value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
+                onChange={(e) => setInputText(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }))}
                 onKeyDown={handleKeyDown}
                 disabled={Boolean(user?.isSuspended)}
                 rows={1}

@@ -5,6 +5,7 @@ import { useReviews } from '../contexts/ReviewsContext';
 import { useAuth } from '../contexts/AuthContext';
 import { Language } from '../types';
 import { showAppToast } from './common/Toast';
+import { INPUT_LIMITS, sanitizeTextInput } from '../utils/inputSanitizer';
 
 interface ProductReviewsModalProps {
   isOpen: boolean;
@@ -204,8 +205,9 @@ export default function ProductReviewsModal({
 
               <div>
                 <textarea
+                  maxLength={INPUT_LIMITS.message}
                   value={newComment}
-                  onChange={(e) => setNewComment(e.target.value)}
+                  onChange={(e) => setNewComment(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }))}
                   placeholder={isFa ? 'تجربه و برداشت خود را از زیبایی‌شناسی، بافت یا نمایش آنلاین این اثر بنویسید...' : 'Share your impression of this artwork...'}
                   rows={3}
                   className="w-full px-3 py-2 text-xs bg-[#FAF8F4] border border-[#E2DBD0] rounded-xl focus:outline-none focus:border-[#9C7A54] text-[#1C1B18] placeholder-[#8A8177] resize-none"

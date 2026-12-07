@@ -27,6 +27,7 @@ import {
   Sparkles,
   TicketPercent,
   ImageOff,
+  Globe,
 } from 'lucide-react';
 import { Language } from '../types';
 import { ProductItem, UserAddress, DiscountCoupon } from '../types/database';
@@ -48,6 +49,14 @@ import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScroll
 import AddressLocationMap from './common/AddressLocationMap';
 import { validateShippingDetails, normalizeReceiptNumber } from '../utils/orderValidation';
 import { resolveProductDescription } from '../utils/galleryFilters';
+import { setAppLanguage } from '../i18n';
+import {
+  INPUT_LIMITS,
+  sanitizeCodeInput,
+  sanitizeNumericString,
+  sanitizePhoneInput,
+  sanitizeTextInput,
+} from '../utils/inputSanitizer';
 
 function createOrderRequestKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -767,7 +776,7 @@ export default function CartPage({
               id: `${orderRecord.id}-${product.id}-${line.variantId || 'base'}`,
               order_id: orderRecord.id,
               product_id: product.id,
-              product_title: product.title,
+              product_title: product.titleFa || product.titleEn || product.id,
               variant_id: line.variantId || null,
               variant_label: line.variantLabel || null,
               quantity: line.quantity,
@@ -904,6 +913,16 @@ export default function CartPage({
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              data-testid="cart-header-language-toggle"
+              onClick={() => setAppLanguage(isFa ? 'en' : 'fa')}
+              aria-label={isFa ? 'Switch to English' : 'تغییر به فارسی'}
+              className="flex min-h-9 items-center gap-1 rounded-full border border-[#E2DBD0] bg-white px-2.5 text-xs font-bold text-[#1C1B18] hover:border-[#9C7A54] transition cursor-pointer"
+            >
+              <Globe size={14} className="text-[#9C7A54]" />
+              <span>{isFa ? 'EN' : 'فا'}</span>
+            </button>
             {cartProducts.length > 0 && (
               <button
                 type="button"
@@ -1446,7 +1465,7 @@ export default function CartPage({
                                   className="flex items-center gap-1 rounded-lg bg-[#EFEAE0] px-2.5 py-1 text-[11px] font-bold text-[#2B2623] hover:bg-[#E2DBD0] transition cursor-pointer"
                                 >
                                   <Box size={13} />
-                                  <span>{isFa ? 'نمایش در فضا (3D)' : '3D Studio'}</span>
+                                  <span>{isFa ? 'مشاهده زنده در محیط' : 'Live Space Studio'}</span>
                                 </button>
                               </div>
 
@@ -1573,9 +1592,10 @@ export default function CartPage({
                           <div className="flex gap-1.5">
                             <input
                               type="text"
+                              maxLength={INPUT_LIMITS.code}
                               value={couponInput}
                               onChange={(e) => {
-                                setCouponInput(e.target.value.toUpperCase());
+                                setCouponInput(sanitizeCodeInput(e.target.value, INPUT_LIMITS.code));
                                 if (couponError) setCouponError('');
                               }}
                               placeholder={isFa ? 'کد امتیاز را وارد کنید...' : 'Enter code...'}
@@ -1851,8 +1871,9 @@ export default function CartPage({
                       <input
                         type="text"
                         required
+                        maxLength={INPUT_LIMITS.name}
                         value={recipientName}
-                        onChange={(e) => setRecipientName(e.target.value)}
+                        onChange={(e) => setRecipientName(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.name }))}
                         placeholder={isFa ? 'مثال: علی احمدی' : 'e.g. Ali Ahmadi'}
                         className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] py-2.5 ps-9 pe-3 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition"
                       />
@@ -1869,9 +1890,10 @@ export default function CartPage({
                         type="tel"
                         inputMode="tel"
                         required
+                        maxLength={INPUT_LIMITS.phone}
                         dir="ltr"
                         value={recipientPhone}
-                        onChange={(e) => setRecipientPhone(e.target.value)}
+                        onChange={(e) => setRecipientPhone(sanitizePhoneInput(e.target.value, INPUT_LIMITS.phone))}
                         placeholder={isFa ? '۰۹۱۲۳۴۵۶۷۸۹' : '09123456789'}
                         className={`w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] py-2.5 ${isFa ? 'pr-9 pl-3 text-right' : 'pl-9 pr-3 text-left'} text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums`}
                       />
@@ -1909,8 +1931,9 @@ export default function CartPage({
                     </label>
                     <input
                       type="text"
+                      maxLength={INPUT_LIMITS.title}
                       value={city}
-                      onChange={(e) => setCity(e.target.value)}
+                      onChange={(e) => setCity(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.title }))}
                       placeholder={isFa ? 'مثال: تهران' : 'City name'}
                       className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition"
                     />
@@ -1927,8 +1950,9 @@ export default function CartPage({
                       rows={2}
                       required
                       minLength={10}
+                      maxLength={INPUT_LIMITS.address}
                       value={address}
-                      onChange={(e) => setAddress(e.target.value)}
+                      onChange={(e) => setAddress(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.address, multiline: true }))}
                       placeholder={isFa ? 'خیابان، کوچه، پلاک، واحد...' : 'Street address, building, unit...'}
                       className="w-full resize-none rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] py-2.5 ps-9 pe-3 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition"
                     />
@@ -1944,9 +1968,10 @@ export default function CartPage({
                       type="text"
                       inputMode="numeric"
                       required
+                      maxLength={INPUT_LIMITS.postalCode}
                       dir="ltr"
                       value={postalCode}
-                      onChange={(e) => setPostalCode(e.target.value)}
+                      onChange={(e) => setPostalCode(sanitizeNumericString(e.target.value, INPUT_LIMITS.postalCode))}
                       placeholder={isFa ? '۱۰ رقم بدون خط تیره' : '10-digit code'}
                       className={`w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-2.5 text-[#1C1B18] outline-none focus:border-[#9C7A54] transition tabular-nums ${isFa ? 'text-right' : 'text-left'}`}
                     />
@@ -2080,9 +2105,10 @@ export default function CartPage({
                         <input
                           type="text"
                           required
+                          maxLength={INPUT_LIMITS.code}
                           dir="ltr"
                           value={receiptNumber}
-                          onChange={(e) => setReceiptNumber(e.target.value)}
+                          onChange={(e) => setReceiptNumber(sanitizeCodeInput(e.target.value, INPUT_LIMITS.code))}
                           placeholder={isFa ? 'شماره پیگیری / ارجاع بانکی (حداقل ۶ کاراکتر، الزامی)...' : 'Bank reference number (min 6 chars, required)...'}
                           className={`mt-3 w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] tabular-nums ${isFa ? 'text-right' : 'text-left'}`}
                         />

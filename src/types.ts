@@ -9,6 +9,8 @@ export interface FlooringMaterial {
   id: string;
   nameFa: string;
   nameEn: string;
+  titleFa?: string;
+  category?: string;
   type: MaterialType;
   descriptionFa: string;
   descriptionEn: string;

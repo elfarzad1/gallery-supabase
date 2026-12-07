@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import {
   ALL_CATEGORY_FILTERS,
@@ -12,7 +12,13 @@ import {
   resolveCategoryDef,
   resolveProductOrderingRules,
 } from '../../utils/productCategories';
-import { getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import { getCuratedHashtagGroups, getMaterialsForCategory, getPredefinedTags } from '../../utils/hashtagHelper';
+import {
+  analyzeImageFileDominantColors,
+  DetectedColorSwatch,
+  mergeDominantColorTags,
+} from '../../utils/colorPalette';
+import { CuratedHashtagGroupsPicker } from './CuratedHashtagGroupsPicker';
 import {
   BaseProductType,
   CategoryDefinition,
@@ -25,8 +31,6 @@ import {
   UserInteraction,
   UserRole,
   UserProfile,
-  HeroSlide,
-  HeroSlideTargetType,
 } from '../../types/database';
 import {
   deleteImageFromStorage,
@@ -42,35 +46,34 @@ import {
 } from '../../utils/sculptureHelpers';
 import { findDuplicateProductInStore } from '../../utils/productTitleUniqueness';
 import {
-  resolveHeroSlideImage,
-  buildHeroGradientOverlay,
-} from '../../utils/heroSlides';
-import {
   RENEWAL_WINDOW_MS,
   getEffectiveStockStatus,
   getRenewalRemainingDays,
   isRenewableExpired,
 } from '../../utils/productVisibility';
-import {
-  getDiscountScheduleState,
-  normalizeDiscountPercent,
-  resolveEffectiveDiscount,
-} from '../../utils/discount';
-import { fetchServerLogs, clearServerLogs, ServerLogEntry } from '../../utils/serverLogger';
 import ConfirmDeleteModal from './ConfirmDeleteModal';
-import EditProductModal from './EditProductModal';
-import AdminSeoPanel from './AdminSeoPanel';
-import ContactMessagesPanel from '../ContactMessagesPanel';
-import ReviewManagementPanel from '../ReviewManagementPanel';
 import { showAppToast, requestAppConfirm } from '../common/Toast';
 import { useContactMessages } from '../../contexts/ContactMessagesContext';
-
-import { LocalOrdersPanel } from './LocalOrdersPanel';
-import CouponManagementPanel from './CouponManagementPanel';
-import QuestionsManagementPanel from './QuestionsManagementPanel';
 import { secureGetItem } from '../../utils/secureStorage';
 import { localAuthMode } from '../../lib/localAuth';
 import type { ProductQuestion } from '../../types/database';
+
+const EditProductModal = lazy(() => import('./EditProductModal'));
+const AdminSeoPanel = lazy(() => import('./AdminSeoPanel'));
+const AdminSiteSettingsPanel = lazy(() => import('./AdminSiteSettingsPanel'));
+const ContactMessagesPanel = lazy(() => import('../ContactMessagesPanel'));
+const ReviewManagementPanel = lazy(() => import('../ReviewManagementPanel'));
+const LocalOrdersPanel = lazy(() =>
+  import('./LocalOrdersPanel').then((mod) => ({ default: mod.LocalOrdersPanel }))
+);
+const CouponManagementPanel = lazy(() => import('./CouponManagementPanel'));
+const QuestionsManagementPanel = lazy(() => import('./QuestionsManagementPanel'));
+const AdminAuditLogsPanel = lazy(() => import('./admin/AdminAuditLogsPanel'));
+const AdminMaintenancePanel = lazy(() => import('./admin/AdminMaintenancePanel'));
+const AdminHeroBannersPanel = lazy(() => import('./admin/AdminHeroBannersPanel'));
+const AdminOversightPanel = lazy(() => import('./admin/AdminOversightPanel'));
+const AdminVisitorAnalyticsPanel = lazy(() => import('./admin/AdminVisitorAnalyticsPanel'));
+
 import {
   TrendingUp,
   Search,
@@ -111,15 +114,14 @@ import {
   Package,
   Sparkles,
   Download,
-  FileArchive,
   Database,
   BarChart3,
-  FileSpreadsheet,
-  Percent,
   Globe,
   TicketPercent,
   HelpCircle,
   Box,
+  Palette,
+  Activity,
 } from 'lucide-react';
 
 export type AdminManagementSection = 'operations' | 'catalog';
@@ -183,19 +185,8 @@ export default function AdminPanel({
   const [pendingQuestionsCount, setPendingQuestionsCount] = useState(0);
   const [selectedAdminChatThreadId, setSelectedAdminChatThreadId] = useState<string | null>(null);
   const [catalogSubTab, setCatalogSubTab] = useState<
-    'oversight' | 'analytics' | 'moderation' | 'catalog' | 'stock' | 'categories' | 'banners' | 'upload' | 'seo' | 'maintenance' | 'logs'
+    'oversight' | 'analytics' | 'visitor-logs' | 'moderation' | 'catalog' | 'stock' | 'categories' | 'banners' | 'upload' | 'seo' | 'site-cms' | 'maintenance' | 'logs'
   >('moderation');
-  const [oversightStoreQuery, setOversightStoreQuery] = useState('');
-
-  // Server Audit Logs state
-  const [serverLogs, setServerLogs] = useState<ServerLogEntry[]>([]);
-  const [logsTotal, setLogsTotal] = useState(0);
-  const [logsLoading, setLogsLoading] = useState(false);
-  const [logCategoryFilter, setLogCategoryFilter] = useState<string>('all');
-  const [logLevelFilter, setLogLevelFilter] = useState<string>('all');
-  const [logSearchQuery, setLogSearchQuery] = useState('');
-  const [readinessData, setReadinessData] = useState<any | null>(null);
-  const [readinessLoading, setReadinessLoading] = useState(false);
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
@@ -267,25 +258,6 @@ export default function AdminPanel({
   const [adminRestockPrice, setAdminRestockPrice] = useState('');
   const [adminRestockSubmitting, setAdminRestockSubmitting] = useState(false);
 
-  // Phase 4: Dynamic Hero Slides & Per-Banner Gradient Manager states
-  const [bannerEditorMode, setBannerEditorMode] = useState<'closed' | 'create' | 'edit'>('closed');
-  const [editingBannerId, setEditingBannerId] = useState<string | null>(null);
-  const [bannerLabel, setBannerLabel] = useState('');
-  const [bannerTitle, setBannerTitle] = useState('');
-  const [bannerDescription, setBannerDescription] = useState('');
-  const [bannerActionLabel, setBannerActionLabel] = useState('دیدن دسته‌بندی‌ها');
-  const [bannerTargetType, setBannerTargetType] = useState<HeroSlideTargetType>('category');
-  const [bannerTargetValue, setBannerTargetValue] = useState('categories');
-  const [bannerImageUrl, setBannerImageUrl] = useState('');
-  const [bannerSelectedFile, setBannerSelectedFile] = useState<File | null>(null);
-  const [bannerPreviewUrl, setBannerPreviewUrl] = useState<string | null>(null);
-  const [bannerOverlayEnabled, setBannerOverlayEnabled] = useState(true);
-  const [bannerOverlayColor, setBannerOverlayColor] = useState('#1C1B18');
-  const [bannerSortOrder, setBannerSortOrder] = useState<number>(1);
-  const [bannerIsActive, setBannerIsActive] = useState(true);
-  const [bannerSaving, setBannerSaving] = useState(false);
-  const bannerFileInputRef = useRef<HTMLInputElement>(null);
-
   // Admin Direct Upload states
   const [adminTitleFa, setAdminTitleFa] = useState('');
   const [adminPrice, setAdminPrice] = useState('');
@@ -303,6 +275,7 @@ export default function AdminPanel({
   const [adminMaxOrderQty, setAdminMaxOrderQty] = useState('');
   const [adminSizeVariants, setAdminSizeVariants] = useState<ProductSizeVariant[]>([]);
   const [adminColor, setAdminColor] = useState('#880d1e');
+  const [adminDetectedColors, setAdminDetectedColors] = useState<DetectedColorSwatch[]>([]);
   const [adminSellerId, setAdminSellerId] = useState('system-preset');
   const [adminImageUrl, setAdminImageUrl] = useState('');
   const [adminUploadedImage, setAdminUploadedImage] = useState<string | null>(null);
@@ -339,9 +312,6 @@ export default function AdminPanel({
       }
     };
   }, []);
-
-  // Full Server ZIP Backup state
-  const [backupExporting, setBackupExporting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -383,14 +353,6 @@ export default function AdminPanel({
   }, [opsSubTab]);
 
   useEffect(() => {
-    return () => {
-      if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(bannerPreviewUrl);
-      }
-    };
-  }, [bannerPreviewUrl]);
-
-  useEffect(() => {
     if (categories.length > 0 && !categories.some((c) => c.slug === adminCategory)) {
       setAdminCategory(categories[0].slug as ProductType);
     }
@@ -409,6 +371,7 @@ export default function AdminPanel({
   const activeAdminMaterial = adminMaterials.some((m) => m.value === adminMaterial)
     ? adminMaterial
     : (adminMaterials[0]?.value || adminMaterial);
+  const adminHashtagGroups = getCuratedHashtagGroups(adminCategory, activeAdminMaterial, categories);
   const predefinedTags = getPredefinedTags(adminCategory, activeAdminMaterial, categories);
   const adminTagSyncKey = `${adminCategory}::${activeAdminMaterial}::${isFa}::${predefinedTags
     .map((t) => `${t.fa}|${t.en}`)
@@ -424,11 +387,14 @@ export default function AdminPanel({
     }
     if (lastAdminTagSyncKeyRef.current !== adminTagSyncKey) {
       lastAdminTagSyncKeyRef.current = adminTagSyncKey;
+      const baseDefaults = predefinedTags
+        .slice(0, 4)
+        .map(resolveAdminTagLabel)
+        .filter(Boolean);
       setAdminSelectedTags(
-        predefinedTags
-          .slice(0, 4)
-          .map(resolveAdminTagLabel)
-          .filter(Boolean)
+        adminDetectedColors.length > 0
+          ? mergeDominantColorTags(baseDefaults, adminDetectedColors, isFa ? 'fa' : 'en')
+          : baseDefaults
       );
     }
   }, [activeAdminMaterial, adminMaterial, adminTagSyncKey, predefinedTags, isFa]);
@@ -502,87 +468,6 @@ export default function AdminPanel({
       loadCustomerOrders();
     }
   }, [activeSection, opsSubTab]);
-
-  const handleCheckSecurityReadiness = async () => {
-    setReadinessLoading(true);
-    try {
-      const res = await fetch('/api/admin/security-readiness', {
-        credentials: 'same-origin',
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.error || 'خطا در بررسی وضعیت امنیتی');
-      setReadinessData(data);
-    } catch (err: any) {
-      triggerFeedback(err?.message || 'خطا در بررسی آمادگی امنیت و مهاجرت.', true);
-    } finally {
-      setReadinessLoading(false);
-    }
-  };
-
-  const handleDownloadFullBackup = async () => {
-    setBackupExporting(true);
-    try {
-      const res = await fetch('/api/admin/backup/export', {
-        method: 'POST',
-        credentials: 'same-origin',
-      });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData?.error || `Server returned ${res.status}`);
-      }
-      const blob = await res.blob();
-      const disposition = res.headers.get('Content-Disposition') || '';
-      const filenameMatch = disposition.match(/filename="?([^"]+)"?/i);
-      const filename =
-        filenameMatch?.[1] || `dotvisionx-postgres-snapshot-${new Date().toISOString().slice(0, 10)}.zip`;
-
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = filename;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-      triggerFeedback(
-        isFa
-          ? 'فایل اسنپ‌شات ZIP (دیتابیس PostgreSQL + فایل‌های /media) با موفقیت دانلود شد.'
-          : 'Full PostgreSQL & media ZIP snapshot downloaded successfully.'
-      );
-    } catch (err: any) {
-      triggerFeedback(
-        err?.message || (isFa ? 'خطا در تهیه بکاپ کامل سرور.' : 'Backup export failed.'),
-        true
-      );
-    } finally {
-      setBackupExporting(false);
-    }
-  };
-
-  const loadServerLogsData = async () => {
-    setLogsLoading(true);
-    try {
-      const res = await fetchServerLogs({
-        category: logCategoryFilter,
-        level: logLevelFilter,
-        search: logSearchQuery.trim(),
-        limit: 200,
-      });
-      setServerLogs(res.logs);
-      setLogsTotal(res.total);
-    } catch {
-      // handled silently
-    } finally {
-      setLogsLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeSection === 'catalog' && catalogSubTab === 'logs') {
-      loadServerLogsData();
-    }
-  }, [activeSection, catalogSubTab, logCategoryFilter, logLevelFilter]);
 
   const handleSaveSellerStoreName = async (seller: UserProfile) => {
     if (!updateUserProfileAdmin) return;
@@ -693,12 +578,26 @@ export default function AdminPanel({
     };
   }, [adminUploadedImage]);
 
+  const applyAdminFileColors = async (file: File) => {
+    try {
+      const result = await analyzeImageFileDominantColors(file);
+      setAdminColor(result.primaryColorHex);
+      setAdminDetectedColors(result.colors);
+      if (result.colors.length > 0) {
+        setAdminSelectedTags((prev) => mergeDominantColorTags(prev, result.colors, isFa ? 'fa' : 'en'));
+      }
+    } catch {
+      // non-blocking
+    }
+  };
+
   const handleAdminFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setAdminSelectedFile(file);
     setAdminPreviewObjectUrl(file);
-    triggerFeedback(isFa ? 'پیش‌نمایش تصویر ایجاد شد.' : 'Image preview created.');
+    void applyAdminFileColors(file);
+    triggerFeedback(isFa ? 'پیش‌نمایش تصویر و تشخیص ۲ رنگ غالب آماده شد.' : 'Image preview & 2-color detection ready.');
   };
 
   const handleAdminDrop = (e: React.DragEvent) => {
@@ -707,7 +606,8 @@ export default function AdminPanel({
     if (!file) return;
     setAdminSelectedFile(file);
     setAdminPreviewObjectUrl(file);
-    triggerFeedback(isFa ? 'پیش‌نمایش تصویر ایجاد شد.' : 'Image preview created.');
+    void applyAdminFileColors(file);
+    triggerFeedback(isFa ? 'پیش‌نمایش تصویر و تشخیص ۲ رنگ غالب آماده شد.' : 'Image preview & 2-color detection ready.');
   };
 
   const handleAdminGlbSelect = async (file: File | null | undefined) => {
@@ -892,6 +792,7 @@ export default function AdminPanel({
       setAdminImageUrl('');
       setAdminUploadedImage(null);
       setAdminSelectedFile(null);
+      setAdminDetectedColors([]);
       setAdminGlbSelectedFile(null);
       setAdminGlbObjectUrl(null);
       setAdminSelectedTags([]);
@@ -1302,126 +1203,6 @@ export default function AdminPanel({
     }
   };
 
-  const openCreateBannerForm = () => {
-    if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(bannerPreviewUrl);
-    }
-    setEditingBannerId(null);
-    setBannerLabel('گالری هنر dotVisionX');
-    setBannerTitle('');
-    setBannerDescription('');
-    setBannerActionLabel('مشاهده');
-    setBannerTargetType('category');
-    setBannerTargetValue('categories');
-    setBannerImageUrl('');
-    setBannerSelectedFile(null);
-    setBannerPreviewUrl(null);
-    setBannerOverlayEnabled(true);
-    setBannerOverlayColor('#1C1B18');
-    setBannerSortOrder(heroSlides.length + 1);
-    setBannerIsActive(true);
-    setBannerEditorMode('create');
-  };
-
-  const openEditBannerForm = (slide: HeroSlide) => {
-    if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(bannerPreviewUrl);
-    }
-    setEditingBannerId(slide.id);
-    setBannerLabel(slide.label || '');
-    setBannerTitle(slide.title);
-    setBannerDescription(slide.description || '');
-    setBannerActionLabel(slide.actionLabel || 'مشاهده');
-    setBannerTargetType(slide.targetType || 'category');
-    setBannerTargetValue(slide.targetValue || 'categories');
-    setBannerImageUrl(resolveHeroSlideImage(slide.imageUrl));
-    setBannerSelectedFile(null);
-    setBannerPreviewUrl(null);
-    setBannerOverlayEnabled(slide.overlayEnabled !== false);
-    setBannerOverlayColor(slide.overlayColor || '#1C1B18');
-    setBannerSortOrder(slide.sortOrder ?? 1);
-    setBannerIsActive(slide.isActive !== false);
-    setBannerEditorMode('edit');
-  };
-
-  const handleBannerFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-      URL.revokeObjectURL(bannerPreviewUrl);
-    }
-    setBannerSelectedFile(file);
-    setBannerPreviewUrl(URL.createObjectURL(file));
-    e.target.value = '';
-  };
-
-  const handleSaveBanner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!bannerTitle.trim()) {
-      triggerFeedback(isFa ? 'عنوان بنر نمی‌تواند خالی باشد.' : 'Banner title is required.', true);
-      return;
-    }
-
-    setBannerSaving(true);
-    try {
-      let finalImage = bannerImageUrl.trim();
-      if (bannerSelectedFile) {
-        const uploadRes = await uploadImageWithDetails(
-          bannerSelectedFile,
-          `hero-banner-${bannerSortOrder || 1}`
-        );
-        finalImage = uploadRes.url;
-      }
-
-      if (!finalImage || finalImage.startsWith('data:') || finalImage.startsWith('blob:') || finalImage.startsWith('preset:')) {
-        triggerFeedback(
-          isFa ? 'لطفاً تصویر بنر را آپلود کنید یا آدرس تصویر معتبر وارد نمایید.' : 'Please upload or provide a banner image URL.',
-          true
-        );
-        return;
-      }
-
-      const payload = {
-        label: bannerLabel.trim(),
-        title: bannerTitle.trim(),
-        description: bannerDescription.trim(),
-        actionLabel: bannerActionLabel.trim() || 'مشاهده',
-        targetType: bannerTargetType,
-        targetValue:
-          bannerTargetType === 'studio'
-            ? 'studio'
-            : bannerTargetType === 'premade-decor'
-            ? 'premade-decor'
-            : bannerTargetValue.trim() || 'categories',
-        imageUrl: finalImage,
-        overlayEnabled: bannerOverlayEnabled,
-        overlayColor: bannerOverlayColor || '#1C1B18',
-        sortOrder: Number(bannerSortOrder) || 1,
-        isActive: bannerIsActive,
-      };
-
-      if (bannerEditorMode === 'create') {
-        await createHeroSlide(payload);
-        triggerFeedback(isFa ? 'اسلاید جدید بنر با موفقیت ثبت شد.' : 'Hero slide created.');
-      } else if (bannerEditorMode === 'edit' && editingBannerId) {
-        await updateHeroSlide(editingBannerId, payload);
-        triggerFeedback(isFa ? 'اسلاید بنر بروزرسانی شد.' : 'Hero slide updated.');
-      }
-
-      if (bannerPreviewUrl && bannerPreviewUrl.startsWith('blob:')) {
-        URL.revokeObjectURL(bannerPreviewUrl);
-      }
-      setBannerSelectedFile(null);
-      setBannerPreviewUrl(null);
-      setBannerEditorMode('closed');
-      setEditingBannerId(null);
-    } catch (err: any) {
-      triggerFeedback(err?.message || (isFa ? 'خطا در ذخیره اسلاید بنر' : 'Failed to save hero slide'), true);
-    } finally {
-      setBannerSaving(false);
-    }
-  };
-
   const tagCounts: Record<string, number> = {};
   interactions.forEach((inter) => {
     (inter.tags || []).forEach((t) => {
@@ -1631,17 +1412,27 @@ export default function AdminPanel({
             </button>
           </nav>
 
-          {opsSubTab === 'orders' && <LocalOrdersPanel isFa={isFa} canManage />}
-          {opsSubTab === 'coupons' && <CouponManagementPanel isFa={isFa} />}
+          {opsSubTab === 'orders' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <LocalOrdersPanel isFa={isFa} canManage />
+            </Suspense>
+          )}
+          {opsSubTab === 'coupons' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <CouponManagementPanel isFa={isFa} />
+            </Suspense>
+          )}
           {opsSubTab === 'questions' && (
-            <QuestionsManagementPanel
-              isFa={isFa}
-              onPendingCountChange={setPendingQuestionsCount}
-              onOpenChatThread={(uid) => {
-                setSelectedAdminChatThreadId(uid);
-                setOpsSubTab('messages');
-              }}
-            />
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <QuestionsManagementPanel
+                isFa={isFa}
+                onPendingCountChange={setPendingQuestionsCount}
+                onOpenChatThread={(uid) => {
+                  setSelectedAdminChatThreadId(uid);
+                  setOpsSubTab('messages');
+                }}
+              />
+            </Suspense>
           )}
 
           {/* SUB-TAB 1A: SELLERS HUB (STORE RENAMING + LIMITS + MENU CUSTOMIZATION) */}
@@ -2050,8 +1841,8 @@ export default function AdminPanel({
                                   <div className="text-xs font-black text-[#1C1B18] flex flex-wrap items-center gap-2">
                                     <span>
                                       {isFa
-                                        ? 'اجازه استفاده از واقعیت افزوده مجسمه (آپلود GLB) و سقف تعداد'
-                                        : 'Sculpture AR Feature Permission (.glb Upload & Quota)'}
+                                        ? 'اجازه آپلود مجسمه سه‌بعدی (فایل GLB) و سقف تعداد'
+                                        : '3D Sculpture Permission (.glb Upload & Quota)'}
                                     </span>
                                     <span className="px-2 py-0.5 rounded-md bg-[#EFE5D8] text-[10px] font-bold text-[#7D5F3E] tabular-nums">
                                       {isFa
@@ -2940,14 +2731,20 @@ export default function AdminPanel({
 
           {/* SUB-TAB 1C: CHAT ROUTING, SILENT OVERSIGHT & SUPPORT MESSAGES */}
           {opsSubTab === 'messages' && (
-            <ContactMessagesPanel
-              language={isFa ? 'fa' : 'en'}
-              initialThreadId={selectedAdminChatThreadId}
-            />
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <ContactMessagesPanel
+                language={isFa ? 'fa' : 'en'}
+                initialThreadId={selectedAdminChatThreadId}
+              />
+            </Suspense>
           )}
 
           {/* SUB-TAB 1D: REVIEWS MODERATION */}
-          {opsSubTab === 'reviews' && <ReviewManagementPanel language={isFa ? 'fa' : 'en'} />}
+          {opsSubTab === 'reviews' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <ReviewManagementPanel language={isFa ? 'fa' : 'en'} />
+            </Suspense>
+          )}
         </div>
       )}
 
@@ -3079,6 +2876,28 @@ export default function AdminPanel({
             >
               <Globe className="w-4 h-4" />
               <span>{isFa ? 'سئو و محتوا' : 'SEO & Content'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCatalogSubTab('site-cms')}
+              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                catalogSubTab === 'site-cms' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
+              }`}
+            >
+              <Palette className="w-4 h-4" />
+              <span>{isFa ? 'لوگو، درباره ما و قوانین' : 'Brand & Pages'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCatalogSubTab('visitor-logs')}
+              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                catalogSubTab === 'visitor-logs' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
+              }`}
+            >
+              <Activity className="w-4 h-4" />
+              <span>{isFa ? 'رفتار و لاگ بازدیدکنندگان' : 'Visitor Behavior'}</span>
             </button>
 
             <button
@@ -4356,490 +4175,17 @@ export default function AdminPanel({
 
           {/* SUB-TAB 2B-3: DYNAMIC HERO SLIDER & PER-BANNER GRADIENT MANAGER */}
           {catalogSubTab === 'banners' && (
-            <div className="space-y-5">
-              <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2DBD0]">
-                  <div>
-                    <h3 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-[#9C7A54]" />
-                      <span>
-                        {isFa
-                          ? 'مدیریت اسلایدر ویترین گالری و گرادیانت بنرها (DecorHero)'
-                          : 'Dynamic Gallery Hero Slider & Gradient Manager'}
-                      </span>
-                    </h3>
-                    <p className="text-xs text-[#6E675F] mt-0.5">
-                      {isFa
-                        ? 'اسلایدهای بنر صفحه دکور، لینک مقصد، آپلود مستقیم تصویر و روشن/خاموش یا رنگ گرادیانت هر بنر را مدیریت کنید.'
-                        : 'Manage hero slides, target destinations, local images, and per-banner gradient overlays.'}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={openCreateBannerForm}
-                    className="min-h-10 px-4 py-2 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>{isFa ? 'افزودن اسلاید جدید' : 'Add New Slide'}</span>
-                  </button>
-                </div>
-
-                {bannerEditorMode !== 'closed' && (
-                  <form
-                    onSubmit={handleSaveBanner}
-                    className="rounded-2xl border border-[#E2DBD0] bg-[#F7F4EE] p-4 space-y-4"
-                  >
-                    <div className="flex items-center justify-between pb-2 border-b border-[#E2DBD0]">
-                      <h4 className="text-xs font-black text-[#1C1B18]">
-                        {bannerEditorMode === 'create'
-                          ? isFa
-                            ? 'ایجاد اسلاید بنر جدید'
-                            : 'Create New Hero Slide'
-                          : isFa
-                          ? `ویرایش اسلاید: ${bannerTitle}`
-                          : `Edit Slide: ${bannerTitle}`}
-                      </h4>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBannerEditorMode('closed');
-                          setEditingBannerId(null);
-                        }}
-                        className="p-1.5 rounded-lg text-[#6E675F] hover:bg-white cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Live Hero Preview */}
-                    <div className="relative isolate min-h-[210px] overflow-hidden rounded-2xl bg-[#1C1B18] border border-[#E2DBD0]">
-                      {(bannerPreviewUrl || resolveHeroSlideImage(bannerImageUrl)) && (
-                        <img
-                          src={bannerPreviewUrl || resolveHeroSlideImage(bannerImageUrl)}
-                          alt=""
-                          referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover"
-                        />
-                      )}
-                      {bannerOverlayEnabled && (
-                        <div
-                          className="absolute inset-0"
-                          style={{ background: buildHeroGradientOverlay(bannerOverlayColor) }}
-                        />
-                      )}
-                      <div className="relative flex min-h-[210px] flex-col justify-center px-6 py-6 text-white">
-                        <div className="max-w-lg space-y-2">
-                          {bannerLabel && (
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-bold backdrop-blur">
-                              <Sparkles className="w-3 h-3" />
-                              <span>{bannerLabel}</span>
-                            </span>
-                          )}
-                          <div className="text-xl font-black leading-snug">
-                            {bannerTitle || (isFa ? 'عنوان پیش‌نمایش بنر' : 'Banner Title Preview')}
-                          </div>
-                          {bannerDescription && (
-                            <p className="text-xs text-white/85 leading-relaxed">{bannerDescription}</p>
-                          )}
-                          <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-[11px] font-bold text-[#1C1B18]">
-                            {bannerActionLabel || 'مشاهده'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-bold text-[#6E675F]">
-                          {isFa ? 'برچسب بالای بنر (اختیاری)' : 'Badge Label'}
-                        </span>
-                        <input
-                          type="text"
-                          value={bannerLabel}
-                          onChange={(e) => setBannerLabel(e.target.value)}
-                          placeholder={isFa ? 'مثلاً: گالری هنر dotVisionX' : 'e.g. Featured Collection'}
-                          className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18]"
-                        />
-                      </label>
-
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-bold text-[#6E675F]">
-                          {isFa ? 'عنوان اصلی بنر *' : 'Slide Title *'}
-                        </span>
-                        <input
-                          type="text"
-                          required
-                          value={bannerTitle}
-                          onChange={(e) => setBannerTitle(e.target.value)}
-                          placeholder={isFa ? 'دنیایی از طرح‌ها، برای فضای زندگی شما' : 'Banner headline'}
-                          className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18]"
-                        />
-                      </label>
-                    </div>
-
-                    <label className="space-y-1 block">
-                      <span className="text-xs font-bold text-[#6E675F]">
-                        {isFa ? 'توضیح زیر عنوان (اختیاری)' : 'Description'}
-                      </span>
-                      <textarea
-                        rows={2}
-                        value={bannerDescription}
-                        onChange={(e) => setBannerDescription(e.target.value)}
-                        className="w-full rounded-xl border border-[#E2DBD0] bg-white px-3 py-2 text-xs text-[#1C1B18] resize-none"
-                      />
-                    </label>
-
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-bold text-[#6E675F]">
-                          {isFa ? 'متن دکمه CTA *' : 'Action Button Label'}
-                        </span>
-                        <input
-                          type="text"
-                          required
-                          value={bannerActionLabel}
-                          onChange={(e) => setBannerActionLabel(e.target.value)}
-                          className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18]"
-                        />
-                      </label>
-
-                      <label className="space-y-1 block">
-                        <span className="text-xs font-bold text-[#6E675F]">
-                          {isFa ? 'نوع مقصد دکمه' : 'Destination Type'}
-                        </span>
-                        <select
-                          value={bannerTargetType}
-                          onChange={(e) => {
-                            const nextType = e.target.value as HeroSlideTargetType;
-                            setBannerTargetType(nextType);
-                            if (nextType === 'studio') setBannerTargetValue('studio');
-                            else if (nextType === 'premade-decor') setBannerTargetValue('premade-decor');
-                            else if (nextType === 'category') setBannerTargetValue('categories');
-                            else setBannerTargetValue('/dotgallery/dotvisionx');
-                          }}
-                          className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs font-bold text-[#1C1B18]"
-                        >
-                          <option value="category">{isFa ? 'دسته‌بندی / ویترین آثار' : 'Category / Catalog'}</option>
-                          <option value="premade-decor">{isFa ? 'نمایش آثار در دکور آماده' : 'Artwork in a Room'}</option>
-                          <option value="studio">{isFa ? 'آتلیه انتخاب نهایی 3D / AR' : '3D / AR Studio'}</option>
-                          <option value="url">{isFa ? 'مسیر یا لینک دلخواه' : 'Custom URL / Path'}</option>
-                        </select>
-                      </label>
-
-                      {bannerTargetType === 'category' ? (
-                        <label className="space-y-1 block">
-                          <span className="text-xs font-bold text-[#6E675F]">
-                            {isFa ? 'مقصد دسته‌بندی' : 'Target Category'}
-                          </span>
-                          <select
-                            value={bannerTargetValue}
-                            onChange={(e) => setBannerTargetValue(e.target.value)}
-                            className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs font-bold text-[#1C1B18]"
-                          >
-                            <option value="categories">
-                              {isFa ? 'بخش کل دسته‌بندی‌ها (#categories)' : 'All Categories Section'}
-                            </option>
-                            {categories.map((cat) => (
-                              <option key={cat.slug} value={cat.slug}>
-                                {isFa ? cat.nameFa : cat.nameEn}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      ) : (
-                        <label className="space-y-1 block">
-                          <span className="text-xs font-bold text-[#6E675F]">
-                            {isFa ? 'مقدار مسیر مقصد' : 'Target Value'}
-                          </span>
-                          <input
-                            type="text"
-                            dir="ltr"
-                            disabled={bannerTargetType === 'studio' || bannerTargetType === 'premade-decor'}
-                            value={bannerTargetValue}
-                            onChange={(e) => setBannerTargetValue(e.target.value)}
-                            placeholder="/dotgallery/dotvisionx/rug"
-                            className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18] disabled:opacity-60"
-                          />
-                        </label>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2 items-end">
-                        <label className="space-y-1 block">
-                          <span className="text-xs font-bold text-[#6E675F]">
-                            {isFa ? 'ترتیب' : 'Order'}
-                          </span>
-                          <input
-                            type="number"
-                            value={bannerSortOrder}
-                            onChange={(e) => setBannerSortOrder(Number(e.target.value))}
-                            className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-white px-3 text-xs text-[#1C1B18] tabular-nums"
-                          />
-                        </label>
-
-                        <label className="flex items-center gap-2 min-h-10 px-3 rounded-xl border border-[#E2DBD0] bg-white cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={bannerIsActive}
-                            onChange={(e) => setBannerIsActive(e.target.checked)}
-                          />
-                          <span className="text-xs font-bold text-[#1C1B18]">{isFa ? 'فعال' : 'Active'}</span>
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Gradient & Image Controls */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {/* Per-Banner Gradient Control */}
-                      <div className="rounded-xl border border-[#E2DBD0] bg-white p-3.5 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-black text-[#1C1B18]">
-                            {isFa ? 'تنظیم گرادیانت رنگی روی تصویر این بنر' : 'Per-Banner Gradient Overlay'}
-                          </span>
-                          <label className="flex items-center gap-2 text-xs font-bold text-[#9C7A54] cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={bannerOverlayEnabled}
-                              onChange={(e) => setBannerOverlayEnabled(e.target.checked)}
-                            />
-                            <span>{bannerOverlayEnabled ? (isFa ? 'گرادیانت روشن' : 'Enabled') : isFa ? 'بدون گرادیانت' : 'Disabled'}</span>
-                          </label>
-                        </div>
-
-                        {bannerOverlayEnabled && (
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <div className="flex items-center gap-2 min-h-9 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] px-2.5">
-                              <input
-                                type="color"
-                                value={bannerOverlayColor}
-                                onChange={(e) => setBannerOverlayColor(e.target.value)}
-                                className="w-7 h-6 rounded cursor-pointer border-0 bg-transparent"
-                              />
-                              <input
-                                type="text"
-                                dir="ltr"
-                                value={bannerOverlayColor}
-                                onChange={(e) => setBannerOverlayColor(e.target.value)}
-                                className="w-20 bg-transparent text-xs font-mono text-[#1C1B18] focus:outline-none"
-                              />
-                            </div>
-                            <div className="flex items-center gap-1.5">
-                              {['#1C1B18', '#1e293b', '#3b241d', '#2b1f3a', '#0f172a'].map((hex) => (
-                                <button
-                                  key={hex}
-                                  type="button"
-                                  onClick={() => setBannerOverlayColor(hex)}
-                                  title={hex}
-                                  className={`w-6 h-6 rounded-full border cursor-pointer ${
-                                    bannerOverlayColor.toLowerCase() === hex ? 'ring-2 ring-[#2B2623] border-white' : 'border-[#E2DBD0]'
-                                  }`}
-                                  style={{ backgroundColor: hex }}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Image Upload / URL Input */}
-                      <div className="rounded-xl border border-[#E2DBD0] bg-white p-3.5 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-black text-[#1C1B18]">
-                            {isFa ? 'تصویر پس‌زمینه بنر (آپلود یا آدرس تصویر)' : 'Banner Image (Upload or URL)'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => bannerFileInputRef.current?.click()}
-                            className="min-h-8 px-3 py-1 rounded-lg bg-[#2B2623] text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>{isFa ? 'آپلود تصویر از سیستم' : 'Upload File'}</span>
-                          </button>
-                          <input
-                            ref={bannerFileInputRef}
-                            type="file"
-                            accept="image/*"
-                            onChange={handleBannerFileChange}
-                            className="hidden"
-                          />
-                        </div>
-
-                        {bannerSelectedFile ? (
-                          <div className="text-[11px] font-bold text-[#2F684E]">
-                            {isFa
-                              ? `فایل آماده آپلود به Storage: ${bannerSelectedFile.name}`
-                              : `Ready to upload: ${bannerSelectedFile.name}`}
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            dir="ltr"
-                            value={bannerImageUrl}
-                            onChange={(e) => setBannerImageUrl(e.target.value)}
-                            placeholder="https://..."
-                            className="w-full min-h-8 rounded-lg border border-[#E2DBD0] bg-[#F7F4EE] px-2.5 text-[11px] font-mono text-[#1C1B18]"
-                          />
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E2DBD0]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setBannerEditorMode('closed');
-                          setEditingBannerId(null);
-                        }}
-                        className="min-h-10 px-4 py-2 rounded-xl border border-[#E2DBD0] bg-white text-xs font-bold text-[#6E675F] cursor-pointer"
-                      >
-                        {isFa ? 'انصراف' : 'Cancel'}
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={bannerSaving}
-                        className="min-h-10 px-5 py-2 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>
-                          {bannerSaving
-                            ? isFa
-                              ? 'در حال ذخیره...'
-                              : 'Saving...'
-                            : isFa
-                            ? 'ذخیره اسلاید بنر'
-                            : 'Save Hero Slide'}
-                        </span>
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {/* Slides List */}
-                <div className="space-y-2.5">
-                  {heroSlides.length > 0 ? (
-                    heroSlides.map((slide) => (
-                      <div
-                        key={slide.id}
-                        className="p-3.5 rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] flex flex-col md:flex-row md:items-center justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative w-24 h-14 rounded-xl overflow-hidden shrink-0 border border-[#E2DBD0] bg-[#1C1B18]">
-                            {resolveHeroSlideImage(slide.imageUrl) && (
-                              <img
-                                src={resolveHeroSlideImage(slide.imageUrl)}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            )}
-                            {slide.overlayEnabled !== false && (
-                              <div
-                                className="absolute inset-0"
-                                style={{ background: buildHeroGradientOverlay(slide.overlayColor) }}
-                              />
-                            )}
-                          </div>
-
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="font-mono font-bold text-[#9C7A54]">#{slide.sortOrder}</span>
-                              <span className="font-black text-[#1C1B18]">{slide.title}</span>
-                              {!slide.isActive && (
-                                <span className="text-[11px] font-bold text-[#A66E24]">
-                                  · {isFa ? 'غیرفعال' : 'Inactive'}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[#6E675F] flex flex-wrap items-center gap-3">
-                              <span>
-                                {isFa ? 'دکمه:' : 'CTA:'} <strong>{slide.actionLabel}</strong>
-                              </span>
-                              <span>
-                                {isFa ? 'مقصد:' : 'Target:'} <span className="font-mono">{slide.targetType}:{slide.targetValue}</span>
-                              </span>
-                              <span>
-                                {slide.overlayEnabled !== false
-                                  ? isFa
-                                    ? `گرادیانت روشن (${slide.overlayColor})`
-                                    : `Gradient: ${slide.overlayColor}`
-                                  : isFa
-                                  ? 'بدون گرادیانت'
-                                  : 'No Gradient'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await updateHeroSlide(slide.id, { isActive: !slide.isActive });
-                                triggerFeedback(
-                                  isFa
-                                    ? `اسلاید «${slide.title}» ${slide.isActive ? 'غیرفعال' : 'فعال'} شد.`
-                                    : `Slide ${slide.isActive ? 'hidden' : 'activated'}.`
-                                );
-                              } catch (err: any) {
-                                triggerFeedback(err?.message || 'Error updating slide', true);
-                              }
-                            }}
-                            className={`min-h-9 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
-                              slide.isActive
-                                ? 'border-[#E2DBD0] bg-[#EFE5D8] text-[#2F684E]'
-                                : 'border-[#E2DBD0] bg-white text-[#6E675F]'
-                            }`}
-                          >
-                            {slide.isActive ? (isFa ? 'فعال' : 'Active') : isFa ? 'غیرفعال' : 'Hidden'}
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => openEditBannerForm(slide)}
-                            className="min-h-9 px-3 py-1.5 rounded-xl border border-[#E2DBD0] bg-white text-xs font-bold text-[#1C1B18] hover:border-[#9C7A54] flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                            <span>{isFa ? 'ویرایش' : 'Edit'}</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const ok = await requestAppConfirm({
-                                title: isFa ? 'حذف اسلاید بنر' : 'Delete Hero Slide',
-                                message: isFa
-                                  ? `آیا از حذف اسلاید «${slide.title}» مطمئن هستید؟`
-                                  : `Delete slide "${slide.title}"?`,
-                                confirmLabel: isFa ? 'حذف' : 'Delete',
-                                cancelLabel: isFa ? 'انصراف' : 'Cancel',
-                                isDanger: true,
-                                isFa,
-                              });
-                              if (!ok) return;
-                              try {
-                                await deleteHeroSlide(slide.id);
-                                triggerFeedback(isFa ? 'اسلاید بنر حذف شد.' : 'Hero slide deleted.');
-                              } catch (err: any) {
-                                triggerFeedback(err?.message || 'Error deleting slide', true);
-                              }
-                            }}
-                            className="min-h-9 p-2 rounded-xl border border-[#9E3333]/30 bg-[#FAEAEA] text-[#9E3333] hover:bg-[#9E3333]/15 cursor-pointer"
-                            title={isFa ? 'حذف اسلاید' : 'Delete Slide'}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="py-12 text-center text-xs text-[#6E675F] border border-dashed border-[#E2DBD0] rounded-2xl">
-                      {isFa ? 'هنوز اسلاید سفارشی ثبت نشده است.' : 'No hero slides configured yet.'}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminHeroBannersPanel
+                isFa={isFa}
+                categories={categories}
+                heroSlides={heroSlides}
+                createHeroSlide={createHeroSlide}
+                updateHeroSlide={updateHeroSlide}
+                deleteHeroSlide={deleteHeroSlide}
+                onNotify={triggerFeedback}
+              />
+            </Suspense>
           )}
 
           {/* SUB-TAB 2C: ADMIN DIRECT UPLOAD */}
@@ -5178,26 +4524,16 @@ export default function AdminPanel({
 
                   <div className="space-y-2">
                     <span className="text-xs font-bold text-[#6E675F] block">
-                      {isFa ? '۲. هشتگ‌های استاندارد:' : '2. Predefined Tags:'}
+                      {isFa ? '۲. هشتگ‌های مکتب هنری، ابزار خلق اثر و رنگ:' : '2. Art Movement, Tool & Color Tags:'}
                     </span>
-                    <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] p-3">
-                      {predefinedTags.map((tag, idx) => {
-                        const tagValue = resolveAdminTagLabel(tag);
-                        if (!tagValue) return null;
-                        const isSelected = adminSelectedTags.includes(tagValue);
-                        return (
-                          <button
-                            key={`${tag.en}-${tag.fa}-${idx}`}
-                            type="button"
-                            onClick={() => handleToggleAdminTag(tagValue)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                              isSelected ? 'bg-[#2B2623] text-white border-[#2B2623]' : 'bg-white text-[#6E675F] border-[#E2DBD0]'
-                            }`}
-                          >
-                            #{tagValue}
-                          </button>
-                        );
-                      })}
+                    <div className="rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] p-3">
+                      <CuratedHashtagGroupsPicker
+                        isFa={isFa}
+                        groups={adminHashtagGroups}
+                        selectedTags={adminSelectedTags}
+                        detectedColors={adminDetectedColors}
+                        onToggleTag={handleToggleAdminTag}
+                      />
                     </div>
                   </div>
 
@@ -5518,995 +4854,102 @@ export default function AdminPanel({
 
           {/* SUB-TAB 2E: POSTGRESQL & MEDIA STORAGE MAINTENANCE + BACKUP TOOLS */}
           {catalogSubTab === 'maintenance' && (
-            <div className="space-y-5">
-              <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-5">
-                <div className="flex items-center gap-2">
-                  <HardDrive className="w-5 h-5 text-[#9C7A54]" />
-                  <h3 className="text-sm font-black text-[#1C1B18]">
-                    {isFa
-                      ? 'سلامت پایگاه‌داده PostgreSQL و حافظه رسانه سرور'
-                      : 'PostgreSQL & Local Media Storage Health'}
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
-                  <div className="p-4 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                    <span className="text-xs text-[#6E675F] block">{isFa ? 'کل آثار:' : 'Total Artworks:'}</span>
-                    <span className="text-xl font-black text-[#1C1B18]">{products.length}</span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-[#EFE5D8] border border-[#E2DBD0]">
-                    <span className="text-xs text-[#2F684E] block">{isFa ? 'تصاویر ذخیره شده در /media:' : 'Local /media Hosted:'}</span>
-                    <span className="text-xl font-black text-[#2F684E]">
-                      {products.filter((p) => p.imageUrl && p.imageUrl.startsWith('/media/')).length}
-                    </span>
-                  </div>
-                  <div className="p-4 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                    <span className="text-xs text-[#6E675F] block">{isFa ? 'دسته‌ها / کالکشن‌ها:' : 'Categories / Collections:'}</span>
-                    <span className="text-xl font-black text-[#1C1B18]">
-                      {categories.length} / {storeCollections.length}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-1.5">
-                  <div className="text-xs font-black text-[#1C1B18] flex items-center gap-2">
-                    <Database className="w-4 h-4 text-[#9C7A54]" />
-                    <span>
-                      {isFa
-                        ? 'ذخیره‌سازی استاندارد باینری روی دیسک سرور (بدون Base64)'
-                        : 'Direct Local Binary Media Pipeline (No Base64)'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#6E675F] leading-relaxed">
-                    {isFa
-                      ? 'تمامی تصاویر آپلودشده با احراز هویت سرور، فشرده‌سازی شده و به‌صورت فایل باینری در مسیر محلی APP_DATA_DIR/uploads (آدرس /media/) ذخیره می‌شوند.'
-                      : 'All uploaded media files are compressed into binary files and saved directly in APP_DATA_DIR/uploads under /media/ without Base64 bloat.'}
-                  </p>
-                </div>
-
-                {/* Live Security & PostgreSQL Readiness Diagnostic */}
-                <div className="p-4 rounded-xl bg-white border border-[#E2DBD0] space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-black text-[#1C1B18]">
-                      <Shield className="w-4 h-4 text-[#9C7A54]" />
-                      <span>
-                        {isFa
-                          ? 'چک‌لیست زنده امنیت و آمادگی سرور Docker / PostgreSQL'
-                          : 'Live Security & Docker/PostgreSQL Readiness'}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCheckSecurityReadiness}
-                      disabled={readinessLoading}
-                      className="px-3 py-1.5 rounded-lg bg-[#E2DBD0] hover:bg-[#E2DBD0] text-[#1C1B18] text-[11px] font-bold flex items-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${readinessLoading ? 'animate-spin' : ''}`} />
-                      <span>{isFa ? 'بررسی وضعیت فعلی' : 'Run Readiness Check'}</span>
-                    </button>
-                  </div>
-
-                  {readinessData && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
-                      {[
-                        {
-                          label: isFa ? 'اتصال به دیتابیس PostgreSQL' : 'PostgreSQL Connection',
-                          ok: Boolean(readinessData.dbStatus?.postgresConnected),
-                        },
-                        {
-                          label: isFa ? 'جداول اصلی، نشست، OTP و سفارش' : 'Core, Auth, OTP & Orders Schema',
-                          ok: Boolean(
-                            readinessData.dbStatus?.coreTablesReady &&
-                              readinessData.dbStatus?.authPrivateTablesReady &&
-                              readinessData.dbStatus?.otpTableReady &&
-                              readinessData.dbStatus?.orderIdempotencyReady
-                          ),
-                        },
-                        {
-                          label: isFa ? 'کلیدهای امنیتی (DB / AES / OTP)' : 'Security Secrets (.env)',
-                          ok: Boolean(
-                            readinessData.env?.hasDbPassword &&
-                              readinessData.env?.hasAppEncryptionKey &&
-                              readinessData.env?.hasOtpHashSecret
-                          ),
-                        },
-                        {
-                          label: isFa ? 'رمزنگاری فایل‌های دیسک (AES-256)' : 'AES-256-GCM Disk Galleries',
-                          ok: Boolean(
-                            readinessData.diskEncryption?.chatDb?.encrypted &&
-                              readinessData.diskEncryption?.chatSettings?.encrypted &&
-                              readinessData.diskEncryption?.serverLogs?.encrypted &&
-                              readinessData.diskEncryption?.mobileUsers?.encrypted
-                          ),
-                        },
-                        {
-                          label: isFa ? 'پوشه ذخیره رسانه (/media)' : 'Media Uploads Folder',
-                          ok: Boolean(readinessData.runtime?.mediaUploadsDirExists),
-                        },
-                        {
-                          label: isFa ? 'درگاه پیامک OTP موبایل' : 'SMS OTP Provider',
-                          ok: Boolean(readinessData.env?.hasSmsApiKey),
-                        },
-                        {
-                          label: isFa ? 'سرویس ارسال ایمیل (Resend)' : 'Email Service (Resend)',
-                          ok: Boolean(readinessData.env?.hasEmailSender ?? readinessData.env?.hasEmailOtpSender),
-                        },
-                        {
-                          label: isFa ? 'محدودیت مبدا درخواست (Origins)' : 'Allowed Origins Set',
-                          ok: Boolean(readinessData.env?.hasAllowedOrigins),
-                        },
-                      ].map((item, idx) => (
-                        <div
-                          key={idx}
-                          className={`px-3 py-2 rounded-lg border flex items-center justify-between gap-2 ${
-                            item.ok
-                              ? 'bg-[#EFE5D8] border-[#E2DBD0] text-[#2F684E]'
-                              : 'bg-[#FAF1E2] border-[#A66E24]/30 text-[#7A4E16]'
-                          }`}
-                        >
-                          <span className="font-bold">{item.label}</span>
-                          <span className="font-mono text-[10px]">
-                            {item.ok ? (isFa ? 'فعال' : 'OK') : isFa ? 'نیازمند بررسی' : 'Pending'}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* PostgreSQL ZIP Snapshot Export & CLI Binary Backup/Restore Guide */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {/* Card 1: Download Full PostgreSQL + Media ZIP Snapshot */}
-                <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 flex flex-col justify-between gap-5">
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-xl bg-[#EFE5D8] text-[#2F684E] flex items-center justify-center shrink-0">
-                          <FileArchive className="w-5 h-5" />
-                        </div>
-                        <div>
-                          <h3 className="text-sm font-black text-[#1C1B18]">
-                            {isFa ? 'اسنپ‌شات کامل سرور (ZIP)' : 'PostgreSQL & Media ZIP Snapshot'}
-                          </h3>
-                          <p className="text-[11px] text-[#6E675F] mt-0.5">
-                            {isFa
-                              ? 'استخراج همزمان جداول PostgreSQL + فایل‌های باینری مسیر /media'
-                              : 'Export PostgreSQL tables + /media uploads in one archive'}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] text-xs text-[#6E675F] leading-relaxed space-y-1.5">
-                      <p className="font-bold text-[#1C1B18]">
-                        {isFa ? 'محتویات فایل npv-postgres-snapshot-YYYY-MM-DD.zip:' : 'Included in ZIP snapshot:'}
-                      </p>
-                      <ul className="space-y-1 list-disc list-inside text-[11px] text-[#6E675F]">
-                        <li>
-                          {isFa
-                            ? 'خروجی JSON کامل جداول PostgreSQL (کاربران، دسته‌ها، کالکشن‌ها، آثار، بنرها، سفارش‌ها، نظرات، مقالات)'
-                            : 'JSON snapshots of PostgreSQL tables (users, categories, artworks, orders, reviews, articles)'}
-                        </li>
-                        <li>
-                          {isFa
-                            ? 'نسخه باینری تمامی تصاویر و فایل‌های ذخیره شده در مسیر سرور (/media) درون پوشه media/'
-                            : 'Binary archive of all media assets stored in uploads/ under media/'}
-                        </li>
-                        <li>
-                          {isFa
-                            ? 'فایل manifest.json شامل متادیتا، تعداد رکوردها و تاریخ دقیق تهیه نسخه پشتیبان'
-                            : 'manifest.json metadata with schema version and row counts'}
-                        </li>
-                      </ul>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#E2DBD0] text-[11px] text-[#6E675F] leading-relaxed flex items-start gap-2">
-                      <Shield className="w-4 h-4 text-[#9C7A54] shrink-0 mt-0.5" />
-                      <span>
-                        {isFa
-                          ? 'این عملیات روی سرور منحصراً با کوکی امن نشست مدیرکل (HttpOnly Cookie) اجرا می‌شود و هیچ‌گونه کلید محرمانه‌ای در مرورگر نگهداری نمی‌شود.'
-                          : 'Executed server-side under authenticated admin HttpOnly session cookie verification.'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleDownloadFullBackup}
-                    disabled={backupExporting}
-                    className="w-full py-3 px-4 rounded-xl bg-[#2B2623] hover:bg-[#171412] disabled:opacity-60 text-white text-xs font-black flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    {backupExporting ? (
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Download className="w-4 h-4" />
-                    )}
-                    <span>
-                      {backupExporting
-                        ? isFa
-                          ? 'در حال استخراج جداول و فشرده‌سازی ZIP...'
-                          : 'Archiving tables & media...'
-                        : isFa
-                          ? 'تهیه و دانلود اسنپ‌شات کامل (.zip)'
-                          : 'Download Full Snapshot (.zip)'}
-                    </span>
-                  </button>
-                </div>
-
-                {/* Card 2: PostgreSQL Full Binary pg_dump & Restore CLI Guide */}
-                <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 flex flex-col justify-between gap-4">
-                  <div className="space-y-4">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-xl bg-[#EFE5D8] text-[#2F684E] flex items-center justify-center shrink-0">
-                        <Database className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className="text-sm font-black text-[#1C1B18]">
-                          {isFa ? 'بکاپ باینری و بازیابی کامل (pg_dump)' : 'PostgreSQL pg_dump & Restore CLI'}
-                        </h3>
-                        <p className="text-[11px] text-[#6E675F] mt-0.5">
-                          {isFa
-                            ? 'انتقال بدون نقص به سرور نهایی و هاست با حفظ هش رمزها و جداول خصوصی'
-                            : 'Full lossless database + Docker volume migration between PC and host'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <p className="text-xs text-[#6E675F] leading-relaxed">
-                      {isFa
-                        ? 'برای انتقال کامل از سیستم شخصی (Docker موقت) به هاست نهایی با حفظ جدول app_private.credentials و volume فایل‌ها، از دستورات زیر در پوشه پروژه استفاده کنید:'
-                        : 'Use these project scripts to create full binary PostgreSQL backups (including app_private.credentials) and verify restore integrity before moving to host:'}
-                    </p>
-
-                    <div className="space-y-2 text-[11px]">
-                      {[
-                        {
-                          title: isFa ? '۱. بکاپ کامل Docker + دیتابیس:' : '1. Full Docker + Postgres Backup:',
-                          cmd: 'npm run backup:local -- --docker',
-                        },
-                        {
-                          title: isFa ? '۲. بکاپ محیط Node محلی:' : '2. Local Host + Postgres Backup:',
-                          cmd: 'npm run backup:local -- --host',
-                        },
-                        {
-                          title: isFa ? '۳. تست صحت بازیابی روی دیتابیس موقت:' : '3. Verify Dump Restore Integrity:',
-                          cmd: 'npm run backup:test-restore -- ".local-data/backups/<dir>/database.dump"',
-                        },
-                        {
-                          title: isFa ? '۴. اعمال مهاجرت‌های جدید اسکیما:' : '4. Apply Incremental Migrations:',
-                          cmd: 'npm run db:migrate',
-                        },
-                      ].map((item) => (
-                        <div
-                          key={item.cmd}
-                          className="p-2.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0] space-y-1"
-                        >
-                          <div className="font-bold text-[#1C1B18]">{item.title}</div>
-                          <div className="flex items-center justify-between gap-2 bg-white border border-[#E2DBD0] rounded-lg px-2.5 py-1.5 font-mono text-[10px] text-[#9C7A54]">
-                            <span className="truncate dir-ltr">{item.cmd}</span>
-                            <button
-                              type="button"
-                              onClick={() => handleCopy(item.cmd)}
-                              className="p-1 rounded hover:bg-[#E2DBD0] text-[#6E675F] shrink-0 cursor-pointer"
-                            >
-                              {copiedId === item.cmd ? (
-                                <Check className="w-3.5 h-3.5 text-[#2F684E]" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminMaintenancePanel
+                isFa={isFa}
+                products={products}
+                categoriesCount={categories.length}
+                storeCollectionsCount={storeCollections.length}
+                onNotify={triggerFeedback}
+              />
+            </Suspense>
           )}
 
           {/* SUB-TAB 2F: SERVER AUDIT LOGS */}
           {catalogSubTab === 'logs' && (
-            <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E2DBD0]">
-                <div>
-                  <h3 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                    <Terminal className="w-4 h-4 text-[#9C7A54]" />
-                    <span>{isFa ? 'گزارش جامع رویدادها و لاگ‌های سرور' : 'Server-Side Audit Logs'}</span>
-                  </h3>
-                  <p className="text-xs text-[#6E675F] mt-0.5 tabular-nums">
-                    {isFa
-                      ? `ثبت وقایع حساس احراز هویت، کاتالوگ، چت، سفارش، استوریج و عملیات مدیریتی (${logsTotal.toLocaleString('fa-IR')} مورد)`
-                      : `Persistent server audit trail for auth, catalog, chat, orders, storage & admin (${logsTotal})`}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={loadServerLogsData}
-                    disabled={logsLoading}
-                    className="min-h-9 px-3.5 py-1.5 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] text-xs font-bold text-[#9C7A54] hover:border-[#9C7A54] flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
-                    <span>{isFa ? 'بروزرسانی' : 'Refresh'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const ok = await requestAppConfirm({
-                        title: isFa ? 'پاکسازی لاگ‌های سرور' : 'Clear Server Logs',
-                        message: isFa
-                          ? 'آیا از حذف تاریخچه لاگ‌های ذخیره‌شده روی سرور اطمینان دارید؟'
-                          : 'Are you sure you want to clear server audit logs?',
-                        confirmLabel: isFa ? 'پاکسازی' : 'Clear',
-                        cancelLabel: isFa ? 'انصراف' : 'Cancel',
-                        isDanger: true,
-                        isFa,
-                      });
-                      if (!ok) return;
-                      try {
-                        await clearServerLogs();
-                        await loadServerLogsData();
-                        triggerFeedback(isFa ? 'تاریخچه لاگ‌های سرور پاکسازی شد.' : 'Server logs cleared.');
-                      } catch (err: any) {
-                        triggerFeedback(err.message || 'Failed to clear logs', true);
-                      }
-                    }}
-                    className="min-h-9 px-3.5 py-1.5 rounded-xl border border-[#9E3333]/30 bg-[#FAEAEA] text-xs font-bold text-[#9E3333] hover:bg-[#9E3333]/15 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'پاکسازی تاریخچه' : 'Clear Logs'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Filters */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                <div className="sm:col-span-2 relative">
-                  <Search className="w-4 h-4 text-[#8A8177] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={logSearchQuery}
-                    onChange={(e) => setLogSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') loadServerLogsData();
-                    }}
-                    placeholder={isFa ? 'جستجو در پیام، اکشن یا کاربر (Enter)...' : 'Search logs...'}
-                    className="w-full min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] ps-9 pe-3 text-xs text-[#1C1B18]"
-                  />
-                </div>
-
-                <select
-                  value={logCategoryFilter}
-                  onChange={(e) => setLogCategoryFilter(e.target.value)}
-                  className="min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] px-3 text-xs font-bold text-[#1C1B18]"
-                >
-                  <option value="all">{isFa ? 'همه بخش‌ها' : 'All Categories'}</option>
-                  <option value="auth">{isFa ? 'احراز هویت (auth)' : 'Auth'}</option>
-                  <option value="catalog">{isFa ? 'کاتالوگ و آثار' : 'Catalog'}</option>
-                  <option value="admin">{isFa ? 'مدیریت (admin)' : 'Admin'}</option>
-                  <option value="chat">{isFa ? 'چت و پیام‌ها' : 'Chat'}</option>
-                  <option value="storage">{isFa ? 'استوریج تصاویر' : 'Storage'}</option>
-                  <option value="order">{isFa ? 'سفارش و فاکتور' : 'Orders'}</option>
-                  <option value="review">{isFa ? 'نظرات و امتیاز' : 'Reviews'}</option>
-                  <option value="system">{isFa ? 'سیستم و هوش مصنوعی' : 'System'}</option>
-                </select>
-
-                <select
-                  value={logLevelFilter}
-                  onChange={(e) => setLogLevelFilter(e.target.value)}
-                  className="min-h-10 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] px-3 text-xs font-bold text-[#1C1B18]"
-                >
-                  <option value="all">{isFa ? 'همه سطوح' : 'All Levels'}</option>
-                  <option value="info">{isFa ? 'عادی (Info)' : 'Info'}</option>
-                  <option value="warn">{isFa ? 'هشدار (Warn)' : 'Warn'}</option>
-                  <option value="error">{isFa ? 'خطا (Error)' : 'Error'}</option>
-                </select>
-              </div>
-
-              {/* Logs List */}
-              <div className="space-y-2 max-h-[56vh] overflow-y-auto">
-                {logsLoading ? (
-                  <div className="py-10 text-center text-xs text-[#6E675F]">
-                    {isFa ? 'در حال دریافت لاگ‌های سرور...' : 'Loading server logs...'}
-                  </div>
-                ) : serverLogs.length === 0 ? (
-                  <div className="py-12 text-center text-xs text-[#6E675F] border border-dashed border-[#E2DBD0] rounded-2xl">
-                    {isFa ? 'رویدادی مطابق فیلتر انتخابی ثبت نشده است.' : 'No logs found for this filter.'}
-                  </div>
-                ) : (
-                  serverLogs.map((entry) => {
-                    const isError = entry.level === 'error';
-                    const isWarn = entry.level === 'warn';
-                    return (
-                      <div
-                        key={entry.id}
-                        className={`p-3.5 rounded-xl border space-y-1.5 ${
-                          isError
-                            ? 'border-[#9E3333]/30 bg-[#FAEAEA]/60'
-                            : isWarn
-                            ? 'border-[#A66E24]/30 bg-[#FAF1E2]/60'
-                            : 'border-[#E2DBD0] bg-[#FAF8F4]'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`font-mono font-bold uppercase ${
-                                isError ? 'text-[#9E3333]' : isWarn ? 'text-[#A66E24]' : 'text-[#9C7A54]'
-                              }`}
-                            >
-                              [{entry.level}]
-                            </span>
-                            <span className="font-mono font-bold text-[#1C1B18]">{entry.category}</span>
-                            <span className="font-mono text-[#6E675F]">{entry.action}</span>
-                          </div>
-                          <span className="font-mono text-[#6E675F] tabular-nums" dir="ltr">
-                            {new Date(entry.createdAt).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
-                            {entry.durationMs != null ? ` · ${entry.durationMs}ms` : ''}
-                          </span>
-                        </div>
-
-                        <p className="text-xs font-bold text-[#1C1B18] leading-relaxed">{entry.message}</p>
-
-                        {(entry.actorName || entry.actorId || entry.targetId) && (
-                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#6E675F]">
-                            {(entry.actorName || entry.actorId) && (
-                              <span>
-                                {isFa ? 'عامل:' : 'Actor:'} {entry.actorName || entry.actorId}
-                                {entry.actorRole ? ` (${entry.actorRole})` : ''}
-                              </span>
-                            )}
-                            {entry.targetId && (
-                              <span className="font-mono">
-                                {isFa ? 'هدف:' : 'Target:'} {entry.targetType ? `${entry.targetType}:` : ''}
-                                {entry.targetId}
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminAuditLogsPanel isFa={isFa} onNotify={triggerFeedback} />
+            </Suspense>
           )}
 
           {/* SUB-TAB 2G: OVERSIGHT & EXECUTIVE REPORTING */}
-          {catalogSubTab === 'oversight' && (() => {
-            const approvedCount = products.filter((p) => p.approved !== false).length;
-            const pendingCount = products.filter((p) => p.approved === false).length;
-            const activeSellers = sellersList.filter(
-              (s) => !s.isSuspended && (!s.membershipExpiresAt || s.membershipExpiresAt >= Date.now())
-            );
-            const suspendedOrExpiredSellers = sellersList.filter(
-              (s) => s.isSuspended || (s.membershipExpiresAt != null && s.membershipExpiresAt < Date.now())
-            );
-            const expiringSoonSellers = activeSellers.filter(
-              (s) => s.membershipExpiresAt != null && s.membershipExpiresAt - Date.now() <= 7 * 24 * 60 * 60 * 1000
-            );
-
-            const activeColDiscounts = storeCollections.filter((c) => {
-              const pct = normalizeDiscountPercent(c.discountPercent);
-              return pct > 0 && getDiscountScheduleState(pct, c.discountStartsAt, c.discountEndsAt) === 'active';
-            });
-            const scheduledColDiscounts = storeCollections.filter((c) => {
-              const pct = normalizeDiscountPercent(c.discountPercent);
-              return pct > 0 && getDiscountScheduleState(pct, c.discountStartsAt, c.discountEndsAt) === 'scheduled';
-            });
-            const activeProdDiscounts = products.filter((p) => {
-              const pct = normalizeDiscountPercent(p.discountPercent);
-              return pct > 0 && getDiscountScheduleState(pct, p.discountStartsAt, p.discountEndsAt) === 'active';
-            });
-
-            const discountedPublicProducts = products.filter(
-              (p) => resolveEffectiveDiscount(p, storeCollections).hasDiscount
-            );
-
-            const storeReportRows = sellersList
-              .filter((s) => {
-                const q = oversightStoreQuery.trim().toLowerCase();
-                if (!q) return true;
-                return (
-                  (s.displayName || '').toLowerCase().includes(q) ||
-                  (s.displayNameEn || '').toLowerCase().includes(q) ||
-                  (s.email || '').toLowerCase().includes(q)
-                );
-              })
-              .map((sel) => {
-                const sProds = products.filter((p) => p.sellerId === sel.uid);
-                const sProdIds = new Set(sProds.map((p) => p.id));
-                const sInteractions = interactions.filter((i) => sProdIds.has(i.productId));
-                const sCols = storeCollections.filter((c) => c.sellerId === sel.uid);
-                const sDiscProds = sProds.filter((p) => resolveEffectiveDiscount(p, storeCollections).hasDiscount);
-                const sActiveCols = sCols.filter(
-                  (c) => getDiscountScheduleState(c.discountPercent, c.discountStartsAt, c.discountEndsAt) === 'active'
-                );
-                return {
-                  seller: sel,
-                  totalProducts: sProds.length,
-                  approvedProducts: sProds.filter((p) => p.approved !== false).length,
-                  pendingProducts: sProds.filter((p) => p.approved === false).length,
-                  outOfStockProducts: sProds.filter((p) => getEffectiveStockStatus(p) !== 'in_stock').length,
-                  collectionsCount: sCols.length,
-                  discountedItemsCount: sDiscProds.length,
-                  activeCollectionDiscountsCount: sActiveCols.length,
-                  clicks: sInteractions.filter((i) => i.action === 'click').length,
-                  sims: sInteractions.filter((i) => i.action === 'simulate').length,
-                  favs: sInteractions.filter((i) => i.action === 'favorite').length,
-                };
-              });
-
-            const categoryReportRows = categories.map((cat) => {
-              const catProds = products.filter((p) => getEffectiveProductCategorySlug(p, categories) === cat.slug);
-              const catIds = new Set(catProds.map((p) => p.id));
-              const catHits = interactions.filter((i) => catIds.has(i.productId)).length;
-              const catDiscounts = catProds.filter((p) => resolveEffectiveDiscount(p, storeCollections).hasDiscount).length;
-              return {
-                cat,
-                prodCount: catProds.length,
-                approvedCount: catProds.filter((p) => p.approved !== false).length,
-                catDiscounts,
-                catHits,
-              };
-            });
-
-            const exportCsvReport = () => {
-              const header = [
-                'Store Name (FA)',
-                'Store Name (EN)',
-                'Email',
-                'Status',
-                'Quota Limit',
-                'Total Products',
-                'Approved',
-                'Pending',
-                'Out Of Stock',
-                'Collections',
-                'Discounted Products',
-                'Views',
-                'AR Simulations',
-                'Favorites',
-              ];
-              const escapeCsv = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-              const lines = [
-                header.map(escapeCsv).join(','),
-                ...storeReportRows.map((r) =>
-                  [
-                    r.seller.displayName || '',
-                    r.seller.displayNameEn || '',
-                    r.seller.email || '',
-                    r.seller.isSuspended
-                      ? 'Suspended'
-                      : r.seller.membershipExpiresAt && r.seller.membershipExpiresAt < Date.now()
-                      ? 'Expired'
-                      : 'Active',
-                    r.seller.uploadLimit ?? 10,
-                    r.totalProducts,
-                    r.approvedProducts,
-                    r.pendingProducts,
-                    r.outOfStockProducts,
-                    r.collectionsCount,
-                    r.discountedItemsCount,
-                    r.clicks,
-                    r.sims,
-                    r.favs,
-                  ]
-                    .map(escapeCsv)
-                    .join(',')
-                ),
-              ];
-              const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `npv-oversight-stores-${new Date().toISOString().slice(0, 10)}.csv`;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-              triggerFeedback(isFa ? 'فایل گزارش CSV گالری‌ها دانلود شد.' : 'Gallery oversight CSV report downloaded.');
-            };
-
-            const exportJsonReport = () => {
-              const payload = {
-                generatedAt: new Date().toISOString(),
-                summary: {
-                  storesTotal: sellersList.length,
-                  storesActive: activeSellers.length,
-                  storesSuspendedOrExpired: suspendedOrExpiredSellers.length,
-                  customersTotal: customersList.length,
-                  productsTotal: products.length,
-                  productsApproved: approvedCount,
-                  productsPending: pendingCount,
-                  productsOutOfStock: outOfStockProducts.length,
-                  activeCollectionDiscounts: activeColDiscounts.length,
-                  activeProductDiscounts: activeProdDiscounts.length,
-                  totalEffectiveDiscountedProducts: discountedPublicProducts.length,
-                  totalInteractions: interactions.length,
-                },
-                stores: storeReportRows.map((r) => ({
-                  uid: r.seller.uid,
-                  displayName: r.seller.displayName,
-                  displayNameEn: r.seller.displayNameEn,
-                  email: r.seller.email,
-                  totalProducts: r.totalProducts,
-                  approvedProducts: r.approvedProducts,
-                  pendingProducts: r.pendingProducts,
-                  outOfStockProducts: r.outOfStockProducts,
-                  collectionsCount: r.collectionsCount,
-                  discountedItemsCount: r.discountedItemsCount,
-                  clicks: r.clicks,
-                  sims: r.sims,
-                  favs: r.favs,
-                })),
-                categories: categoryReportRows.map((c) => ({
-                  id: c.cat.id,
-                  slug: c.cat.slug,
-                  nameFa: c.cat.nameFa,
-                  nameEn: c.cat.nameEn,
-                  baseType: c.cat.baseType,
-                  isActive: c.cat.isActive,
-                  productsCount: c.prodCount,
-                  discountedCount: c.catDiscounts,
-                  interactions: c.catHits,
-                })),
-              };
-              const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `npv-oversight-report-${new Date().toISOString().slice(0, 10)}.json`;
-              document.body.appendChild(a);
-              a.click();
-              a.remove();
-              setTimeout(() => URL.revokeObjectURL(url), 1000);
-              triggerFeedback(isFa ? 'فایل JSON گزارش جامع دانلود شد.' : 'Full JSON oversight report downloaded.');
-            };
-
-            return (
-              <div className="space-y-5">
-                {/* Executive Summary Header & Export Controls */}
-                <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-4">
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-[#E2DBD0]">
-                    <div>
-                      <h3 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                        <BarChart3 className="w-5 h-5 text-[#9C7A54]" />
-                        <span>{isFa ? 'مرکز نظارت جامع، تخفیف‌ها و گزارش‌دهی کل سیستم' : 'Platform Oversight & Executive Reporting'}</span>
-                      </h3>
-                      <p className="text-xs text-[#6E675F] mt-0.5">
-                        {isFa
-                          ? 'پایش لحظه‌ای وضعیت گالری‌ها، سهمیه آثار، دسته‌بندی‌ها، تخفیف‌های زمان‌دار و خروجی گزارش رسمی.'
-                          : 'Live monitoring of partner galleries, quotas, category health, active discounts, and exportable reports.'}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setCatalogSubTab('seo')}
-                        className="min-h-9 px-3.5 py-1.5 rounded-xl bg-[#EFE5D8] border border-[#E2DBD0] text-xs font-bold text-[#2F684E] hover:bg-[#EFE5D8] flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>
-                          {isFa ? 'مرکز تخصصی SEO' : 'SEO Workspace'}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={exportCsvReport}
-                        className="min-h-9 px-3.5 py-1.5 rounded-xl bg-[#2B2623] hover:bg-[#171412] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        <span>{isFa ? 'خروجی اکسل (CSV)' : 'Export CSV'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={exportJsonReport}
-                        className="min-h-9 px-3.5 py-1.5 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] hover:bg-[#EFEAE0] text-xs font-bold text-[#1C1B18] flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>JSON</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Top Oversight KPI Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'گالری‌های فعال' : 'Active Galleries'}</div>
-                      <div className="text-xl font-black text-[#9C7A54] mt-1 tabular-nums">{activeSellers.length}</div>
-                      <div className="text-[10px] text-[#6E675F] mt-0.5 tabular-nums">
-                        {suspendedOrExpiredSellers.length} {isFa ? 'مسدود/منقضی' : 'inactive'} · {expiringSoonSellers.length} {isFa ? 'در آستانه انقضا' : 'expiring'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'آثار تاییدشده' : 'Approved Items'}</div>
-                      <div className="text-xl font-black text-[#2F684E] mt-1 tabular-nums">{approvedCount}</div>
-                      <div className="text-[10px] text-[#A66E24] font-bold mt-0.5 tabular-nums">
-                        {pendingCount} {isFa ? 'در صف تایید' : 'pending'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'آثار ناموجود' : 'Out of Stock'}</div>
-                      <div className="text-xl font-black text-[#9E3333] mt-1 tabular-nums">{outOfStockProducts.length}</div>
-                      <div className="text-[10px] text-[#6E675F] mt-0.5 tabular-nums">
-                        {expiredRenewableProducts.length} {isFa ? 'مهلت ۳۰ روزه منقضی' : 'expired'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'تخفیف‌های فعال' : 'Active Discounts'}</div>
-                      <div className="text-xl font-black text-[#9E3333] mt-1 tabular-nums">
-                        {discountedPublicProducts.length}
-                      </div>
-                      <div className="text-[10px] text-[#6E675F] mt-0.5 tabular-nums">
-                        {activeColDiscounts.length} {isFa ? 'کالکشن' : 'col'} · {activeProdDiscounts.length} {isFa ? 'اثر' : 'prod'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'مجموعه‌داران عضو' : 'Registered Collectors'}</div>
-                      <div className="text-xl font-black text-[#1C1B18] mt-1 tabular-nums">{customersList.length}</div>
-                      <div className="text-[10px] text-[#6E675F] mt-0.5 tabular-nums">
-                        {customersList.filter((c) => c.isSuspended).length} {isFa ? 'مسدود' : 'banned'}
-                      </div>
-                    </div>
-
-                    <div className="p-3.5 rounded-xl bg-[#F7F4EE] border border-[#E2DBD0]">
-                      <div className="text-[11px] text-[#6E675F]">{isFa ? 'کل تعاملات و AR' : 'Total Engagement'}</div>
-                      <div className="text-xl font-black text-[#9C7A54] mt-1 tabular-nums">{totalInteractions}</div>
-                      <div className="text-[10px] text-[#6E675F] mt-0.5 tabular-nums">
-                        {interactions.filter((i) => i.action === 'simulate').length} AR
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Per-Store Oversight Table */}
-                <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <h4 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                      <Store className="w-4 h-4 text-[#9C7A54]" />
-                      <span>{isFa ? 'گزارش نظارتی عملکرد و سهمیه گالری‌ها' : 'Gallery Performance & Compliance Ledger'}</span>
-                    </h4>
-                    <input
-                      type="search"
-                      value={oversightStoreQuery}
-                      onChange={(e) => setOversightStoreQuery(e.target.value)}
-                      placeholder={isFa ? 'فیلتر نام گالری یا ایمیل...' : 'Filter gallery...'}
-                      className="min-h-9 w-full sm:w-64 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] px-3 text-xs text-[#1C1B18]"
-                    />
-                  </div>
-
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-start border-collapse">
-                      <thead>
-                        <tr className="border-b border-[#E2DBD0] text-[#6E675F] bg-[#F7F4EE]">
-                          <th className="py-2.5 px-3 font-bold text-start">{isFa ? 'نام گالری' : 'Gallery'}</th>
-                          <th className="py-2.5 px-3 font-bold text-start">{isFa ? 'وضعیت' : 'Status'}</th>
-                          <th className="py-2.5 px-3 font-bold text-center">{isFa ? 'سهمیه اثر' : 'Quota'}</th>
-                          <th className="py-2.5 px-3 font-bold text-center">{isFa ? 'در انتظار' : 'Pending'}</th>
-                          <th className="py-2.5 px-3 font-bold text-center">{isFa ? 'ناموجود' : 'OOS'}</th>
-                          <th className="py-2.5 px-3 font-bold text-center">{isFa ? 'کالکشن / تخفیف' : 'Col / Disc'}</th>
-                          <th className="py-2.5 px-3 font-bold text-center">{isFa ? 'بازدید / AR / علاقه‌مندی' : 'Views / AR / Fav'}</th>
-                          <th className="py-2.5 px-3 font-bold text-end">{isFa ? 'مدیریت' : 'Action'}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2DBD0] tabular-nums">
-                        {storeReportRows.map((row) => {
-                          const sExpired = row.seller.membershipExpiresAt != null && row.seller.membershipExpiresAt < Date.now();
-                          return (
-                            <tr key={row.seller.uid} className="hover:bg-[#FAF8F4]">
-                              <td className="py-2.5 px-3">
-                                <div className="font-black text-[#1C1B18]">{row.seller.displayName || row.seller.email}</div>
-                                <div className="text-[10px] text-[#6E675F] font-mono" dir="ltr">
-                                  {row.seller.displayNameEn || row.seller.email}
-                                </div>
-                              </td>
-                              <td className="py-2.5 px-3">
-                                {row.seller.isSuspended || sExpired ? (
-                                  <span className="px-2 py-0.5 rounded-md bg-[#FAEAEA] text-[#9E3333] font-bold text-[11px]">
-                                    {row.seller.isSuspended ? (isFa ? 'مسدود' : 'Suspended') : isFa ? 'منقضی' : 'Expired'}
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded-md bg-[#E8F2EC] text-[#2F684E] font-bold text-[11px]">
-                                    {isFa ? 'فعال' : 'Active'}
-                                  </span>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-[#1C1B18]">
-                                {row.totalProducts} / {row.seller.uploadLimit ?? 10}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-[#A66E24]">
-                                {row.pendingProducts}
-                              </td>
-                              <td className="py-2.5 px-3 text-center font-bold text-[#9E3333]">
-                                {row.outOfStockProducts}
-                              </td>
-                              <td className="py-2.5 px-3 text-center">
-                                <span className="font-bold text-[#9C7A54]">{row.collectionsCount}</span>
-                                <span className="mx-1 text-[#8A8177]">/</span>
-                                <span className="font-bold text-[#9E3333]">{row.discountedItemsCount}</span>
-                              </td>
-                              <td className="py-2.5 px-3 text-center text-[#6E675F]">
-                                <strong className="text-[#1C1B18]">{row.clicks}</strong> /{' '}
-                                <strong className="text-[#9C7A54]">{row.sims}</strong> /{' '}
-                                <strong>{row.favs}</strong>
-                              </td>
-                              <td className="py-2.5 px-3 text-end">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveSection('operations');
-                                    setOpsSubTab('sellers');
-                                    setExpandedSellerUid(row.seller.uid);
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg border border-[#E2DBD0] bg-white text-[11px] font-bold text-[#9C7A54] hover:border-[#9C7A54] cursor-pointer"
-                                >
-                                  {isFa ? 'بررسی گالری' : 'Inspect'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Category Health & Active Discounts Split Grid */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                  <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-3">
-                    <h4 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                      <FolderKanban className="w-4 h-4 text-[#9C7A54]" />
-                      <span>{isFa ? 'گزارش سلامت و آدرس‌دهی دسته‌بندی‌ها' : 'Category URL & Catalog Health'}</span>
-                    </h4>
-                    <div className="space-y-2">
-                      {categoryReportRows.map((row) => (
-                        <div
-                          key={row.cat.id}
-                          className="p-3 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] flex items-center justify-between gap-3 text-xs tabular-nums"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-black text-[#1C1B18]">
-                              {isFa ? row.cat.nameFa : row.cat.nameEn}
-                              {!row.cat.isActive && (
-                                <span className="ms-2 text-[10px] text-[#A66E24] font-bold">
-                                  ({isFa ? 'غیرفعال' : 'Inactive'})
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] font-mono text-[#6E675F] truncate" dir="ltr">
-                              /dotgallery/dotvisionx/{row.cat.slug} · engine:{row.cat.baseType}
-                            </div>
-                          </div>
-                          <div className="text-end shrink-0 space-y-0.5">
-                            <div className="font-bold text-[#9C7A54]">
-                              {row.prodCount} {isFa ? 'اثر' : 'items'} ({row.catDiscounts} {isFa ? 'تخفیف‌دار' : 'disc'})
-                            </div>
-                            <div className="text-[10px] text-[#6E675F]">
-                              {row.catHits} {isFa ? 'تعامل' : 'hits'}
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-3">
-                    <h4 className="text-sm font-black text-[#1C1B18] flex items-center gap-2">
-                      <Percent className="w-4 h-4 text-[#9E3333]" />
-                      <span>
-                        {isFa
-                          ? `دفتر نظارت تخفیف‌های زمان‌دار (${activeColDiscounts.length + scheduledColDiscounts.length + activeProdDiscounts.length})`
-                          : `Timed Discounts Ledger (${activeColDiscounts.length + scheduledColDiscounts.length + activeProdDiscounts.length})`}
-                      </span>
-                    </h4>
-
-                    <div className="space-y-2 max-h-80 overflow-y-auto">
-                      {activeColDiscounts.length + scheduledColDiscounts.length + activeProdDiscounts.length === 0 ? (
-                        <div className="py-10 text-center text-xs text-[#6E675F] border border-dashed border-[#E2DBD0] rounded-xl">
-                          {isFa
-                            ? 'در حال حاضر هیچ تخفیف فعال یا زمان‌بندی‌شده‌ای ثبت نشده است.'
-                            : 'No active or scheduled discounts right now.'}
-                        </div>
-                      ) : (
-                        <>
-                          {[...activeColDiscounts, ...scheduledColDiscounts].map((col) => {
-                            const owner = sellersList.find((s) => s.uid === col.sellerId);
-                            const state = getDiscountScheduleState(col.discountPercent, col.discountStartsAt, col.discountEndsAt);
-                            return (
-                              <div
-                                key={`col-${col.id}`}
-                                className="p-3 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] flex items-center justify-between gap-2 text-xs tabular-nums"
-                              >
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[#1C1B18] truncate">
-                                    [{isFa ? 'کالکشن' : 'Collection'}] {col.nameFa}
-                                  </div>
-                                  <div className="text-[10px] text-[#6E675F]">
-                                    {owner?.displayName || col.sellerId}
-                                    {col.discountEndsAt &&
-                                      ` · ${isFa ? 'پایان' : 'Ends'}: ${new Date(col.discountEndsAt).toLocaleDateString(isFa ? 'fa-IR' : 'en-US')}`}
-                                  </div>
-                                </div>
-                                <span
-                                  className={`px-2 py-0.5 rounded-md font-black text-[11px] shrink-0 ${
-                                    state === 'active' ? 'bg-[#9E3333] text-white' : 'bg-[#FAF1E2] text-[#A66E24]'
-                                  }`}
-                                >
-                                  {col.discountPercent}% · {state === 'active' ? (isFa ? 'فعال' : 'Active') : isFa ? 'زمان‌بندی' : 'Scheduled'}
-                                </span>
-                              </div>
-                            );
-                          })}
-
-                          {activeProdDiscounts.map((prod) => (
-                            <div
-                              key={`prod-${prod.id}`}
-                              className="p-3 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] flex items-center justify-between gap-2 text-xs tabular-nums"
-                            >
-                              <div className="min-w-0">
-                                <div className="font-bold text-[#1C1B18] truncate">
-                                  [{isFa ? 'اثر' : 'Artwork'}] {isFa ? prod.titleFa : prod.titleEn}
-                                </div>
-                                <div className="text-[10px] text-[#6E675F]">
-                                  {prod.sellerName}
-                                  {prod.discountEndsAt &&
-                                    ` · ${isFa ? 'پایان' : 'Ends'}: ${new Date(prod.discountEndsAt).toLocaleDateString(isFa ? 'fa-IR' : 'en-US')}`}
-                                </div>
-                              </div>
-                              <span className="px-2 py-0.5 rounded-md bg-[#9E3333] text-white font-black text-[11px] shrink-0">
-                                {prod.discountPercent}%
-                              </span>
-                            </div>
-                          ))}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
+          {catalogSubTab === 'oversight' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminOversightPanel
+                isFa={isFa}
+                products={products}
+                interactions={interactions}
+                categories={categories}
+                storeCollections={storeCollections}
+                sellersList={sellersList}
+                customersList={customersList}
+                outOfStockCount={outOfStockProducts.length}
+                expiredRenewableCount={expiredRenewableProducts.length}
+                onNavigateSeo={() => setCatalogSubTab('seo')}
+                onInspectSeller={(uid) => {
+                  setActiveSection('operations');
+                  setOpsSubTab('sellers');
+                  setExpandedSellerUid(uid);
+                }}
+                onNotify={triggerFeedback}
+              />
+            </Suspense>
+          )}
 
           {/* SUB-TAB 2H: DEDICATED REAL-DATA SEO WORKSPACE */}
           {catalogSubTab === 'seo' && (
-            <AdminSeoPanel
-              isFa={isFa}
-              categories={categories}
-              onNavigateToTab={(tab) => setCatalogSubTab(tab)}
-              onNotify={triggerFeedback}
-              onGenerateArticle={generateAiArticle}
-            />
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminSeoPanel
+                isFa={isFa}
+                categories={categories}
+                onNavigateToTab={(tab) => setCatalogSubTab(tab)}
+                onNotify={triggerFeedback}
+                onGenerateArticle={generateAiArticle}
+              />
+            </Suspense>
+          )}
+
+          {/* SUB-TAB 2I: SITE BRANDING, LOGO, ABOUT, CONTACT & LEGAL CMS */}
+          {catalogSubTab === 'site-cms' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminSiteSettingsPanel
+                isFa={isFa}
+                onNotify={triggerFeedback}
+                onPreviewPage={(path) => {
+                  window.history.pushState({ npvNavigation: true }, '', path);
+                  window.dispatchEvent(new PopStateEvent('popstate'));
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            </Suspense>
+          )}
+
+          {/* SUB-TAB 2J: VISITOR BEHAVIORAL ANALYTICS & ACCESS LOGS */}
+          {catalogSubTab === 'visitor-logs' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminVisitorAnalyticsPanel isFa={isFa} onNotify={triggerFeedback} />
+            </Suspense>
           )}
         </div>
       )}
 
       {/* Admin Edit Product Modal */}
       {adminEditingProduct && (
-        <EditProductModal
-          product={adminEditingProduct}
-          isFa={isFa}
-          onClose={() => setAdminEditingProduct(null)}
-          onSave={async (pid, updates) => {
-            await updateProduct(pid, updates);
-            triggerFeedback(isFa ? 'اثر با موفقیت ویرایش شد.' : 'Artwork updated.');
-          }}
-          onDelete={async (pid) => {
-            await deleteProduct(pid);
-            triggerFeedback(isFa ? 'اثر حذف شد.' : 'Artwork deleted.');
-          }}
-        />
+        <Suspense fallback={null}>
+          <EditProductModal
+            product={adminEditingProduct}
+            isFa={isFa}
+            onClose={() => setAdminEditingProduct(null)}
+            onSave={async (pid, updates) => {
+              await updateProduct(pid, updates);
+              triggerFeedback(isFa ? 'اثر با موفقیت ویرایش شد.' : 'Artwork updated.');
+            }}
+            onDelete={async (pid) => {
+              await deleteProduct(pid);
+              triggerFeedback(isFa ? 'اثر حذف شد.' : 'Artwork deleted.');
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Admin Confirm Delete Modal */}

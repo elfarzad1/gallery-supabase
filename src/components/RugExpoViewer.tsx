@@ -23,15 +23,18 @@ import {
   Save,
   Grid,
   Heart,
-  ImageOff,
-  QrCode
+  ImageOff
 } from 'lucide-react';
 import { FlooringMaterial, Language } from '../types';
 import { RUG_MATERIALS } from '../data';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeLegacyRemovedModelUrl } from '../utils/sculptureHelpers';
 import { buildArtworkQrUrl } from '../utils/galleryFilters';
+import { shouldOpenQrForLiveEnvironment } from '../utils/arLaunchHelpers';
+import { setAppLanguage } from '../i18n';
+import { INPUT_LIMITS, sanitizeTextInput } from '../utils/inputSanitizer';
 import ARQrModal from './common/ARQrModal';
+import { resolveSiteLogo } from '../utils/siteSettings';
 
 // Import dotVisionX Logo
 // @ts-ignore
@@ -63,8 +66,8 @@ const DEFAULT_EXHIBITIONS: SmartExhibition[] = [
     id: 'expo_golden',
     nameFa: 'نمایشگاه طلایی آثار',
     nameEn: 'Golden Art Expo',
-    descriptionFa: 'نمایشگاه طلایی با جلوه سه‌بعدی و شبیه‌سازی واقعیت افزوده آثار منتخب گالری.',
-    descriptionEn: 'Curated Golden Art Expo showcasing selected gallery pieces in high-fidelity 3D and standalone mobile AR.',
+    descriptionFa: 'نمایشگاه طلایی با جلوه سه‌بعدی و شبیه‌سازی مشاهده زنده آثار منتخب گالری در فضا.',
+    descriptionEn: 'Curated Golden Art Expo showcasing selected gallery pieces in high-fidelity 3D and live space view.',
     coverUrl: '',
     glbUrl: '',
     usdzUrl: '',
@@ -261,8 +264,12 @@ export default function RugExpoViewer({
   // Map included rugs
   const activeRugs = RUG_MATERIALS.filter(rug => activeExpo.includedRugs.includes(rug.id));
 
-  // Trigger AR View
+  // Trigger Live Space View
   const startARSession = () => {
+    if (shouldOpenQrForLiveEnvironment()) {
+      setIsQrOpen(true);
+      return;
+    }
     if (!activeExpo?.glbUrl?.trim()) {
       showAppToast({
         type: 'info',
@@ -279,9 +286,9 @@ export default function RugExpoViewer({
       } catch {
         showAppToast({
           type: 'warning',
-          title: isFa ? 'عدم پشتیبانی واقعیت افزوده' : 'WebXR not supported',
+          title: isFa ? 'عدم پشتیبانی نمایش دوربین' : 'Live camera preview unavailable',
           message: isFa
-            ? 'دستگاه شما از واقعیت افزوده وب پشتیبانی نمی‌کند یا دسترسی به دوربین مسدود شده است.'
+            ? 'دستگاه یا مرورگر شما از نمایش دوربین در این حالت پشتیبانی نمی‌کند یا دسترسی به دوربین مسدود شده است.'
             : 'Your device does not support WebXR or access was blocked.',
         });
       }
@@ -455,7 +462,12 @@ export default function RugExpoViewer({
           )}
 
           <button
-            onClick={() => setLanguage(prev => prev === 'fa' ? 'en' : 'fa')}
+            type="button"
+            onClick={() => {
+              const nextLang: Language = language === 'fa' ? 'en' : 'fa';
+              setAppLanguage(nextLang);
+              setLanguage(nextLang);
+            }}
             className={`flex min-h-11 items-center gap-1.5 px-3 py-1.5 border rounded-xl text-xs font-bold transition cursor-pointer active:scale-95 ${
               isLight ? 'bg-[#EFEAE0] hover:bg-[#E2DBD0] border-[#D6CEC1] text-[#1C1B18]' : 'bg-[#2B2623] hover:bg-[#38322E] border-[#38322E] text-[#F7F4EE]'
             }`}
@@ -483,7 +495,7 @@ export default function RugExpoViewer({
             }`}>
               <p className="text-[11px] leading-relaxed font-bold font-sans">
                 {isFa 
-                  ? 'برای باز شدن دوربین و اجرای واقعیت افزوده روی سطح فضا، لطفاً برنامه را در مرورگر مستقل گوشی باز کنید.'
+                  ? 'برای باز شدن دوربین و مشاهده زنده اثر روی سطح فضا، لطفاً برنامه را در مرورگر مستقل گوشی باز کنید.'
                   : 'Camera access is sandboxed inside the iframe. Please open this app directly in a mobile web browser.'}
               </p>
               <button
@@ -576,11 +588,11 @@ export default function RugExpoViewer({
                   <div className="text-[11px] leading-relaxed font-bold">
                     {isApple 
                       ? (isFa 
-                        ? 'فرمت رندر واقعیت افزوده: USDZ اختصاصی اپل با نرخ فریم پایدار' 
-                        : 'AR Format: Apple-optimized USDZ animated loop (maximum stability)')
+                        ? 'فرمت رندر سه‌بعدی در محیط: USDZ اختصاصی اپل با نرخ فریم پایدار' 
+                        : 'Live Format: Apple-optimized USDZ animated loop (maximum stability)')
                       : (isFa 
-                        ? 'فرمت رندر واقعیت افزوده: GLB تعاملی (مخصوص اندروید و وب)' 
-                        : 'AR Format: GLB animated sequence (for Android Scene Viewer)')}
+                        ? 'فرمت رندر سه‌بعدی در محیط: GLB تعاملی (مخصوص اندروید و وب)' 
+                        : 'Live Format: GLB animated sequence (for Android Scene Viewer)')}
                   </div>
 
                   <div className={`text-[9px] leading-relaxed font-medium ${isLight ? 'text-[#6E675F]' : 'text-[#A8A096]'}`}>
@@ -590,7 +602,7 @@ export default function RugExpoViewer({
                   </div>
                 </div>
 
-                {/* Instant AR & Mobile QR Actions */}
+                {/* Live Space View Action (Desktop opens QR scan modal; Mobile/Tablet opens live camera directly) */}
                 <div className="flex items-center gap-2 pointer-events-auto">
                   <button
                     type="button"
@@ -598,16 +610,7 @@ export default function RugExpoViewer({
                     className="min-h-12 flex-1 py-3 px-4 bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] text-xs sm:text-sm font-bold rounded-2xl transition active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-lg"
                   >
                     <Maximize2 className="w-4 h-4 text-[#C4A47C]" />
-                    <span>{isFa ? 'مشاهده واقعیت افزوده در فضا (AR)' : 'Launch Realtime Space AR'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsQrOpen(true)}
-                    aria-label={isFa ? 'کد QR برای باز کردن روی موبایل' : 'Mobile QR Code'}
-                    className="min-h-12 shrink-0 px-4 rounded-2xl border border-[#D6CEC1] bg-white/95 text-[#1C1B18] text-xs font-bold hover:bg-[#EFEAE0] transition flex items-center justify-center gap-1.5 cursor-pointer shadow-lg"
-                  >
-                    <QrCode className="w-4 h-4 text-[#9C7A54]" />
-                    <span>QR</span>
+                    <span>{isFa ? 'مشاهده زنده در محیط' : 'Live Space View'}</span>
                   </button>
                 </div>
               </div>
@@ -739,7 +742,7 @@ export default function RugExpoViewer({
                             {isApple ? (
                               <>
                                 <Smartphone className="w-3.5 h-3.5 text-[#C4A47C]" />
-                                <span>{isFa ? 'ورود به واقعیت افزوده (USDZ)' : 'View iOS AR (USDZ)'}</span>
+                                <span>{isFa ? 'مشاهده زنده در آیفون (USDZ)' : 'View iOS Quick Look (USDZ)'}</span>
                               </>
                             ) : (
                               <>
@@ -771,7 +774,7 @@ export default function RugExpoViewer({
                 }`}>
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl overflow-hidden bg-white flex items-center justify-center border border-[#E2DBD0]">
-                      <img src={dotVisionXLogo} alt="dotVisionX Logo" referrerPolicy="no-referrer" className="w-full h-full object-contain" />
+                      <img src={resolveSiteLogo(authContext?.siteSettings, dotVisionXLogo)} alt={authContext?.siteSettings?.brand?.nameEn || 'dotVisionX Logo'} referrerPolicy="no-referrer" className="w-full h-full object-contain" />
                     </div>
                     <div className="text-start">
                       <span className="text-[8px] font-extrabold uppercase tracking-widest text-[#9C7A54]">
@@ -844,20 +847,22 @@ export default function RugExpoViewer({
                       <label className="text-[9px] font-bold text-gray-400">{isFa ? 'عنوان فارسی (اجباری)' : 'Persian Title (Req)'}</label>
                       <input 
                         type="text"
+                        maxLength={INPUT_LIMITS.title}
                         value={formNameFa}
-                        onChange={(e) => setFormNameFa(e.target.value)}
+                        onChange={(e) => setFormNameFa(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.title }))}
                         placeholder="مثلا: نمایشگاه کلاسیک ترنج"
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none"
                       />
                     </div>
                     <div className="space-y-1">
                       <label className="text-[9px] font-bold text-gray-400">{isFa ? 'عنوان انگلیسی (اجباری)' : 'English Title (Req)'}</label>
                       <input 
                         type="text"
+                        maxLength={INPUT_LIMITS.title}
                         value={formNameEn}
-                        onChange={(e) => setFormNameEn(e.target.value)}
+                        onChange={(e) => setFormNameEn(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.title }))}
                         placeholder="e.g. Medallion Classic Expo"
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none"
                       />
                     </div>
                   </div>
@@ -868,20 +873,22 @@ export default function RugExpoViewer({
                       <label className="text-[9px] font-bold text-gray-400">{isFa ? 'توضیحات فارسی' : 'Persian Description'}</label>
                       <textarea 
                         rows={2}
+                        maxLength={INPUT_LIMITS.description}
                         value={formDescFa}
-                        onChange={(e) => setFormDescFa(e.target.value)}
+                        onChange={(e) => setFormDescFa(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.description, multiline: true }))}
                         placeholder="توضیحاتی برای کاربر درباره طرح‌های موجود..."
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none resize-none"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none resize-none"
                       />
                     </div>
                     <div className="space-y-1">
                       <label className="text-[9px] font-bold text-gray-400">{isFa ? 'توضیحات انگلیسی' : 'English Description'}</label>
                       <textarea 
                         rows={2}
+                        maxLength={INPUT_LIMITS.description}
                         value={formDescEn}
-                        onChange={(e) => setFormDescEn(e.target.value)}
+                        onChange={(e) => setFormDescEn(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.description, multiline: true }))}
                         placeholder="Showroom detail description..."
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none resize-none"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none resize-none"
                       />
                     </div>
                   </div>
@@ -891,10 +898,11 @@ export default function RugExpoViewer({
                     <label className="text-[9px] font-bold text-gray-400">{isFa ? 'آدرس تصویر کاور (URL)' : 'Cover Image URL'}</label>
                     <input 
                       type="url"
+                      maxLength={INPUT_LIMITS.shortText}
                       value={formCoverUrl}
-                      onChange={(e) => setFormCoverUrl(e.target.value)}
+                      onChange={(e) => setFormCoverUrl(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.shortText }))}
                       placeholder="https://example.com/cover.jpg"
-                      className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none"
+                      className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none"
                     />
                   </div>
 
@@ -909,10 +917,11 @@ export default function RugExpoViewer({
                       <label className="text-[9px] font-bold text-gray-300">{isFa ? 'آدرس فایل GLB اندروید/وب (اجباری)' : 'Android / Web GLB URL (Req)'}</label>
                       <input 
                         type="url"
+                        maxLength={INPUT_LIMITS.shortText}
                         value={formGlbUrl}
-                        onChange={(e) => setFormGlbUrl(e.target.value)}
+                        onChange={(e) => setFormGlbUrl(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.shortText }))}
                         placeholder="https://yourserver.com/models/expo.glb"
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none font-mono text-[10px]"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none font-mono text-[10px]"
                       />
                     </div>
 
@@ -920,10 +929,11 @@ export default function RugExpoViewer({
                       <label className="text-[9px] font-bold text-gray-300">{isFa ? 'آدرس فایل USDZ اپل/آیفون (اجباری)' : 'iOS / Apple USDZ URL (Req)'}</label>
                       <input 
                         type="url"
+                        maxLength={INPUT_LIMITS.shortText}
                         value={formUsdzUrl}
-                        onChange={(e) => setFormUsdzUrl(e.target.value)}
+                        onChange={(e) => setFormUsdzUrl(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.shortText }))}
                         placeholder="https://yourserver.com/models/expo.usdz"
-                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 focus:border-cyan-500 outline-none font-mono text-[10px]"
+                        className="w-full text-xs p-2 rounded-xl bg-slate-100 dark:bg-zinc-800 border border-gray-500/20 outline-none font-mono text-[10px]"
                       />
                     </div>
                   </div>

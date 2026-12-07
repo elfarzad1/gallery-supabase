@@ -5,6 +5,7 @@ import { ProductQuestion } from '../types/database';
 import { localAuthMode } from '../lib/localAuth';
 import { secureGetItem, secureSetItem } from '../utils/secureStorage';
 import { showAppToast, requestAppConfirm } from './common/Toast';
+import { INPUT_LIMITS, sanitizeTextInput } from '../utils/inputSanitizer';
 
 interface ProductQASectionProps {
   productId: string;
@@ -107,7 +108,7 @@ export default function ProductQASection({ productId, sellerId, language }: Prod
         const created: ProductQuestion = {
           id: `qa-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           productId,
-          productTitle: matchedProd?.titleFa || matchedProd?.nameFa || '',
+          productTitle: matchedProd?.titleFa || matchedProd?.titleEn || '',
           productImageUrl: matchedProd?.imageUrl || null,
           sellerId: matchedProd?.sellerId || sellerId || null,
           userId: user.uid,
@@ -244,9 +245,10 @@ export default function ProductQASection({ productId, sellerId, language }: Prod
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
+                maxLength={INPUT_LIMITS.shortText}
                 value={newQuestion}
                 onChange={(e) => {
-                  setNewQuestion(e.target.value);
+                  setNewQuestion(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.shortText }));
                   if (submitError) setSubmitError('');
                 }}
                 placeholder={
@@ -379,8 +381,9 @@ export default function ProductQASection({ productId, sellerId, language }: Prod
                   <div className="ms-0 sm:ms-9 flex items-center gap-2 pt-1">
                     <input
                       type="text"
+                      maxLength={INPUT_LIMITS.message}
                       value={answerDraft}
-                      onChange={(e) => setAnswerDraft(e.target.value)}
+                      onChange={(e) => setAnswerDraft(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message }))}
                       placeholder={isFa ? 'پاسخ رسمی خود را بنویسید...' : 'Write your official reply...'}
                       className="flex-1 min-h-9 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 py-1.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54]"
                     />

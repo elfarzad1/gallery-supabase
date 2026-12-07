@@ -17,6 +17,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { OrderRecord } from '../../types/database';
 import { secureGetItem, secureSetItem } from '../../utils/secureStorage';
 import { showAppToast } from '../common/Toast';
+import { INPUT_LIMITS, sanitizeTextInput } from '../../utils/inputSanitizer';
 
 interface BuyerOrdersPanelProps {
   language: 'fa' | 'en';
@@ -550,8 +551,9 @@ export default function BuyerOrdersPanel({ language }: BuyerOrdersPanelProps) {
                         </div>
                         <textarea
                           rows={2}
+                          maxLength={INPUT_LIMITS.message}
                           value={requestReason}
-                          onChange={(e) => setRequestReason(e.target.value)}
+                          onChange={(e) => setRequestReason(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }))}
                           placeholder={
                             requestType === 'cancel'
                               ? isFa
@@ -561,7 +563,7 @@ export default function BuyerOrdersPanel({ language }: BuyerOrdersPanelProps) {
                               ? 'علت مرجوعی (مثلاً مغایرت سایز، ایراد ظاهری و...) را توضیح دهید...'
                               : 'Please describe the reason for returning...'
                           }
-                          className="w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs outline-none focus:border-[#2B2623]"
+                          className="w-full rounded-xl border border-[#E2DBD0] bg-white p-2.5 text-xs outline-none focus:border-[#9C7A54]"
                         />
                         <div className="flex justify-end gap-2">
                           <button

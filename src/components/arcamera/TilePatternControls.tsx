@@ -114,7 +114,7 @@ export const TilePatternControls: React.FC<TilePatternControlsProps> = ({
             <Sliders className="w-5 h-5 text-[#9C7A54]" />
             <div>
               <h3 className={`text-xs md:text-sm font-black ${isLight ? 'text-[#1C1B18]' : 'text-[#F7F4EE]'}`}>
-                {isFa ? 'تنظیمات شبیه‌ساز و واقعیت افزوده' : 'Simulator & AR settings'}
+                {isFa ? 'تنظیمات شبیه‌ساز و چیدمان' : 'Simulator & space settings'}
               </h3>
               <p className="text-[9px] text-[#9C7A54] font-bold leading-none mt-0.5">
                 {isFa ? 'اعمال آنی و زنده تغییرات روی اثر' : 'Live Auto-Applied Parameters'}
@@ -153,7 +153,7 @@ export const TilePatternControls: React.FC<TilePatternControlsProps> = ({
           {/* Alignment Mode */}
           <div className="space-y-2">
             <label className="text-[10px] font-bold text-gray-400 block">
-              {isFa ? 'محل نصب در واقعیت افزوده:' : 'AR Placement Alignment Mode:'}
+              {isFa ? 'محل نصب در فضا:' : 'Space Placement Alignment Mode:'}
             </label>
             <div className="grid grid-cols-2 gap-3">
               <button

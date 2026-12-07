@@ -174,10 +174,10 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
             message: isFa
               ? isPreparingIosUsdz
                 ? 'مدل سه‌بعدی در حال آماده‌سازی برای آیفون است؛ چند لحظه دیگر دوباره لمس کنید.'
-                : 'برای اجرای واقعیت افزوده روی آیفون و آیپد، صفحه را در مرورگر Safari باز کنید.'
+                : 'برای نمایش زنده در فضا روی آیفون و آیپد، صفحه را در مرورگر Safari باز کنید.'
               : isPreparingIosUsdz
               ? 'Preparing 3D model for iOS Quick Look. Please tap again in a moment.'
-              : 'Please open this page in Safari on iPhone or iPad to launch Apple AR Quick Look.',
+              : 'Please open this page in Safari on iPhone or iPad to launch Apple Quick Look.',
           });
           return;
         }
@@ -191,10 +191,10 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
     if (isAppleDevice) {
       showAppToast({
         type: 'warning',
-        title: isFa ? 'عدم دسترسی به Quick Look' : 'AR Quick Look Unavailable',
+        title: isFa ? 'عدم دسترسی به Quick Look' : 'Quick Look Unavailable',
         message: isFa
-          ? 'برای مشاهده واقعیت افزوده در دستگاه‌های اپل، لینک را در مرورگر Safari آیفون یا آیپد باز کنید.'
-          : 'Open this page in Safari on iPhone or iPad for AR Quick Look.',
+          ? 'برای مشاهده زنده در محیط در دستگاه‌های اپل، لینک را در مرورگر Safari آیفون یا آیپد باز کنید.'
+          : 'Open this page in Safari on iPhone or iPad for Quick Look.',
       });
       return;
     }
@@ -209,10 +209,10 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
 
     showAppToast({
       type: 'warning',
-      title: isFa ? 'عدم پشتیبانی واقعیت افزوده' : 'AR not supported',
+      title: isFa ? 'عدم پشتیبانی نمایش زنده' : 'Live camera preview not supported',
       message: isFa
-        ? 'دستگاه شما از واقعیت افزوده پشتیبانی نمی‌کند یا دسترسی به دوربین مسدود شده است.'
-        : 'Your device does not support AR or camera access was blocked.',
+        ? 'دستگاه شما از نمایش دوربین در فضا پشتیبانی نمی‌کند یا دسترسی به دوربین مسدود شده است.'
+        : 'Your device does not support live camera space preview or camera access was blocked.',
     });
   };
 
@@ -220,7 +220,7 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
   const getCategoryLabel = (cat: ProductARCategory | string) => {
     switch (cat) {
       case 'sculpture':
-        return isFa ? 'مجسمه سه‌بعدی و اثر حجمی (GLB / AR)' : '3D Sculpture & Volume Work (GLB / AR)';
+        return isFa ? 'مجسمه سه‌بعدی و اثر حجمی (GLB)' : '3D Sculpture & Volume Work (GLB)';
       case 'wall-non-repeatable':
         return isFa ? 'تابلو دیواری و اثر تک‌قطعه (تابلو/پوستر)' : 'Single Wall Artwork (Painting/Frame)';
       case 'floor-non-repeatable':
@@ -279,7 +279,7 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
               className="min-h-9 inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-[#2B2623] hover:bg-[#171412] text-[#F7F4EE] font-black shadow-sm transition cursor-pointer"
             >
               <Camera size={14} className="text-[#C4A47C] shrink-0" />
-              <span>{isFa ? 'نمایش در فضا (AR)' : 'Open AR Camera'}</span>
+              <span>{isFa ? 'مشاهده زنده در محیط' : 'Live Space View'}</span>
             </button>
           )}
         </div>

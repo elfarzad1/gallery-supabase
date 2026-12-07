@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { localAuthMode } from '../lib/localAuth';
 import { Mail, CheckCircle2, ShieldAlert, Lock, RefreshCw, ArrowRight, ShieldCheck } from 'lucide-react';
+import { INPUT_LIMITS, sanitizeEmailInput, sanitizePasswordInput } from '../utils/inputSanitizer';
 
 interface AccountEmailFormProps {
   language: 'fa' | 'en';
@@ -320,8 +321,9 @@ export default function AccountEmailForm({ language }: AccountEmailFormProps) {
                     <Mail className={`absolute top-2.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
                     <input
                       type="email"
+                      maxLength={INPUT_LIMITS.email}
                       value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
+                      onChange={(e) => setNewEmail(sanitizeEmailInput(e.target.value, INPUT_LIMITS.email))}
                       placeholder="name@example.com"
                       dir="ltr"
                       required
@@ -339,8 +341,9 @@ export default function AccountEmailForm({ language }: AccountEmailFormProps) {
                       <Lock className={`absolute top-2.5 ${isFa ? 'right-3' : 'left-3'} w-4 h-4 text-[#8A8177]`} />
                       <input
                         type="password"
+                        maxLength={INPUT_LIMITS.password}
                         value={currentPassword}
-                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        onChange={(e) => setCurrentPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                         placeholder="••••••••"
                         dir="ltr"
                         required

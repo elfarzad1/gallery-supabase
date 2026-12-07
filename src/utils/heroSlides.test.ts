@@ -73,6 +73,6 @@ test('filterActiveHeroSlides keeps only active slides sorted by sortOrder and do
 test('buildHeroGradientOverlay formats hex color overlays accurately', () => {
   assert.equal(
     buildHeroGradientOverlay('#1C1B18'),
-    'linear-gradient(to left, rgba(28, 27, 24, 0.94) 0%, rgba(28, 27, 24, 0.72) 52%, rgba(28, 27, 24, 0.22) 100%)'
+    'linear-gradient(to left, rgba(28, 27, 24, 0.97) 0%, rgba(28, 27, 24, 0.88) 42%, rgba(28, 27, 24, 0.54) 70%, rgba(28, 27, 24, 0.18) 100%)'
   );
 });

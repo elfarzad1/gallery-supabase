@@ -3,6 +3,7 @@ import { useAuth } from '../contexts/AuthContext';
 import ChangePasswordForm from './ChangePasswordForm';
 import AccountEmailForm from './AccountEmailForm';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import {
   formatCountdown,
   getFriendlyErrorMessage,
@@ -11,6 +12,12 @@ import {
   validateRecoveryVerifyFields,
   validateSignupFields,
 } from '../utils/authFormHelpers';
+import {
+  INPUT_LIMITS,
+  sanitizeEmailInput,
+  sanitizePasswordInput,
+  sanitizeTextInput,
+} from '../utils/inputSanitizer';
 import {
   User,
   Mail,
@@ -50,7 +57,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
     requestPasswordRecovery,
     verifyPasswordRecovery,
     signOut,
+    siteSettings,
   } = useAuth();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
 
   // Always start on Sign In ('login') tab when the portal opens
   const [activeTab, setActiveTab] = useState<AuthTab>('login');
@@ -256,8 +265,8 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
         {/* Curatorial Header */}
         <div className="text-center space-y-2 mb-6 pt-1">
           <img
-            src={dotVisionXLogo}
-            alt={isFa ? 'لوگوی گالری هنر dotVisionX' : 'dotVisionX Art Gallery Logo'}
+            src={activeLogo}
+            alt={isFa ? `لوگوی ${siteSettings.brand.nameFa}` : `${siteSettings.brand.nameEn} Logo`}
             referrerPolicy="no-referrer"
             className="mx-auto h-14 w-14 rounded-2xl object-cover border border-[#E2DBD0] shadow-sm"
           />
@@ -473,8 +482,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           id="auth-recovery-email"
                           type="email"
                           autoComplete="email"
+                          maxLength={INPUT_LIMITS.email}
                           value={email}
-                          onChange={(e) => setEmail(e.target.value)}
+                          onChange={(e) => setEmail(sanitizeEmailInput(e.target.value, INPUT_LIMITS.email))}
                           placeholder="user@example.com"
                           dir="ltr"
                           className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
@@ -567,8 +577,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           id="auth-recovery-password"
                           type="password"
                           minLength={8}
+                          maxLength={INPUT_LIMITS.password}
                           value={recoveryNewPassword}
-                          onChange={(e) => setRecoveryNewPassword(e.target.value)}
+                          onChange={(e) => setRecoveryNewPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                           placeholder="••••••••"
                           dir="ltr"
                           className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
@@ -587,8 +598,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                           id="auth-recovery-confirm"
                           type="password"
                           minLength={8}
+                          maxLength={INPUT_LIMITS.password}
                           value={recoveryConfirmPassword}
-                          onChange={(e) => setRecoveryConfirmPassword(e.target.value)}
+                          onChange={(e) => setRecoveryConfirmPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                           placeholder="••••••••"
                           dir="ltr"
                           className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] focus:outline-none focus:border-[#9C7A54]`}
@@ -645,8 +657,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         id="auth-login-email"
                         type="email"
                         autoComplete="email"
+                        maxLength={INPUT_LIMITS.email}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => setEmail(sanitizeEmailInput(e.target.value, INPUT_LIMITS.email))}
                         placeholder="user@dotvisionx.com"
                         dir="ltr"
                         className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
@@ -678,8 +691,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         id="auth-login-password"
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
+                        maxLength={INPUT_LIMITS.password}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => setPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                         placeholder="••••••••"
                         dir="ltr"
                         className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-11 text-right' : 'pl-10 pr-11 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
@@ -758,8 +772,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         id="auth-signup-name"
                         type="text"
                         autoComplete="name"
+                        maxLength={INPUT_LIMITS.name}
                         value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
+                        onChange={(e) => setDisplayName(sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.name }))}
                         placeholder={isFa ? 'علی رضایی' : 'Alex Morgan'}
                         className="w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ps-10 pe-4 text-start text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all"
                         required
@@ -777,8 +792,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         id="auth-signup-email"
                         type="email"
                         autoComplete="email"
+                        maxLength={INPUT_LIMITS.email}
                         value={email}
-                        onChange={(e) => setEmail(e.target.value)}
+                        onChange={(e) => setEmail(sanitizeEmailInput(e.target.value, INPUT_LIMITS.email))}
                         placeholder="user@dotvisionx.com"
                         dir="ltr"
                         className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-4 text-right' : 'pl-10 pr-4 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
@@ -803,8 +819,9 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                         type={showPassword ? 'text' : 'password'}
                         autoComplete="new-password"
                         minLength={8}
+                        maxLength={INPUT_LIMITS.password}
                         value={password}
-                        onChange={(e) => setPassword(e.target.value)}
+                        onChange={(e) => setPassword(sanitizePasswordInput(e.target.value, INPUT_LIMITS.password))}
                         placeholder="••••••••"
                         dir="ltr"
                         className={`w-full min-h-11 bg-white border border-[#E2DBD0] rounded-xl py-2.5 ${isFa ? 'pr-10 pl-11 text-right' : 'pl-10 pr-11 text-left'} text-sm text-[#1C1B18] placeholder:text-[#8A8177] focus:outline-none focus:border-[#9C7A54] focus:ring-2 focus:ring-[#9C7A54]/15 transition-all`}
@@ -914,7 +931,7 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                     ۲. <strong className="text-[#1C1B18]">حریم خصوصی و امنیت حساب:</strong> اطلاعات تماس و پیام‌های پشتیبانی و گفتگو با نگارخانه‌ها و هنرمندان با استانداردهای امنیتی نگهداری شده و صرفاً در جهت پیگیری آثار و پاسخگویی استفاده می‌شود.
                   </p>
                   <p>
-                    ۳. <strong className="text-[#1C1B18]">نمایش سه‌بعدی و واقعیت افزوده (AR):</strong> آتلیه پیش‌نمایش dotVisionX برای کمک به ارزیابی دقیق‌تر ابعاد و تناسب اثر در فضا طراحی شده است؛ اختلاف جزئی نور و کالیبراسیون نمایشگر ممکن است با اثر فیزیکی متفاوت باشد و ملاک نهایی شناسنامه اثر ثبت‌شده توسط نگارخانه است.
+                    ۳. <strong className="text-[#1C1B18]">نمایش سه‌بعدی و مشاهده زنده در محیط:</strong> آتلیه پیش‌نمایش dotVisionX برای کمک به ارزیابی دقیق‌تر ابعاد و تناسب اثر در فضا طراحی شده است؛ اختلاف جزئی نور و کالیبراسیون نمایشگر ممکن است با اثر فیزیکی متفاوت باشد و ملاک نهایی شناسنامه اثر ثبت‌شده توسط نگارخانه است.
                   </p>
                   <p>
                     ۴. <strong className="text-[#1C1B18]">رفتار حرفه‌ای در گفتگو و نقد آثار:</strong> ارسال هرگونه محتوای توهین‌آمیز، تبلیغات غیرمرتبط یا فایل‌های غیرمجاز در گفتگو و بخش نقدها ممنوع بوده و می‌تواند منجر به تعلیق حساب کاربری شود.

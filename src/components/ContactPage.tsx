@@ -18,9 +18,16 @@ import { Language } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { useContactMessages } from '../contexts/ContactMessagesContext';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
+import {
+  INPUT_LIMITS,
+  sanitizeEmailInput,
+  sanitizePhoneInput,
+  sanitizeTextInput,
+} from '../utils/inputSanitizer';
 
 interface ContactPageProps {
   language: Language;
@@ -31,8 +38,15 @@ interface ContactPageProps {
 export default function ContactPage({ language, onNavigate, onOpenCart }: ContactPageProps) {
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible();
-  const { user, openAuthModal } = useAuth();
+  const { user, openAuthModal, siteSettings } = useAuth();
   const { sendMessage } = useContactMessages();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
+  const contact = siteSettings.contact;
+  const brand = siteSettings.brand;
+  const brandName = isFa ? brand.nameFa : brand.nameEn;
+  const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
+  const cleanEmail = sanitizeEmailInput(contact.email || '', INPUT_LIMITS.email);
+  const isValidMailto = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
 
   const [formSent, setFormSent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -115,16 +129,22 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
   return (
     <div dir={isFa ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F7F4EE] text-[#1C1B18] pb-28">
       <SEO
-        title={isFa ? 'تماس با گالری هنر dotVisionX | مشاوره کیوریشن و پشتیبانی' : 'Contact & Gallery Desk | dotVisionX'}
+        title={
+          isFa
+            ? `${contact.headlineFa || 'تماس با ما'} | ${brandName}`
+            : `${contact.headlineEn || 'Contact Us'} | ${brandName}`
+        }
         description={
           isFa
-            ? 'اطلاعات تماس رسمی، نشانی دفتر گالری، تلفن‌های مشاوره مجموعه‌داران و فرم ارتباط مستقیم با تیم کیوریشن و همکاری هنرمندان dotVisionX.'
-            : 'Official dotVisionX Art Gallery contact details, desk hours, and direct curatorial inquiry form.'
+            ? (contact.subtitleFa || '').slice(0, 160) ||
+              `اطلاعات تماس رسمی، نشانی دفتر، تلفن‌های مشاوره و فرم ارتباط مستقیم با ${brandName}.`
+            : (contact.subtitleEn || '').slice(0, 160) ||
+              `Official ${brandName} contact details, desk hours, and direct curatorial inquiry form.`
         }
         keywords={
           isFa
-            ? ['تماس با گالری dotVisionX', 'پشتیبانی گالری هنر', 'همکاری هنرمندان dotVisionX']
-            : ['Contact dotVisionX', 'art gallery support', 'artist partnership']
+            ? [`تماس با ${brandName}`, 'پشتیبانی گالری هنر', 'همکاری هنرمندان']
+            : [`Contact ${brandName}`, 'art gallery support', 'artist partnership']
         }
         language={language}
         url={typeof window !== 'undefined' ? window.location.href : undefined}
@@ -135,20 +155,20 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
       />
 
       <header className={`sticky top-0 z-20 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-4 px-3.5 py-3.5 sm:px-8 sm:py-4">
           <a
             href="/"
             onClick={(e) => handleLinkClick('/', e)}
-            className="flex shrink-0 items-center gap-2.5 text-sm font-black"
+            className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-xs sm:text-sm font-black"
           >
             <img
-              src={dotVisionXLogo}
-              alt="لوگوی گالری هنر dotVisionX"
+              src={activeLogo}
+              alt={isFa ? `لوگوی ${brandName}` : `${brandName} Logo`}
               referrerPolicy="no-referrer"
-              className="h-10 w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
+              className="h-8 w-8 sm:h-10 sm:w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
             />
-            <span>
-              dotVisionX
+            <span className="truncate">
+              {wordmark}
             </span>
           </a>
 
@@ -181,15 +201,13 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
       <main className="mx-auto max-w-6xl px-5 pt-10 sm:px-8 sm:pt-14 space-y-10">
         <div className="max-w-2xl space-y-3">
           <p className="text-xs font-bold text-[#9C7A54]">
-            {isFa ? 'ارتباط مستقیم و مشاوره کیوریشن' : 'Direct Support & Curatorial Desk'}
+            {isFa ? contact.eyebrowFa : contact.eyebrowEn}
           </p>
           <h1 className="text-3xl sm:text-4xl font-black text-[#1C1B18]">
-            {isFa ? 'با گالری هنر dotVisionX در تماس باشید' : 'Get in Touch with dotVisionX'}
+            {isFa ? contact.headlineFa : contact.headlineEn}
           </h1>
-          <p className="text-sm leading-7 text-[#6E675F]">
-            {isFa
-              ? 'برای مشاوره انتخاب اثر، درخواست همکاری هنرمندان و نگارخانه‌ها یا پیگیری سفارش‌ها می‌توانید از راه‌های زیر یا فرم آنلاین با ما ارتباط بگیرید.'
-              : 'Reach out for curatorial guidance, artist onboarding, or collector assistance.'}
+          <p className="text-sm leading-7 text-[#6E675F] whitespace-pre-line">
+            {isFa ? contact.subtitleFa : contact.subtitleEn}
           </p>
         </div>
 
@@ -208,10 +226,8 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                   </div>
                   <div>
                     <p className="font-bold text-[#1C1B18]">{isFa ? 'نشانی دفتر مرکزی:' : 'Address:'}</p>
-                    <p className="mt-1 leading-6 text-[#6E675F]">
-                      {isFa
-                        ? 'پارک علم و فناوری البرز، ساختمان شهدای دانشگاهی، طبقه ۴، گالری dotVisionX'
-                        : 'Alborz Science & Technology Park, Shohada Bldg, 4th Floor, dotVisionX'}
+                    <p className="mt-1 leading-6 text-[#6E675F] whitespace-pre-line">
+                      {isFa ? contact.addressFa : contact.addressEn}
                     </p>
                   </div>
                 </div>
@@ -223,7 +239,7 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                   <div>
                     <p className="font-bold text-[#1C1B18]">{isFa ? 'تلفن‌های مشاوره و پشتیبانی:' : 'Phone Numbers:'}</p>
                     <p className="mt-1 font-mono text-[#6E675F] tabular-nums" dir="ltr">
-                      09120630266 · 09124991451
+                      {contact.phones}
                     </p>
                   </div>
                 </div>
@@ -234,13 +250,19 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                   </div>
                   <div>
                     <p className="font-bold text-[#1C1B18]">{isFa ? 'پست الکترونیک:' : 'Email:'}</p>
-                    <a
-                      href="mailto:neginpardisvira@gmail.com"
-                      className="mt-1 inline-block font-mono text-[#9C7A54] hover:underline"
-                      dir="ltr"
-                    >
-                      neginpardisvira@gmail.com
-                    </a>
+                    {isValidMailto ? (
+                      <a
+                        href={`mailto:${cleanEmail}`}
+                        className="mt-1 inline-block font-mono text-[#9C7A54] hover:underline"
+                        dir="ltr"
+                      >
+                        {cleanEmail}
+                      </a>
+                    ) : (
+                      <span className="mt-1 inline-block font-mono text-[#6E675F]" dir="ltr">
+                        {cleanEmail || '—'}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -251,9 +273,7 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                   <div>
                     <p className="font-bold text-[#1C1B18]">{isFa ? 'ساعات پاسخگویی:' : 'Support Hours:'}</p>
                     <p className="mt-1 leading-6 text-[#6E675F] tabular-nums">
-                      {isFa
-                        ? 'شنبه تا چهارشنبه ۹:۰۰ تا ۱۸:۰۰ · پنجشنبه ۹:۰۰ تا ۱۳:۰۰'
-                        : 'Sat – Wed 09:00–18:00 · Thu 09:00–13:00'}
+                      {isFa ? contact.hoursFa : contact.hoursEn}
                     </p>
                   </div>
                 </div>
@@ -365,10 +385,11 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                       <input
                         type="text"
                         required
+                        maxLength={INPUT_LIMITS.name}
                         value={formData.name}
-                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                        onChange={(e) => setFormData({ ...formData, name: sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.name }) })}
                         placeholder={isFa ? 'مثلاً آرش کریمی' : 'Full Name'}
-                        className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white"
+                        className="w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] focus:bg-white transition"
                       />
                     </label>
 
@@ -380,11 +401,12 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                         type="tel"
                         inputMode="tel"
                         required
+                        maxLength={INPUT_LIMITS.phone}
                         value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                        onChange={(e) => setFormData({ ...formData, phone: sanitizePhoneInput(e.target.value, INPUT_LIMITS.phone) })}
                         placeholder={isFa ? '0912...' : 'Phone Number'}
                         dir="ltr"
-                        className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white ${isFa ? 'text-right' : 'text-left'}`}
+                        className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] focus:bg-white transition ${isFa ? 'text-right' : 'text-left'}`}
                       />
                     </label>
                   </div>
@@ -395,11 +417,12 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                     </span>
                     <input
                       type="email"
+                      maxLength={INPUT_LIMITS.email}
                       value={formData.email}
-                      onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                      onChange={(e) => setFormData({ ...formData, email: sanitizeEmailInput(e.target.value, INPUT_LIMITS.email) })}
                       placeholder="name@example.com"
                       dir="ltr"
-                      className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white ${isFa ? 'text-right' : 'text-left'}`}
+                      className={`w-full min-h-11 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3.5 text-xs text-[#1C1B18] outline-none focus:border-[#9C7A54] focus:bg-white transition ${isFa ? 'text-right' : 'text-left'}`}
                     />
                   </label>
 
@@ -410,10 +433,11 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                     <textarea
                       required
                       rows={5}
+                      maxLength={INPUT_LIMITS.message}
                       value={formData.message}
-                      onChange={(e) => setFormData({ ...formData, message: e.target.value })}
+                      onChange={(e) => setFormData({ ...formData, message: sanitizeTextInput(e.target.value, { maxLength: INPUT_LIMITS.message, multiline: true }) })}
                       placeholder={isFa ? 'شرح موضوع، استعلام اثر یا درخواست عضویت هنرمند را بنویسید...' : 'Write your message...'}
-                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-3.5 text-xs leading-6 text-[#1C1B18] outline-none focus:border-[#2B2623] focus:bg-white resize-y"
+                      className="w-full rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] p-3.5 text-xs leading-6 text-[#1C1B18] outline-none focus:border-[#9C7A54] focus:bg-white transition resize-y"
                     />
                   </label>
 
@@ -458,7 +482,7 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
         </div>
 
         <footer className="mt-12 border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
+          <span className="font-bold text-[#1C1B18]">{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
           <nav className="flex flex-wrap items-center gap-5 font-bold">
             <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'قوانین و مقررات' : 'Terms'}

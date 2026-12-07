@@ -75,7 +75,7 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
 
   const handleCreateAiArticle = async (kwOverride?: string) => {
     const autoKw = [selectedCategory, focusedStoreName, matchingCatalogProducts[0]].filter(Boolean).join(' - ');
-    const targetKw = kwOverride || customKeyword.trim() || autoKw || 'شبیه‌ساز سه‌بعدی آثار هنری در فضا با واقعیت افزوده AR';
+    const targetKw = kwOverride || customKeyword.trim() || autoKw || 'شبیه‌ساز سه‌بعدی آثار هنری و مشاهده زنده در فضا';
     setIsGeneratingArticle(true);
     setGenerationStep(isFa ? '۱/۳: استخراج اسامی نگارخانه‌ها، دسته‌ها و آثار کاتالوگ...' : '1/3: Reading gallery, category & artwork catalog context...');
 
@@ -698,9 +698,9 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
                       {[
                         ...(activeStoreNames[0] && categories[0] ? [`معرفی آثار ${categories[0].nameFa} نگارخانه ${activeStoreNames[0]}`] : []),
                         ...(matchingCatalogProducts[0] ? [`معرفی و نمایش در فضای ${matchingCatalogProducts[0]}`] : []),
-                        ...(categories[1] ? [`راهنمای انتخاب و چیدمان ${categories[1].nameFa} با واقعیت افزوده`] : []),
+                        ...(categories[1] ? [`راهنمای انتخاب و چیدمان ${categories[1].nameFa} با پیش‌نمایش زنده در محیط`] : []),
                         'پیش‌نمایش آنلاین آثار هنری در فضا',
-                        'راهنمای کیوریشن دیوارنگاره و آثار مدرن AR',
+                        'راهنمای کیوریشن دیوارنگاره و آثار مدرن',
                       ].slice(0, 5).map((presetKw, i) => (
                         <button
                           key={i}

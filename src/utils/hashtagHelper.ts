@@ -12,6 +12,54 @@ export interface HashtagOption {
   fa: string;
 }
 
+export interface CuratedHashtagGroups {
+  movements: HashtagOption[];
+  tools: HashtagOption[];
+  categorySpecific: HashtagOption[];
+}
+
+/**
+ * Curated artistic movements & schools (مکاتب هنری)
+ */
+export const ART_MOVEMENT_HASHTAGS: HashtagOption[] = [
+  { fa: 'رئالیسم', en: 'Realism' },
+  { fa: 'امپرسیونیسم', en: 'Impressionism' },
+  { fa: 'پست_امپرسیونیسم', en: 'PostImpressionism' },
+  { fa: 'اکسپرسیونیسم', en: 'Expressionism' },
+  { fa: 'کوبیسم', en: 'Cubism' },
+  { fa: 'سوررئالیسم', en: 'Surrealism' },
+  { fa: 'انتزاعی', en: 'Abstract' },
+  { fa: 'باروک', en: 'Baroque' },
+  { fa: 'رنسانس', en: 'Renaissance' },
+  { fa: 'نگارگری_ایرانی', en: 'PersianMiniature' },
+  { fa: 'هنر_معاصر', en: 'ContemporaryArt' },
+  { fa: 'مینیمالیسم', en: 'Minimalism' },
+  { fa: 'تومپ_لوی', en: 'TrompeLOeil' },
+];
+
+/**
+ * Curated artistic mediums, tools & execution techniques (ابزار و متریال خلق اثر)
+ */
+export const ART_TOOL_HASHTAGS: HashtagOption[] = [
+  { fa: 'رنگ_روغن', en: 'OilPaint' },
+  { fa: 'اکریلیک', en: 'Acrylic' },
+  { fa: 'آبرنگ', en: 'Watercolor' },
+  { fa: 'گواش', en: 'Gouache' },
+  { fa: 'پاستل', en: 'Pastel' },
+  { fa: 'مدادرنگی', en: 'ColoredPencil' },
+  { fa: 'ذغال', en: 'Charcoal' },
+  { fa: 'مرکب', en: 'Ink' },
+  { fa: 'کاردک', en: 'PaletteKnife' },
+  { fa: 'قلم‌مو', en: 'Brushwork' },
+  { fa: 'تکنیک_ترکیبی', en: 'MixedMedia' },
+  { fa: 'کلاژ', en: 'Collage' },
+  { fa: 'چاپ_دستی', en: 'Printmaking' },
+  { fa: 'هنر_دیجیتال', en: 'DigitalArt' },
+  { fa: 'تراش_سنگ', en: 'StoneCarving' },
+  { fa: 'ریخته‌گری_برنز', en: 'BronzeCasting' },
+  { fa: 'بوم', en: 'Canvas' },
+];
+
 /**
  * Returns compatible material options based on the selected product category.
  * Uses dynamic admin-configured category materials when defined, falling back to base engine defaults.
@@ -34,8 +82,9 @@ export function getMaterialsForCategory(
       ];
     case 'table-rug':
       return [
-        { value: 'carpet', labelFa: 'الیاف و بافت', labelEn: 'Fiber & Weave' },
-        { value: 'silk', labelFa: 'ابریشم خالص دوشس', labelEn: 'Pure Duchess Silk' },
+        { value: 'canvas', labelFa: 'بوم و رنگ روغن / اکریلیک', labelEn: 'Canvas & Paint' },
+        { value: 'silk', labelFa: 'ابریشم و تاروپود هنری', labelEn: 'Silk & Fine Thread' },
+        { value: 'carpet', labelFa: 'الیاف طبیعی و ابریشم', labelEn: 'Natural Fiber & Silk' },
       ];
     case 'sculpture':
       return [
@@ -46,118 +95,98 @@ export function getMaterialsForCategory(
         { value: 'mixed-media', labelFa: 'میکسدمدیا و فلز', labelEn: 'Mixed Media & Metal' },
       ];
     default:
-      return [{ value: 'carpet', labelFa: 'بافت و متریال هنری', labelEn: 'Artistic Medium' }];
+      return [{ value: 'canvas', labelFa: 'بوم و متریال هنری', labelEn: 'Artistic Medium' }];
   }
 }
 
 /**
- * Generates predefined hashtags tailored to the active category (dynamic admin hashtags first)
- * and material selection.
+ * Groups default curated hashtags cleanly into Art Movements, Creation Tools/Mediums,
+ * and category-specific tags (prioritizing Admin category tags when customized).
+ */
+export function getCuratedHashtagGroups(
+  category: ProductType,
+  material: string,
+  categories?: CategoryDefinition[]
+): CuratedHashtagGroups {
+  const base = resolveBaseType(category, categories);
+  const def = categories ? resolveCategoryDef(category, categories) : undefined;
+
+  const toolSubset =
+    base === 'sculpture'
+      ? ART_TOOL_HASHTAGS.filter((t) =>
+          ['BronzeCasting', 'StoneCarving', 'MixedMedia', 'Collage', 'PaletteKnife'].includes(t.en)
+        )
+      : base === 'rug'
+      ? ART_TOOL_HASHTAGS.filter((t) =>
+          ['Pastel', 'Acrylic', 'MixedMedia', 'Charcoal', 'Brushwork'].includes(t.en)
+        )
+      : ART_TOOL_HASHTAGS.filter(
+          (t) => !['BronzeCasting', 'StoneCarving'].includes(t.en)
+        );
+
+  const categorySpecific: HashtagOption[] = [];
+  if (def && Array.isArray(def.hashtags) && def.hashtags.length > 0) {
+    categorySpecific.push(...def.hashtags);
+  } else if (base === 'sculpture') {
+    categorySpecific.push(
+      { fa: 'مجسمه', en: 'sculpture' },
+      { fa: 'آثار_حجمی', en: '3d_art' },
+      { fa: 'تندیس_معاصر', en: 'ContemporarySculpture' }
+    );
+  } else if (base === 'rug') {
+    categorySpecific.push(
+      { fa: 'هنر_کف', en: 'FloorArt' },
+      { fa: 'هنر_خیابانی', en: 'StreetArt' },
+      { fa: 'اثر_دست‌ساز', en: 'HandmadeArt' }
+    );
+  } else {
+    categorySpecific.push(
+      { fa: 'هنر_دیواری', en: 'WallArt' },
+      { fa: 'تابلوی_نقاشی', en: 'Painting' },
+      { fa: 'پرتره', en: 'Portrait' },
+      { fa: 'طرح_منظره', en: 'Landscape' }
+    );
+  }
+
+  if (material === 'bronze') {
+    categorySpecific.push({ fa: 'پتینه_برنز', en: 'BronzePatina' });
+  } else if (material === 'silk') {
+    categorySpecific.push({ fa: 'ظرافت_ابریشم', en: 'SilkDetail' });
+  }
+
+  const dedup = (items: HashtagOption[]) => {
+    const seen = new Set<string>();
+    return items.filter((item) => {
+      const key = (item.fa || item.en).toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  return {
+    movements: ART_MOVEMENT_HASHTAGS,
+    tools: toolSubset,
+    categorySpecific: dedup(categorySpecific),
+  };
+}
+
+/**
+ * Returns flattened predefined hashtags combining category-specific tags, art movements,
+ * and artistic tools/mediums (no duplicate labels).
  */
 export function getPredefinedTags(
   category: ProductType,
   material: string,
   categories?: CategoryDefinition[]
 ): HashtagOption[] {
-  const def = categories ? resolveCategoryDef(category, categories) : undefined;
-  if (def && Array.isArray(def.hashtags) && def.hashtags.length > 0) {
-    const seenCustom = new Set<string>();
-    return def.hashtags.filter(tag => {
-      const key = `${tag.en}|${tag.fa}`;
-      if (seenCustom.has(key) || (!tag.en && !tag.fa)) return false;
-      seenCustom.add(key);
-      return true;
-    });
-  }
-
-  const base = resolveBaseType(category, categories);
-  const commonTags: HashtagOption[] = [
-    { en: 'modern', fa: 'مدرن' },
-    { en: 'classic', fa: 'کلاسیک' },
-    { en: 'traditional', fa: 'سنتی' },
-    { en: 'minimal', fa: 'مینیمال' },
-    { en: 'luxury', fa: 'کلکسیونی' },
-    { en: 'premium', fa: 'نفیس' },
-    { en: 'design', fa: 'چیدمان_هنری' },
-    { en: 'handcrafted', fa: 'هنر_دست' },
-  ];
-
-  let specificTags: HashtagOption[] = [];
-
-  if (base === 'rug') {
-    specificTags = [
-      { en: 'handwoven', fa: 'دست‌ساز' },
-      { en: 'persian_art', fa: 'هنر_ایرانی' },
-      { en: 'floor_art', fa: 'هنر_کف' },
-      { en: 'handmade_art', fa: 'اثر_دست‌ساز' },
-      { en: 'original_art', fa: 'اثر_اصیل' },
-      { en: 'antique_look', fa: 'الهام_تاریخی' },
-      { en: 'oriental_decor', fa: 'هنر_شرقی' },
-      { en: 'collectible_art', fa: 'اثر_کلکسیونی' },
-    ];
-    if (material === 'silk') {
-      specificTags.push(
-        { en: 'pure_silk', fa: 'ابریشم_طبیعی' },
-        { en: 'silk_art', fa: 'اثر_ابریشمی' },
-        { en: 'high_detail', fa: 'جزئیات_ظریف' },
-        { en: 'museum_grade', fa: 'سطح_موزه‌ای' },
-        { en: 'collector_edition', fa: 'نسخه_کلکسیونی' }
-      );
-    } else {
-      specificTags.push(
-        { en: 'wool_art', fa: 'بافت_پشمی' },
-        { en: 'tribal_pattern', fa: 'نقش_بومی' },
-        { en: 'authentic_weaving', fa: 'بافت_اصیل' }
-      );
-    }
-  } else if (base === 'table-rug') {
-    specificTags = [
-      { en: 'artwork', fa: 'اثر_هنری' },
-      { en: 'wall_art', fa: 'هنر_دیواری' },
-      { en: 'gallery_frame', fa: 'قاب_گالری' },
-      { en: 'miniature_art', fa: 'نگارگری' },
-      { en: 'persian_miniature', fa: 'نگارگری_ایرانی' },
-      { en: 'masterpiece', fa: 'شاهکار_گالری' },
-      { en: 'scenery_art', fa: 'طرح_منظره' },
-    ];
-    if (material === 'silk') {
-      specificTags.push(
-        { en: 'silk_wall_art', fa: 'اثر_دیواری_ابریشمی' },
-        { en: 'shimmering_threads', fa: 'تاروپود_درخشان' },
-        { en: 'museum_quality', fa: 'کیفیت_موزه‌ای' }
-      );
-    } else {
-      specificTags.push(
-        { en: 'canvas_wall_art', fa: 'تابلوی_هنری' },
-        { en: 'traditional_frame', fa: 'قاب_سنتی' }
-      );
-    }
-  } else if (base === 'sculpture') {
-    specificTags = [
-      { en: 'sculpture', fa: 'مجسمه' },
-      { en: '3d_art', fa: 'آثار_حجمی' },
-      { en: 'ar_sculpture', fa: 'واقعیت_افزوده' },
-      { en: 'contemporary_sculpture', fa: 'تندیس_معاصر' },
-      { en: 'collectible_sculpture', fa: 'مجسمه_کلکسیونی' },
-    ];
-    if (material === 'bronze') {
-      specificTags.push(
-        { en: 'bronze_sculpture', fa: 'مجسمه_برنزی' },
-        { en: 'patina_finish', fa: 'پتینه_برنز' }
-      );
-    } else if (material === 'stone') {
-      specificTags.push(
-        { en: 'stone_carving', fa: 'سنگ_تراشیده' },
-        { en: 'travertine_art', fa: 'سنگ_طبیعی' }
-      );
-    }
-  }
-
-  const combined = [...commonTags, ...specificTags];
+  const groups = getCuratedHashtagGroups(category, material, categories);
+  const combined = [...groups.movements, ...groups.tools, ...groups.categorySpecific];
   const seen = new Set<string>();
-  return combined.filter(item => {
-    if (seen.has(item.en)) return false;
-    seen.add(item.en);
+  return combined.filter((item) => {
+    const key = `${item.fa}|${item.en}`.toLowerCase();
+    if (seen.has(key) || (!item.en && !item.fa)) return false;
+    seen.add(key);
     return true;
   });
 }

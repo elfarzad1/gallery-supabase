@@ -18,6 +18,7 @@ import { Language } from '../types';
 import { useAuth } from '../contexts/AuthContext';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
+import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
@@ -31,7 +32,12 @@ interface AboutPageProps {
 export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPageProps) {
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible();
-  const { allUserProfiles, allProducts, activeCategories } = useAuth();
+  const { allUserProfiles, allProducts, activeCategories, siteSettings } = useAuth();
+  const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
+  const about = siteSettings.about;
+  const brand = siteSettings.brand;
+  const brandName = isFa ? brand.nameFa : brand.nameEn;
+  const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
 
   const stats = useMemo(() => {
     const activeSellers = allUserProfiles.filter(
@@ -59,16 +65,22 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
   return (
     <div dir={isFa ? 'rtl' : 'ltr'} className="min-h-screen bg-[#F7F4EE] text-[#1C1B18] pb-28">
       <SEO
-        title={isFa ? 'درباره گالری هنر dotVisionX | استودیو سه‌بعدی و واقعیت افزوده' : 'About dotVisionX Art Gallery | 3D & AR Exhibition Studio'}
+        title={
+          isFa
+            ? `${about.headlineFa || 'درباره ما'} | ${brandName}`
+            : `${about.headlineEn || 'About Us'} | ${brandName}`
+        }
         description={
           isFa
-            ? 'آشنایی با گالری هنر و نگارخانه آنلاین dotVisionX؛ نمایشگاه آثار هنری، تابلوفرش‌ها و دیوارنگاره‌ها با پیش‌نمایش سه‌بعدی و واقعیت افزوده (AR) در فضای واقعی.'
-            : 'Discover dotVisionX Art Gallery — interactive 3D and Mobile Augmented Reality exhibition platform for artworks, tapestries, and curated surface art.'
+            ? (about.storyFa || '').slice(0, 160) ||
+              `آشنایی با ${brandName}؛ نمایشگاه آثار هنری با پیش‌نمایش سه‌بعدی و مشاهده زنده در فضای واقعی.`
+            : (about.storyEn || '').slice(0, 160) ||
+              `Discover ${brandName} — interactive 3D and Mobile live space exhibition studio.`
         }
         keywords={
           isFa
-            ? ['درباره گالری dotVisionX', 'گالری هنر آنلاین', 'واقعیت افزوده آثار هنری', 'همکاری با هنرمندان']
-            : ['About dotVisionX Gallery', '3D art gallery', 'AR artwork visualizer', 'artist ateliers']
+            ? [`درباره ${brandName}`, 'گالری هنر آنلاین', 'مشاهده زنده آثار هنری', 'همکاری با هنرمندان']
+            : [`About ${brandName}`, '3D art gallery', 'live artwork visualizer', 'artist ateliers']
         }
         language={language}
         url={typeof window !== 'undefined' ? window.location.href : undefined}
@@ -80,20 +92,20 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
 
       {/* Sticky Editorial Header */}
       <header className={`sticky top-0 z-20 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 sm:gap-4 px-3.5 py-3.5 sm:px-8 sm:py-4">
           <a
             href="/"
             onClick={(e) => handleLinkClick('/', e)}
-            className="flex shrink-0 items-center gap-2.5 text-sm font-black"
+            className="flex min-w-0 items-center gap-2 sm:gap-2.5 text-xs sm:text-sm font-black"
           >
             <img
-              src={dotVisionXLogo}
-              alt="لوگوی گالری هنر dotVisionX"
+              src={activeLogo}
+              alt={isFa ? `لوگوی ${brandName}` : `${brandName} Logo`}
               referrerPolicy="no-referrer"
-              className="h-10 w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
+              className="h-8 w-8 sm:h-10 sm:w-10 rounded-full object-cover border border-[#E2DBD0] shrink-0"
             />
-            <span>
-              dotVisionX
+            <span className="truncate">
+              {wordmark}
             </span>
           </a>
 
@@ -129,17 +141,13 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
           <div className="max-w-3xl space-y-5">
             <p className="text-xs font-bold tracking-wide text-[#9C7A54] flex items-center gap-2">
               <Sparkles size={15} />
-              <span>{isFa ? 'بیانیه و داستان گالری هنر dotVisionX' : 'The Story of dotVisionX Art Gallery'}</span>
+              <span>{isFa ? about.eyebrowFa : about.eyebrowEn}</span>
             </p>
             <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-black leading-[1.4] text-[#1C1B18]">
-              {isFa
-                ? 'کشف و تجربه اصیل آثار هنری در فضای واقعی شما، پیش از انتخاب نهایی.'
-                : 'Experience curated artworks in your real space with confidence before collecting.'}
+              {isFa ? about.headlineFa : about.headlineEn}
             </h1>
-            <p className="text-sm sm:text-base leading-8 text-[#6E675F]">
-              {isFa
-                ? 'گالری هنر dotVisionX با هدف از میان برداشتن فاصله میان نمایشگاه‌های آنلاین و فضای زندگی شما شکل گرفته است. ما با ترکیب استودیوی نمایش سه‌بعدی تحت وب و واقعیت افزوده (AR) بدون نیاز به نصب اپلیکیشن، امکان مشاهده دقیق آثار هنری، تابلوها، هنرهای بافت‌محور و سطوح هنری را با مقیاس واقعی روی دیوار یا کف فضای شما فراهم کرده‌ایم.'
-                : 'dotVisionX bridges the gap between online exhibitions and your real living space using browser-based 3D curation and instant mobile AR with physical centimeter accuracy.'}
+            <p className="text-sm sm:text-base leading-8 text-[#6E675F] whitespace-pre-line">
+              {isFa ? about.storyFa : about.storyEn}
             </p>
           </div>
 
@@ -163,7 +171,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
             </div>
             <div>
               <dt className="text-xs font-bold text-[#6E675F]">
-                {isFa ? 'بخش‌های نمایشگاهی و موتورهای AR' : 'Curated AR Wings'}
+                {isFa ? 'بخش‌های نمایشگاهی و موتورهای نمایش در فضا' : 'Curated Exhibition Wings'}
               </dt>
               <dd className="mt-2 text-3xl font-black text-[#1C1B18]">
                 {stats.categoriesCount.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
@@ -176,55 +184,36 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
         <section className="space-y-5">
           <div>
             <p className="text-xs font-bold text-[#9C7A54]">
-              {isFa ? 'ظرفیت‌های استودیو نمایش گالری' : 'Studio & Exhibition Capabilities'}
+              {isFa ? about.capabilitiesEyebrowFa : about.capabilitiesEyebrowEn}
             </p>
             <h2 className="mt-2 text-2xl font-black text-[#1C1B18]">
-              {isFa ? 'چرا مجموعه‌داران و هنرمندان dotVisionX را برمی‌گزینند؟' : 'Why Collectors & Artists Choose dotVisionX'}
+              {isFa ? about.capabilitiesTitleFa : about.capabilitiesTitleEn}
             </h2>
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            <article className="rounded-[22px] border border-[#E2DBD0] bg-white p-6 space-y-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFEAE0] text-[#2B2623]">
-                <Layers size={21} />
-              </div>
-              <h3 className="text-base font-black text-[#1C1B18]">
-                {isFa ? 'دقت ابعادی و تناسب فضایی' : 'Centimeter Physical Precision'}
-              </h3>
-              <p className="text-xs leading-7 text-[#6E675F]">
-                {isFa
-                  ? 'بررسی دقیق ابعاد واقعی اثر به سانتی‌متر، جزئیات بافت، قاب‌بندی و جلوه رنگ‌ها در نورپردازی روز، غروب و شب موزه.'
-                  : 'True centimeter scaling, texture fidelity, and real-time day, dusk, and evening gallery lighting simulation.'}
-              </p>
-            </article>
-
-            <article className="rounded-[22px] border border-[#E2DBD0] bg-white p-6 space-y-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFE5D8] text-[#7D5F3E]">
-                <Eye size={21} />
-              </div>
-              <h3 className="text-base font-black text-[#1C1B18]">
-                {isFa ? 'واقعیت افزوده مستقیم روی دیوار و فضا (AR)' : 'Instant Browser Augmented Reality'}
-              </h3>
-              <p className="text-xs leading-7 text-[#6E675F]">
-                {isFa
-                  ? 'بدون نصب هیچ نرم‌افزار جانبی، دوربین گوشی را بگشایید و اثر هنری مورد علاقه خود را مستقیماً روی دیوار یا کف فضای خود ببینید.'
-                  : 'Launch your phone camera straight from the browser to project artworks and textured pieces onto your real walls and floors.'}
-              </p>
-            </article>
-
-            <article className="rounded-[22px] border border-[#E2DBD0] bg-white p-6 space-y-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EFE5D8] text-[#9C7A54]">
-                <ShieldCheck size={21} />
-              </div>
-              <h3 className="text-base font-black text-[#1C1B18]">
-                {isFa ? 'نگارخانه‌های تاییدشده و کیوریشن اختصاصی' : 'Verified Artist Ateliers'}
-              </h3>
-              <p className="text-xs leading-7 text-[#6E675F]">
-                {isFa
-                  ? 'هر هنرمند و نگارخانه دارای صفحه اختصاصی، کالکشن‌های موضوعی، شناسنامه اثر و بازبینی کیوریشن پیش از نمایش عمومی است.'
-                  : 'Artists and galleries receive dedicated spaces, curated collections, provenance records, and quality-reviewed exhibitions.'}
-              </p>
-            </article>
+            {about.capabilities.map((card, idx) => {
+              const Icon = idx === 0 ? Layers : idx === 1 ? Eye : ShieldCheck;
+              const iconBoxClass =
+                idx === 0
+                  ? 'bg-[#EFEAE0] text-[#2B2623]'
+                  : idx === 1
+                  ? 'bg-[#EFE5D8] text-[#7D5F3E]'
+                  : 'bg-[#EFE5D8] text-[#9C7A54]';
+              return (
+                <article key={idx} className="rounded-[22px] border border-[#E2DBD0] bg-white p-6 space-y-3">
+                  <div className={`flex h-11 w-11 items-center justify-center rounded-xl ${iconBoxClass}`}>
+                    <Icon size={21} />
+                  </div>
+                  <h3 className="text-base font-black text-[#1C1B18]">
+                    {isFa ? card.titleFa : card.titleEn}
+                  </h3>
+                  <p className="text-xs leading-7 text-[#6E675F] whitespace-pre-line">
+                    {isFa ? card.descriptionFa : card.descriptionEn}
+                  </p>
+                </article>
+              );
+            })}
           </div>
         </section>
 
@@ -232,14 +221,10 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
         <section className="rounded-[24px] border border-[#E2DBD0] bg-[#EFEAE0] p-7 sm:p-9 grid grid-cols-1 gap-8 lg:grid-cols-12 items-center">
           <div className="lg:col-span-8 space-y-3">
             <h2 className="text-xl sm:text-2xl font-black text-[#1C1B18]">
-              {isFa
-                ? 'آماده افتتاح صفحه اختصاصی آتلیه یا نگارخانه خود هستید؟'
-                : 'Ready to launch your artist atelier on dotVisionX?'}
+              {isFa ? about.partnerTitleFa : about.partnerTitleEn}
             </h2>
-            <p className="text-xs sm:text-sm leading-7 text-[#6E675F]">
-              {isFa
-                ? 'هنرمندان، گالری‌داران و خالقان آثار تجسمی و دست‌باف می‌توانند آثار خود را با ابزارهای مقایسه آتلیه‌ای، پیش‌نمایش در فضاهای چیدمان‌شده و شناسنامه کامل در اختیار مجموعه‌داران سراسر کشور قرار دهند.'
-                : 'Artists and galleries can exhibit curated works with interactive atelier comparisons, room previews, and live analytics.'}
+            <p className="text-xs sm:text-sm leading-7 text-[#6E675F] whitespace-pre-line">
+              {isFa ? about.partnerDescFa : about.partnerDescEn}
             </p>
           </div>
 
@@ -312,7 +297,7 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
         </section>
 
         <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
+          <span className="font-bold text-[#1C1B18]">{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
           <nav className="flex flex-wrap items-center gap-5 font-bold">
             <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
               {isFa ? 'قوانین و مقررات' : 'Terms'}

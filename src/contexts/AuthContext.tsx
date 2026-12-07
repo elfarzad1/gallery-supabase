@@ -10,7 +10,14 @@ import {
   CategoryFilterKey,
   StoreCollection,
   HeroSlide,
+  SiteSettings,
 } from '../types/database';
+import {
+  DEFAULT_SITE_SETTINGS,
+  mergeSiteSettings,
+  sanitizeSafeAssetUrl,
+  sanitizeSiteSettings,
+} from '../utils/siteSettings';
 import { localAuthMode, localAuthRequest } from '../lib/localAuth';
 import { BUILTIN_MATERIALS } from '../data';
 import { generateAutoTags } from '../utils/aiTagging';
@@ -64,6 +71,10 @@ interface AuthContextType {
   createHeroSlide: (input: Omit<HeroSlide, 'id' | 'createdAt'> & { id?: string }) => Promise<HeroSlide>;
   updateHeroSlide: (id: string, updates: Partial<HeroSlide>) => Promise<void>;
   deleteHeroSlide: (id: string) => Promise<void>;
+  siteSettings: SiteSettings;
+  siteSettingsLoading: boolean;
+  updateSiteSettings: (next: SiteSettings) => Promise<SiteSettings>;
+  resetSiteSettings: () => Promise<SiteSettings>;
   brandFilter: string | null;
   clearBrandFilter: () => void;
   selectBrand: (brandName: string) => void;
@@ -160,16 +171,16 @@ interface AuthContextType {
 export const INITIAL_MAGAZINE_ARTICLES: MagazineArticle[] = [
   {
     id: 'art-1',
-    titleFa: 'راهنمای کامل پیش‌نمایش آثار هنری روی دیوار و کف با واقعیت افزوده (AR)',
-    titleEn: 'Complete Guide to Artworks & Wall Pieces in AR',
+    titleFa: 'راهنمای کامل پیش‌نمایش آثار هنری روی دیوار و کف در فضای واقعی',
+    titleEn: 'Complete Guide to Artworks & Wall Pieces in Space View',
     slug: 'guide-artwork-spatial-ar',
     categoryFa: 'کیوریشن و چیدمان هنر',
     readTimeFa: '۵ دقیقه مطالعه',
-    targetKeywords: ['واقعیت افزوده هنر', 'پیش‌نمایش تابلو روی دیوار', 'مقیاس واقعی اثر هنری', 'گالری آنلاین dotVisionX'],
+    targetKeywords: ['پیش‌نمایش تابلو روی دیوار', 'مقیاس واقعی اثر هنری', 'مشاهده زنده در فضا', 'گالری آنلاین dotVisionX'],
     seoScore: 99,
     estimatedMonthlyTraffic: 4200,
     summaryFa: 'چگونه پیش از انتخاب اثر هنری یا دیوارکوب، ابعاد دقیق، نورپردازی و بافت آن را با دوربین موبایل در فضای خودتان ببینید؟',
-    contentFa: `انتخاب یک اثر هنری برای فضای زندگی یا کار نیازمند دیدن تناسب ابعاد، رنگ و نور در محیط واقعی است. با فناوری واقعیت افزوده (AR) و استودیوی سه‌بعدی dotVisionX، بدون حدس زدن نتیجه می‌توانید اثر را در فضای خود تجربه کنید.\n\n### ۱. سنجش دقیق ابعاد با مقیاس سانتی‌متری\nاستودیوی نمایش dotVisionX به شما اجازه می‌دهد ابعاد فیزیکی هر تابلو یا اثر بافت‌دار را با دقت میلی‌متری در فضا بسنجید.\n\n### ۲. آزمایش نور گالری در روز، غروب و شب\nیکی از قابلیت‌های منحصربه‌فرد dotVisionX، تغییر نورپردازی نمایشگاهی از روشنایی روز به غروب و شب است تا بازتاب رنگ‌دانه‌ها و بافت اثر به‌درستی دیده شود.\n\n### ۳. پیش‌نمایش زنده با دوربین موبایل\nبا انتخاب گزینه نمایش در فضا (AR)، می‌توانید اثر مورد نظر را مستقیماً روی دیوار یا کف محیط خود قرار داده و تصویر نهایی را با دوستان یا معماران به اشتراک بگذارید.`,
+    contentFa: `انتخاب یک اثر هنری برای فضای زندگی یا کار نیازمند دیدن تناسب ابعاد، رنگ و نور در محیط واقعی است. با فناوری مشاهده زنده در محیط و استودیوی سه‌بعدی dotVisionX، بدون حدس زدن نتیجه می‌توانید اثر را در فضای خود تجربه کنید.\n\n### ۱. سنجش دقیق ابعاد با مقیاس سانتی‌متری\nاستودیوی نمایش dotVisionX به شما اجازه می‌دهد ابعاد فیزیکی هر تابلو یا اثر بافت‌دار را با دقت میلی‌متری در فضا بسنجید.\n\n### ۲. آزمایش نور گالری در روز، غروب و شب\nیکی از قابلیت‌های منحصربه‌فرد dotVisionX، تغییر نورپردازی نمایشگاهی از روشنایی روز به غروب و شب است تا بازتاب رنگ‌دانه‌ها و بافت اثر به‌درستی دیده شود.\n\n### ۳. پیش‌نمایش زنده با دوربین موبایل\nبا انتخاب گزینه مشاهده زنده در محیط، می‌توانید اثر مورد نظر را مستقیماً روی دیوار یا کف محیط خود قرار داده و تصویر نهایی را با دوستان یا معماران به اشتراک بگذارید.`,
     author: 'تیم تحریریه گالری dotVisionX',
     publishedAt: '۱۴۰۳/۰۵/۱۵',
     coverImage: 'https://images.unsplash.com/photo-1577720643272-265f09367456?q=80&w=1200&auto=format&fit=crop',
@@ -472,6 +483,7 @@ const mapDbToHeroSlide = (data: any): HeroSlide => ({
   label: data.label || '',
   title: String(data.title || ''),
   description: data.description || '',
+  showCta: data.show_cta !== false,
   actionLabel: String(data.action_label || 'مشاهده'),
   targetType:
     data.target_type === 'studio' ||
@@ -494,6 +506,7 @@ const mapHeroSlideToDb = (slide: Partial<HeroSlide>): any => {
   if (slide.label !== undefined) data.label = slide.label;
   if (slide.title !== undefined) data.title = slide.title;
   if (slide.description !== undefined) data.description = slide.description;
+  if (slide.showCta !== undefined) data.show_cta = slide.showCta !== false;
   if (slide.actionLabel !== undefined) data.action_label = slide.actionLabel;
   if (slide.targetType !== undefined) data.target_type = slide.targetType;
   if (slide.targetValue !== undefined) data.target_value = slide.targetValue;
@@ -847,6 +860,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [storeCollections, setStoreCollections] = useState<StoreCollection[]>([]);
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
   const [heroSlidesLoading, setHeroSlidesLoading] = useState<boolean>(localAuthMode);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [siteSettingsLoading, setSiteSettingsLoading] = useState<boolean>(localAuthMode);
   const activeHeroSlides = useMemo(
     () => filterActiveHeroSlides(heroSlides),
     [heroSlides]
@@ -1174,6 +1189,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 if (Array.isArray(bootData.slides)) {
                   setHeroSlides(bootData.slides.map(mapDbToHeroSlide));
                 }
+                if (bootData.siteSettings) {
+                  setSiteSettings(mergeSiteSettings(bootData.siteSettings));
+                }
+                setSiteSettingsLoading(false);
                 setHeroSlidesLoading(false);
                 const mappedProducts = bootData.products.map(mapDbToProductItem);
                 productScopeRef.current = resolvedProfile?.role === 'admin' ? 'admin' : resolvedProfile?.role === 'seller' ? `seller:${resolvedProfile.uid}` : 'public';
@@ -1188,7 +1207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           if (!bootstrapped) {
-            const [sessionRes, categoriesRes, collectionsRes, slidesRes, sellersRes, productsRes] = await Promise.allSettled([
+            const [sessionRes, categoriesRes, collectionsRes, slidesRes, sellersRes, productsRes, siteSettingsRes] = await Promise.allSettled([
               localAuthRequest('session'),
               localCategoryRequest(),
               localCatalogRequest('collections'),
@@ -1199,6 +1218,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               localCatalogRequest('sellers'),
               fetch('/api/local-catalog/products', { credentials: 'same-origin' }).then(async (response) => {
                 if (!response.ok) throw new Error('Products unavailable');
+                return response.json();
+              }),
+              fetch('/api/site-settings').then(async (response) => {
+                if (!response.ok) throw new Error('Site settings unavailable');
                 return response.json();
               }),
             ]);
@@ -1226,6 +1249,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             } else {
               showAppToast({ type: 'error', title: 'خطا در اتصال', message: 'دریافت اسلایدها از پایگاه داده ناموفق بود.' });
             }
+            if (siteSettingsRes.status === 'fulfilled' && siteSettingsRes.value?.settings) {
+              setSiteSettings(mergeSiteSettings(siteSettingsRes.value.settings));
+            }
+            setSiteSettingsLoading(false);
             setHeroSlidesLoading(false);
 
             let mappedProducts: ProductItem[] = [];
@@ -1245,6 +1272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch (err: any) {
           console.error('[AuthContext] localAuth session init failed:', err);
           setHeroSlidesLoading(false);
+          setSiteSettingsLoading(false);
           setServerStatus('offline');
           setUser(null);
           const detail = err?.message ? ` (${err.message})` : '';
@@ -1332,9 +1360,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             setHeroSlides(parsedSlides.filter(s => !String(s.id || '').startsWith('slide-default-')));
           }
         }
+        const savedSiteSettings = await secureGetItem<SiteSettings | null>('npv_site_settings', null);
+        if (savedSiteSettings) {
+          setSiteSettings(mergeSiteSettings(savedSiteSettings));
+        }
       } catch {
         // ignore local category/collection/hero storage read errors
       }
+      setSiteSettingsLoading(false);
 
       await loadAllUserProfiles(true, previewProducts);
     };
@@ -2532,11 +2565,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // DELETE/REJECT PRODUCT
   const deleteProduct = async (productId: string) => {
     if (localAuthMode) await localCatalogRequest(`products/${encodeURIComponent(productId)}`, 'DELETE');
-    const productToDelete = rawProducts.find(p => p.id === productId || p.pId === productId);
+    const productToDelete = rawProducts.find(p => p.id === productId);
     const targetImageUrl = productToDelete?.imageUrl;
     const targetGlbUrl = productToDelete?.glbFileUrl;
 
-    const updated = rawProducts.filter(p => p.id !== productId && p.pId !== productId);
+    const updated = rawProducts.filter(p => p.id !== productId);
     setRawProducts(updated);
     if (!localAuthMode) {
       safeLocalStorageSet('npv_demo_products', JSON.stringify(updated));
@@ -2599,7 +2632,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // UPDATE EXISTING PRODUCT
   const updateProduct = async (productId: string, updates: Partial<ProductItem>) => {
     let finalUpdates = { ...updates };
-    const existingProduct = rawProducts.find(p => p.id === productId || p.pId === productId);
+    const existingProduct = rawProducts.find(p => p.id === productId);
     if (finalUpdates.titleFa !== undefined) finalUpdates.titleFa = finalUpdates.titleFa.trim();
     if (finalUpdates.titleEn !== undefined) finalUpdates.titleEn = finalUpdates.titleEn.trim();
     if (existingProduct && (finalUpdates.titleFa !== undefined || finalUpdates.titleEn !== undefined)) {
@@ -2775,7 +2808,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deleteImageFromStorage(existingProduct.glbFileUrl).catch(() => {});
     }
 
-    const updated = rawProducts.map(p => (p.pId === productId || p.id === productId ? (syncedProduct || { ...p, ...finalUpdates }) : p));
+    const updated = rawProducts.map(p => (p.id === productId ? (syncedProduct || { ...p, ...finalUpdates }) : p));
     setRawProducts(updated);
     if (!localAuthMode) {
       safeLocalStorageSet('npv_demo_products', JSON.stringify(updated));
@@ -2828,6 +2861,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       label: input.label?.trim() || '',
       title: input.title.trim(),
       description: input.description?.trim() || '',
+      showCta: input.showCta !== false,
       actionLabel: input.actionLabel?.trim() || 'مشاهده',
       targetType: input.targetType || 'category',
       targetValue: input.targetValue?.trim() || 'categories',
@@ -2943,6 +2977,66 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       targetId: id,
       targetType: 'hero_slide',
     });
+  };
+
+  // SITE SETTINGS & CMS CRUD (Admin only)
+  const updateSiteSettings = async (next: SiteSettings): Promise<SiteSettings> => {
+    if (user?.role !== 'admin') {
+      throw new Error('فقط مدیر کل مجاز به ویرایش لوگو و صفحات سایت است.');
+    }
+    const rawLogo = next?.brand?.logoUrl;
+    if (typeof rawLogo === 'string' && rawLogo.trim() && !sanitizeSafeAssetUrl(rawLogo)) {
+      throw new Error('آدرس لوگو نامعتبر است. فقط تصویر آپلودشده یا لینک HTTPS مجاز است.');
+    }
+    const sanitized: SiteSettings = {
+      ...sanitizeSiteSettings(next),
+      updatedAt: Date.now(),
+    };
+
+    if (localAuthMode) {
+      const response = await fetch('/api/site-settings', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sanitized),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'ذخیره تنظیمات سایت ناموفق بود.');
+      }
+      const saved = mergeSiteSettings(payload.settings || sanitized);
+      setSiteSettings(saved);
+      return saved;
+    }
+
+    setSiteSettings(sanitized);
+    await secureSetItem('npv_site_settings', sanitized, 'persistent');
+    return sanitized;
+  };
+
+  const resetSiteSettings = async (): Promise<SiteSettings> => {
+    if (user?.role !== 'admin') {
+      throw new Error('فقط مدیر کل مجاز به بازگردانی تنظیمات سایت است.');
+    }
+
+    if (localAuthMode) {
+      const response = await fetch('/api/site-settings/reset', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload?.error || 'بازگردانی تنظیمات سایت ناموفق بود.');
+      }
+      const resetValue = mergeSiteSettings(payload.settings || null);
+      setSiteSettings(resetValue);
+      return resetValue;
+    }
+
+    const resetValue = mergeSiteSettings(null);
+    setSiteSettings(resetValue);
+    await secureSetItem('npv_site_settings', resetValue, 'persistent');
+    return resetValue;
   };
 
   // TRACK USER INTERESTS
@@ -3062,6 +3156,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createHeroSlide,
       updateHeroSlide,
       deleteHeroSlide,
+      siteSettings,
+      siteSettingsLoading,
+      updateSiteSettings,
+      resetSiteSettings,
       brandFilter,
       clearBrandFilter,
       selectBrand,

@@ -57,3 +57,60 @@
 .npv-dialog [class~="text-rose-200"] {
   color: #9E3333;
 }
+
+/* Unified focus & active box states across all forms and search bars */
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]),
+  textarea,
+  select
+) {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+:where(
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus-visible,
+  textarea:focus,
+  textarea:focus-visible,
+  select:focus,
+  select:focus-visible
+) {
+  outline: none !important;
+  border-color: #9C7A54 !important;
+  box-shadow: 0 0 0 3px rgba(156, 122, 84, 0.18) !important;
+}
+
+.npv-field-box {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.npv-field-box:focus-within {
+  border-color: #9C7A54 !important;
+  box-shadow: 0 0 0 3px rgba(156, 122, 84, 0.18) !important;
+}
+
+/* Reset inner outline inside search boxes that already draw the outer .npv-field-box frame */
+.npv-field-box input:focus,
+.npv-field-box input:focus-visible {
+  box-shadow: none !important;
+}
+
+@keyframes npvCtaGlowPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(156, 122, 84, 0.55), 0 4px 16px rgba(156, 122, 84, 0.42);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(156, 122, 84, 0), 0 6px 24px rgba(196, 164, 124, 0.72);
+  }
+}
+
+.npv-glow-cta {
+  animation: npvCtaGlowPulse 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .npv-glow-cta {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(156, 122, 84, 0.45), 0 4px 16px rgba(156, 122, 84, 0.35);
+  }
+}

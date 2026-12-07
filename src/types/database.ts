@@ -127,6 +127,7 @@ export interface HeroSlide {
   label?: string;
   title: string;
   description?: string;
+  showCta?: boolean;
   actionLabel: string;
   targetType: HeroSlideTargetType;
   targetValue: string;
@@ -238,6 +239,7 @@ export interface ChatMessage {
   broadcastTitle?: string;
   productRef?: {
     id: string;
+    slug?: string;
     title: string;
     sellerName?: string;
     sellerId?: string;
@@ -408,3 +410,89 @@ export interface ProductQuestion {
   createdAt: number;
   answeredAt?: number | null;
 }
+
+export interface SiteBrandSettings {
+  logoUrl: string;
+  nameFa: string;
+  nameEn: string;
+  wordmarkPrimary: string;
+  wordmarkAccent: string;
+  taglineFa: string;
+  taglineEn: string;
+  footerCaptionFa: string;
+  footerCaptionEn: string;
+}
+
+export interface AboutCapabilityCard {
+  titleFa: string;
+  titleEn: string;
+  descriptionFa: string;
+  descriptionEn: string;
+}
+
+export interface AboutPageSettings {
+  eyebrowFa: string;
+  eyebrowEn: string;
+  headlineFa: string;
+  headlineEn: string;
+  storyFa: string;
+  storyEn: string;
+  capabilitiesEyebrowFa: string;
+  capabilitiesEyebrowEn: string;
+  capabilitiesTitleFa: string;
+  capabilitiesTitleEn: string;
+  capabilities: AboutCapabilityCard[];
+  partnerTitleFa: string;
+  partnerTitleEn: string;
+  partnerDescFa: string;
+  partnerDescEn: string;
+}
+
+export interface ContactPageSettings {
+  eyebrowFa: string;
+  eyebrowEn: string;
+  headlineFa: string;
+  headlineEn: string;
+  subtitleFa: string;
+  subtitleEn: string;
+  addressFa: string;
+  addressEn: string;
+  phones: string;
+  email: string;
+  hoursFa: string;
+  hoursEn: string;
+}
+
+export interface LegalSection {
+  titleFa: string;
+  titleEn: string;
+  paragraphsFa: string[];
+  paragraphsEn: string[];
+}
+
+export interface LegalPageCopy {
+  eyebrowFa: string;
+  eyebrowEn: string;
+  titleFa: string;
+  titleEn: string;
+  summaryFa: string;
+  summaryEn: string;
+  updatedFa: string;
+  updatedEn: string;
+  sections: LegalSection[];
+}
+
+export interface LegalPagesSettings {
+  terms: LegalPageCopy;
+  privacy: LegalPageCopy;
+  'return-policy': LegalPageCopy;
+}
+
+export interface SiteSettings {
+  brand: SiteBrandSettings;
+  about: AboutPageSettings;
+  contact: ContactPageSettings;
+  legal: LegalPagesSettings;
+  updatedAt?: number;
+}
+

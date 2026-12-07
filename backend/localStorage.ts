@@ -544,7 +544,7 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
     try {
       const url = `/media/${owner}/${file}`;
       const used = await pool.query(
-        "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 LIMIT 1",
+        "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.site_settings WHERE settings->'brand'->>'logoUrl' = $1 LIMIT 1",
         [url]
       );
       if (used.rowCount) return res.status(409).json({ error: 'Asset is still in use.' });

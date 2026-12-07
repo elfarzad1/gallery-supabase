@@ -83,6 +83,17 @@ import {
   type SitemapArticleInput,
 } from "./backend/seoSsr";
 import type { CategoryDefinition, ProductItem, UserProfile } from "./src/types/database";
+import {
+  mergeSiteSettings,
+  sanitizeSafeAssetUrl,
+  sanitizeSiteSettings,
+} from "./src/utils/siteSettings";
+import { registerSiteSettingsRoutes } from "./backend/siteSettingsRoutes";
+import {
+  ensureVisitorLogsTable,
+  queryVisitorAnalytics,
+  recordVisitorLog,
+} from "./backend/visitorAnalytics";
 
 if (fs.existsSync(path.join(process.cwd(), ".env.local"))) {
   dotenv.config({ path: path.join(process.cwd(), ".env.local") });
@@ -698,6 +709,11 @@ function appendServerLog(
     keyPrefix: "client-errors",
     message: "تعداد گزارش‌های خطای کلاینت بیش از حد مجاز است.",
   });
+  const visitorAnalyticsLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 90,
+    keyPrefix: "visitor-analytics",
+  });
 
   // 4) SSRF Validation Helpers (Blocks loopback, private RFC1918, CGNAT, link-local / cloud metadata)
   class SsrfBlockedError extends Error {
@@ -1148,20 +1164,21 @@ function appendServerLog(
         localPool.query('SELECT * FROM public.store_collections ORDER BY sort_order, id'),
         localPool.query('SELECT * FROM public.hero_slides ORDER BY sort_order, created_at'),
         localPool.query("SELECT uid, display_name, display_name_en, role, allow_direct_chat, company_logo, company_slogan, company_description, location, COALESCE(store_sort_order, 1000) AS store_sort_order, created_at FROM public.users WHERE role = 'seller' AND NOT is_suspended ORDER BY COALESCE(store_sort_order, 1000) ASC, created_at ASC"),
+        localPool.query("SELECT settings, updated_at FROM public.site_settings WHERE id = 'default' LIMIT 1").catch(() => ({ rows: [] as any[] })),
       ] as const;
 
       let userRow: any = null;
       let hasPassword = false;
-      let catRes, colRes, slidesRes, sellersRes, prodRes;
+      let catRes, colRes, slidesRes, sellersRes, siteSettingsRes, prodRes;
 
       if (!token) {
-        [catRes, colRes, slidesRes, sellersRes, prodRes] = await Promise.all([
+        [catRes, colRes, slidesRes, sellersRes, siteSettingsRes, prodRes] = await Promise.all([
           ...queriesBase,
           localPool.query('SELECT * FROM public.products WHERE approved = true ORDER BY created_at DESC'),
         ]);
       } else {
         const sessionPromise = resolveLocalSession(localPool, token);
-        [userRow, catRes, colRes, slidesRes, sellersRes] = await Promise.all([
+        [userRow, catRes, colRes, slidesRes, sellersRes, siteSettingsRes] = await Promise.all([
           sessionPromise,
           ...queriesBase,
         ]);
@@ -1173,6 +1190,16 @@ function appendServerLog(
         const passwordPromise = userRow ? hasLocalPassword(localPool, userRow.uid) : Promise.resolve(false);
         [hasPassword, prodRes] = await Promise.all([passwordPromise, productQueryPromise]);
       }
+
+      const rawSiteRow = siteSettingsRes?.rows?.[0];
+      const mergedSiteSettings = mergeSiteSettings(
+        rawSiteRow
+          ? {
+              ...(rawSiteRow.settings || {}),
+              updatedAt: Number(rawSiteRow.updated_at || Date.now()),
+            }
+          : undefined
+      );
 
       res.vary('Cookie');
       res.setHeader(
@@ -1190,6 +1217,7 @@ function appendServerLog(
         slides: slidesRes.rows,
         sellers: sellersRes.rows,
         products: prodRes.rows,
+        siteSettings: mergedSiteSettings,
       });
     } catch (err: any) {
       logger.error('bootstrap.failed', 'Failed serving bootstrap payload', err);
@@ -1540,7 +1568,7 @@ function appendServerLog(
       if (localPool) {
         try {
           const used = await localPool.query(
-            "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 LIMIT 1",
+            "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.site_settings WHERE settings->'brand'->>'logoUrl' = $1 LIMIT 1",
             [targetUrl]
           );
           if (used.rowCount) {
@@ -1886,13 +1914,46 @@ function appendServerLog(
     app.put('/api/local-hero/:id', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
       const slide = req.body || {};
-      if (!/^[a-zA-Z0-9_-]{1,100}$/.test(req.params.id) || typeof slide.title !== 'string' || !slide.title.trim() || slide.title.length > 200 || typeof slide.image_url !== 'string' || !slide.image_url.trim() || slide.image_url.length > 2000 || /^(data|blob|javascript):/i.test(slide.image_url) || !['category', 'studio', 'premade-decor', 'url'].includes(slide.target_type) || !Number.isSafeInteger(slide.sort_order)) return res.status(400).json({ error: 'Invalid slide.' });
+      const showCta = slide.show_cta !== false;
+      const targetVal = String(slide.target_value || '').trim();
+      if (
+        !/^[a-zA-Z0-9_-]{1,100}$/.test(req.params.id) ||
+        typeof slide.title !== 'string' ||
+        !slide.title.trim() ||
+        slide.title.length > 200 ||
+        typeof slide.image_url !== 'string' ||
+        !slide.image_url.trim() ||
+        slide.image_url.length > 2000 ||
+        /^(data|blob|javascript|vbscript):/i.test(slide.image_url) ||
+        !['category', 'studio', 'premade-decor', 'url'].includes(slide.target_type) ||
+        (slide.target_type === 'url' && /^(javascript|data|blob|vbscript):/i.test(targetVal)) ||
+        !Number.isSafeInteger(slide.sort_order)
+      ) {
+        return res.status(400).json({ error: 'Invalid slide.' });
+      }
       try {
         if (!localPool) throw new Error('Database unavailable');
-        const result = await localPool.query(`INSERT INTO public.hero_slides (id,label,title,description,action_label,target_type,target_value,image_url,overlay_enabled,overlay_color,sort_order,is_active,created_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
-          ON CONFLICT (id) DO UPDATE SET label=EXCLUDED.label,title=EXCLUDED.title,description=EXCLUDED.description,action_label=EXCLUDED.action_label,target_type=EXCLUDED.target_type,target_value=EXCLUDED.target_value,image_url=EXCLUDED.image_url,overlay_enabled=EXCLUDED.overlay_enabled,overlay_color=EXCLUDED.overlay_color,sort_order=EXCLUDED.sort_order,is_active=EXCLUDED.is_active RETURNING *`,
-          [req.params.id, String(slide.label || '').slice(0, 200), slide.title.trim(), String(slide.description || '').slice(0, 2000), String(slide.action_label || '').slice(0, 200), slide.target_type, String(slide.target_value || '').slice(0, 2000), slide.image_url, slide.overlay_enabled !== false, String(slide.overlay_color || '#14271e').slice(0, 30), slide.sort_order, slide.is_active !== false, Number.isSafeInteger(slide.created_at) ? slide.created_at : Date.now()]);
+        const result = await localPool.query(
+          `INSERT INTO public.hero_slides (id,label,title,description,show_cta,action_label,target_type,target_value,image_url,overlay_enabled,overlay_color,sort_order,is_active,created_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+           ON CONFLICT (id) DO UPDATE SET label=EXCLUDED.label,title=EXCLUDED.title,description=EXCLUDED.description,show_cta=EXCLUDED.show_cta,action_label=EXCLUDED.action_label,target_type=EXCLUDED.target_type,target_value=EXCLUDED.target_value,image_url=EXCLUDED.image_url,overlay_enabled=EXCLUDED.overlay_enabled,overlay_color=EXCLUDED.overlay_color,sort_order=EXCLUDED.sort_order,is_active=EXCLUDED.is_active RETURNING *`,
+          [
+            req.params.id,
+            String(slide.label || '').slice(0, 200),
+            slide.title.trim(),
+            String(slide.description || '').slice(0, 2000),
+            showCta,
+            String(slide.action_label || '').slice(0, 200),
+            slide.target_type,
+            targetVal.slice(0, 2000),
+            slide.image_url,
+            slide.overlay_enabled !== false,
+            String(slide.overlay_color || '#14271e').slice(0, 30),
+            slide.sort_order,
+            slide.is_active !== false,
+            Number.isSafeInteger(slide.created_at) ? slide.created_at : Date.now(),
+          ]
+        );
         return res.json({ slide: result.rows[0] });
       } catch (err) {
         logger.error("hero.save_failed", "Failed saving hero slide", err, { slideId: req.params.id });
@@ -1909,6 +1970,11 @@ function appendServerLog(
         logger.error("hero.delete_failed", "Failed deleting hero slide", err, { slideId: req.params.id });
         return res.status(503).json({ error: 'Hero slide could not be deleted.' });
       }
+    });
+    registerSiteSettingsRoutes(app, {
+      localPool,
+      requireAdmin,
+      appendServerLog,
     });
     app.get('/api/local-contact', async (req, res) => {
       if (!await requireAdmin(req, res)) return;
@@ -4213,9 +4279,11 @@ function appendServerLog(
     articles: any[];
     seoOverrides: SeoOverrideRecord[];
     reviewStatsByProduct: Map<string, ReviewStatsSummary>;
+    siteSettings?: ReturnType<typeof mergeSiteSettings>;
   }> {
     const seoOverrides = await listSeoOverrides().catch(() => []);
     const reviewStatsByProduct = new Map<string, ReviewStatsSummary>();
+    const defaultSiteSettings = mergeSiteSettings(null);
 
     if (!localAuthEnabled || !localPool) {
       return {
@@ -4226,9 +4294,9 @@ function appendServerLog(
             nameFa: "هنر کف و بافت",
             nameEn: "Floor Art",
             baseType: "rug",
-            filters: [],
+            filtersConfig: [],
             hashtags: [],
-            materials: [],
+            materialsConfig: [],
             sortOrder: 1,
             isActive: true,
             createdAt: 0,
@@ -4239,9 +4307,9 @@ function appendServerLog(
             nameFa: "آثار دیواری و قاب‌شده",
             nameEn: "Wall Art",
             baseType: "table-rug",
-            filters: [],
+            filtersConfig: [],
             hashtags: [],
-            materials: [],
+            materialsConfig: [],
             sortOrder: 2,
             isActive: true,
             createdAt: 0,
@@ -4252,9 +4320,9 @@ function appendServerLog(
             nameFa: "مجسمه و آثار حجمی",
             nameEn: "Sculpture & 3D Works",
             baseType: "sculpture",
-            filters: [],
+            filtersConfig: [],
             hashtags: [],
-            materials: [],
+            materialsConfig: [],
             sortOrder: 3,
             isActive: true,
             createdAt: 0,
@@ -4265,11 +4333,12 @@ function appendServerLog(
         articles: magazineArticlesDb,
         seoOverrides,
         reviewStatsByProduct,
+        siteSettings: defaultSiteSettings,
       };
     }
 
     try {
-      const [catRes, sellerRes, prodRes, artRes, revRes] = await Promise.all([
+      const [catRes, sellerRes, prodRes, artRes, revRes, settingsRes] = await Promise.all([
         localPool.query(
           `SELECT id, slug, name_fa, name_en, description_fa, description_en, base_type, cover_image, is_active, price_inquiry_only, sort_order, created_at
            FROM public.categories
@@ -4300,7 +4369,15 @@ function appendServerLog(
              ORDER BY created_at DESC`
           )
           .catch(() => ({ rows: [] as any[] })),
+        localPool
+          .query("SELECT settings, updated_at FROM public.site_settings WHERE id = 'default' LIMIT 1")
+          .catch(() => ({ rows: [] as any[] })),
       ]);
+
+      const settingsRow = settingsRes.rows?.[0];
+      const siteSettings = mergeSiteSettings(
+        settingsRow ? { ...(settingsRow.settings || {}), updatedAt: Number(settingsRow.updated_at || Date.now()) } : undefined
+      );
 
       const categories: CategoryDefinition[] = catRes.rows.map((r: any) => ({
         id: String(r.id || r.slug || ""),
@@ -4311,9 +4388,9 @@ function appendServerLog(
         descriptionEn: r.description_en ? String(r.description_en) : undefined,
         baseType: (r.base_type || "rug") as CategoryDefinition["baseType"],
         coverImage: r.cover_image ? String(r.cover_image) : undefined,
-        filters: [],
+        filtersConfig: [],
         hashtags: [],
-        materials: [],
+        materialsConfig: [],
         sortOrder: Number(r.sort_order || 0),
         isActive: r.is_active !== false,
         priceInquiryOnly: Boolean(r.price_inquiry_only),
@@ -4396,10 +4473,10 @@ function appendServerLog(
         });
       }
 
-      return { categories, sellers, products, articles, seoOverrides, reviewStatsByProduct };
+      return { categories, sellers, products, articles, seoOverrides, reviewStatsByProduct, siteSettings };
     } catch (err) {
       logger.warn("seo.snapshot_db_fallback", "Falling back after SSR snapshot DB query warning", err);
-      return { categories: [], sellers: [], products: [], articles: magazineArticlesDb, seoOverrides, reviewStatsByProduct };
+      return { categories: [], sellers: [], products: [], articles: magazineArticlesDb, seoOverrides, reviewStatsByProduct, siteSettings: defaultSiteSettings };
     }
   }
 
@@ -4457,10 +4534,16 @@ function appendServerLog(
     const baseUrl = resolvePublicBaseUrl(req);
     const now = new Date().toUTCString();
     let feedArticles = magazineArticlesDb;
+    let rssBrandName = `گالری هنر ${SEO_SITE_NAME_FA}`;
     if (localAuthEnabled && localPool) {
       try {
-        const rows = await localPool.query("SELECT id, slug, title_fa, summary_fa, article_data FROM public.magazine_articles ORDER BY created_at DESC LIMIT 30");
-        feedArticles = rows.rows.map((row: any) => row.article_data || { id: row.id, slug: row.slug, titleFa: row.title_fa, summaryFa: row.summary_fa });
+        const [artRows, brandRows] = await Promise.all([
+          localPool.query("SELECT id, slug, title_fa, summary_fa, article_data FROM public.magazine_articles ORDER BY created_at DESC LIMIT 30"),
+          localPool.query("SELECT settings FROM public.site_settings WHERE id = 'default' LIMIT 1").catch(() => ({ rows: [] as any[] })),
+        ]);
+        feedArticles = artRows.rows.map((row: any) => row.article_data || { id: row.id, slug: row.slug, titleFa: row.title_fa, summaryFa: row.summary_fa });
+        const customBrand = mergeSiteSettings(brandRows.rows?.[0]?.settings).brand;
+        if (customBrand?.nameFa) rssBrandName = customBrand.nameFa;
       } catch (err) {
         logger.warn("seo.rss_db_fallback", "Falling back to cached articles for RSS feed after PostgreSQL read failure", err);
       }
@@ -4469,7 +4552,7 @@ function appendServerLog(
     const articleItems = feedArticles.slice(0, 30).map((art: any) => {
       const link = `${baseUrl}/blog/${encodeURIComponent(art.slug || art.id)}`;
       return ` <item>
-  <title>${escapeXml(art.titleFa || SEO_SITE_NAME_FA)}</title>
+  <title>${escapeXml(art.titleFa || rssBrandName)}</title>
   <description>${escapeXml(art.summaryFa || art.titleFa || "")}</description>
   <link>${escapeXml(link)}</link>
   <guid isPermaLink="true">${escapeXml(link)}</guid>
@@ -4480,14 +4563,14 @@ function appendServerLog(
     const xml = `<?xml version="1.0" encoding="UTF-8" ?>
 <rss version="2.0">
 <channel>
- <title>${escapeXml(`گالری هنر ${SEO_SITE_NAME_FA} | نمایش سه‌بعدی و واقعیت افزوده آثار هنری`)}</title>
- <description>جدیدترین آثار هنری، کالکشن‌های هنرمندان و پیش‌نمایش سه‌بعدی و واقعیت افزوده در گالری هنر dotVisionX</description>
+ <title>${escapeXml(`${rssBrandName} | نمایش سه‌بعدی و مشاهده زنده آثار هنری`)}</title>
+ <description>${escapeXml(`جدیدترین آثار هنری، کالکشن‌های هنرمندان و پیش‌نمایش سه‌بعدی و مشاهده زنده در محیط در ${rssBrandName}`)}</description>
  <link>${escapeXml(baseUrl)}</link>
  <lastBuildDate>${now}</lastBuildDate>
  <pubDate>${now}</pubDate>
  <ttl>1800</ttl>
  <item>
-  <title>${escapeXml(`استودیو نمایش سه‌بعدی و واقعیت افزوده آثار هنری ${SEO_SITE_NAME_FA}`)}</title>
+  <title>${escapeXml(`استودیو نمایش سه‌بعدی و مشاهده زنده در محیط ${rssBrandName}`)}</title>
   <description>پیش‌نمایش آنلاین و سه‌بعدی آثار هنری و دیوارکوب‌ها در فضای واقعی شما</description>
   <link>${escapeXml(baseUrl)}</link>
   <pubDate>${now}</pubDate>
@@ -4588,7 +4671,7 @@ ${articleItems.join("\n")}
         focusKeywords: Array.isArray(body.focusKeywords) ? body.focusKeywords : [],
         improvementNotesFa: Array.isArray(body.improvementNotesFa) ? body.improvementNotesFa : [],
         model: body.model || GEMINI_SEO_MODEL,
-        updatedBy: authCtx.uid || authCtx.email || "admin",
+        updatedBy: authCtx.authUser.uid || authCtx.authUser.email || "admin",
       });
       return res.json({ status: "success", entityKey: record.entityKey, override: record });
     } catch (err: any) {
@@ -5152,7 +5235,7 @@ ${articleItems.join("\n")}
           focusKeywords: Array.isArray(parsed.focusKeywords) ? parsed.focusKeywords : [],
           improvementNotesFa: Array.isArray(parsed.improvementNotesFa) ? parsed.improvementNotesFa : [],
           model: GEMINI_SEO_MODEL,
-          updatedBy: authCtx.uid || authCtx.email || "admin",
+          updatedBy: authCtx.authUser.uid || authCtx.authUser.email || "admin",
         });
       }
 
@@ -6592,6 +6675,7 @@ Return strictly JSON matching this structure:
     "coupon_redemptions",
     "interactions",
     "server_logs",
+    "site_settings",
   ] as const;
 
   const PUBLIC_TABLES_WHITELIST = new Set<string>(POSTGRES_EXPORT_TABLES);
@@ -6809,6 +6893,67 @@ Return strictly JSON matching this structure:
     }
   });
 
+  // ==========================================
+  // Visitor Behavioral Telemetry & Admin Analytics
+  // ==========================================
+  app.post("/api/analytics/visit", visitorAnalyticsLimiter, express.text({ type: "text/plain", limit: "16kb" }), async (req, res) => {
+    try {
+      let body: Record<string, any> = {};
+      if (typeof req.body === "string") {
+        try {
+          body = JSON.parse(req.body);
+        } catch {
+          body = {};
+        }
+      } else if (req.body && typeof req.body === "object") {
+        body = req.body as Record<string, any>;
+      }
+
+      const optAuth = await resolveOptionalAuthUser(req);
+      const authUser = optAuth.authUser;
+      const pool = localAuthEnabled && localPool ? localPool : null;
+
+      await recordVisitorLog(pool, {
+        visitId: body.visitId,
+        sessionId: body.sessionId,
+        userId: authUser?.uid || null,
+        userDisplayName: authUser?.displayName || authUser?.email || null,
+        role: authUser?.role || "guest",
+        userAgent: String(req.headers["user-agent"] || ""),
+        viewportWidth: body.viewportWidth,
+        path: body.path || "/",
+        productId: body.productId || null,
+        durationSec: body.durationSec,
+        referrer: body.referrer || req.headers.referer || null,
+      });
+
+      return res.status(204).end();
+    } catch (err: any) {
+      logger.warn("visitor_analytics.record_failed", "Failed recording visitor visit telemetry", err);
+      return res.status(204).end();
+    }
+  });
+
+  app.get("/api/admin/visitor-analytics", async (req, res) => {
+    try {
+      const authCtx = await requireAdmin(req, res);
+      if (!authCtx) return;
+
+      const pool = localAuthEnabled && localPool ? localPool : null;
+      const report = await queryVisitorAnalytics(pool, {
+        days: req.query.days,
+        role: req.query.role,
+        deviceType: req.query.deviceType,
+        limit: req.query.limit,
+      });
+
+      return res.json(report);
+    } catch (err: any) {
+      logger.error("visitor_analytics.query_failed", "Failed querying admin visitor analytics", err);
+      return res.status(500).json({ error: err?.message || "خطا در دریافت گزارش رفتار بازدیدکنندگان." });
+    }
+  });
+
   const centralErrorMiddleware: express.ErrorRequestHandler = (err, req, res, next) => {
     const requestId = (req as express.Request & { requestId?: string }).requestId || getCurrentRequestId();
     if (res.headersSent) {
@@ -6893,6 +7038,7 @@ Return strictly JSON matching this structure:
       articles: snapshot.articles,
       seoOverrides: snapshot.seoOverrides,
       reviewStatsByProduct: snapshot.reviewStatsByProduct,
+      siteSettings: snapshot.siteSettings,
     });
 
     const overridesByKey: Record<string, SeoOverrideRecord> = {};
@@ -7017,6 +7163,7 @@ Return strictly JSON matching this structure:
           ALTER TABLE IF EXISTS public.products ADD COLUMN IF NOT EXISTS size_variants jsonb NOT NULL DEFAULT '[]'::jsonb;
           ALTER TABLE IF EXISTS public.products ADD COLUMN IF NOT EXISTS glb_file_url text;
           ALTER TABLE IF EXISTS public.products ADD COLUMN IF NOT EXISTS glb_file_size_bytes bigint;
+          ALTER TABLE IF EXISTS public.hero_slides ADD COLUMN IF NOT EXISTS show_cta boolean NOT NULL DEFAULT true;
           ALTER TABLE IF EXISTS public.categories ADD COLUMN IF NOT EXISTS price_inquiry_only boolean DEFAULT false;
           ALTER TABLE IF EXISTS public.categories ADD COLUMN IF NOT EXISTS show_last_price_on_inquiry boolean DEFAULT false;
           ALTER TABLE IF EXISTS public.categories ADD COLUMN IF NOT EXISTS unit_label_fa text;
@@ -7139,10 +7286,31 @@ Return strictly JSON matching this structure:
             'Three-dimensional sculptures & spatial art with interactive GLB viewer and live AR.',
             'sculpture',
             '["color","material","price","collection","hashtags"]'::jsonb,
-            '[{"fa":"مجسمه","en":"sculpture"},{"fa":"آثار_حجمی","en":"3d_art"},{"fa":"واقعیت_افزوده","en":"ar_sculpture"}]'::jsonb,
-            '[{"value":"bronze","labelFa":"برنز","labelEn":"Bronze"},{"value":"stone","labelFa":"سنگ طبیعی","labelEn":"Natural Stone"},{"value":"ceramic","labelFa":"سرامیک و سفال","labelEn":"Ceramic"},{"value":"wood","labelFa":"چوب","labelEn":"Wood"},{"value":"mixed-media","labelFa":"میکسدمدیا","labelEn":"Mixed Media"}]'::jsonb,
+            '[{"fa":"مجسمه","en":"sculpture"},{"fa":"آثار_حجمی","en":"3d_art"},{"fa":"تندیس_معاصر","en":"ContemporarySculpture"},{"fa":"تراش_سنگ","en":"StoneCarving"},{"fa":"ریخته‌گری_برنز","en":"BronzeCasting"},{"fa":"هنر_معاصر","en":"ContemporaryArt"}]'::jsonb,
+            '[{"value":"bronze","labelFa":"برنز","labelEn":"Bronze"},{"value":"stone","labelFa":"سنگ طبیعی و تراورتن","labelEn":"Natural Stone & Travertine"},{"value":"ceramic","labelFa":"سرامیک و سفال هنری","labelEn":"Art Ceramic"},{"value":"wood","labelFa":"چوب دست‌تراش","labelEn":"Carved Wood"},{"value":"mixed-media","labelFa":"میکسدمدیا و فلز","labelEn":"Mixed Media & Metal"}]'::jsonb,
             3, true, false
           ) ON CONFLICT (id) DO UPDATE SET base_type = 'sculpture', is_active = true;
+          UPDATE public.categories
+          SET hashtags = '[{"fa":"هنر_کف","en":"FloorArt"},{"fa":"تومپ_لوی","en":"TrompeLOeil"},{"fa":"پاستل","en":"Pastel"},{"fa":"رئالیسم","en":"Realism"},{"fa":"هنر_معاصر","en":"ContemporaryArt"},{"fa":"اثر_دست‌ساز","en":"HandmadeArt"}]'::jsonb
+          WHERE id = 'rug'
+            AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(hashtags) el
+              WHERE el->>'en' IN ('TrompeLOeil', 'Pastel', 'Realism', 'Impressionism')
+            );
+          UPDATE public.categories
+          SET hashtags = '[{"fa":"امپرسیونیسم","en":"Impressionism"},{"fa":"پست_امپرسیونیسم","en":"PostImpressionism"},{"fa":"رئالیسم","en":"Realism"},{"fa":"کوبیسم","en":"Cubism"},{"fa":"سوررئالیسم","en":"Surrealism"},{"fa":"رنسانس","en":"Renaissance"},{"fa":"رنگ_روغن","en":"OilPaint"},{"fa":"اکریلیک","en":"Acrylic"},{"fa":"آبرنگ","en":"Watercolor"},{"fa":"کاردک","en":"PaletteKnife"},{"fa":"قلم‌مو","en":"Brushwork"}]'::jsonb
+          WHERE id = 'table-rug'
+            AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(hashtags) el
+              WHERE el->>'en' IN ('Impressionism', 'OilPaint', 'Surrealism', 'Renaissance')
+            );
+          UPDATE public.categories
+          SET hashtags = '[{"fa":"مجسمه","en":"sculpture"},{"fa":"آثار_حجمی","en":"3d_art"},{"fa":"تندیس_معاصر","en":"ContemporarySculpture"},{"fa":"تراش_سنگ","en":"StoneCarving"},{"fa":"ریخته‌گری_برنز","en":"BronzeCasting"},{"fa":"هنر_معاصر","en":"ContemporaryArt"}]'::jsonb
+          WHERE id = 'sculpture'
+            AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(hashtags) el
+              WHERE el->>'en' IN ('StoneCarving', 'BronzeCasting', 'ContemporarySculpture')
+            );
           CREATE TABLE IF NOT EXISTS public.seo_overrides (
             entity_key text PRIMARY KEY,
             entity_type text NOT NULL,
@@ -7171,7 +7339,34 @@ Return strictly JSON matching this structure:
             updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
           );
           INSERT INTO public.seo_settings (id, auto_schedule_daily) VALUES ('default', false) ON CONFLICT (id) DO NOTHING;
-        `).catch((err) => console.warn("[Schema Auto-Upgrade Warning]", err?.message));
+          CREATE TABLE IF NOT EXISTS public.site_settings (
+            id text PRIMARY KEY DEFAULT 'default',
+            settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+            updated_by text,
+            updated_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+          );
+          INSERT INTO public.site_settings (id, settings) VALUES ('default', '{}'::jsonb) ON CONFLICT (id) DO NOTHING;
+          CREATE TABLE IF NOT EXISTS public.visitor_logs (
+            id text PRIMARY KEY,
+            session_id text NOT NULL,
+            user_id text,
+            user_display_name text,
+            role text NOT NULL DEFAULT 'guest',
+            device_type text NOT NULL DEFAULT 'desktop',
+            os text NOT NULL DEFAULT 'Other',
+            browser text NOT NULL DEFAULT 'Other',
+            viewport_width integer,
+            path text NOT NULL,
+            product_id text,
+            duration_sec integer NOT NULL DEFAULT 0,
+            hour_of_day smallint NOT NULL DEFAULT 0,
+            referrer_host text,
+            created_at bigint NOT NULL DEFAULT (extract(epoch from now()) * 1000)::bigint
+          );
+          CREATE INDEX IF NOT EXISTS idx_visitor_logs_created_at ON public.visitor_logs(created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_visitor_logs_role_device ON public.visitor_logs(role, device_type, created_at DESC);
+          CREATE INDEX IF NOT EXISTS idx_visitor_logs_hour ON public.visitor_logs(hour_of_day, created_at DESC);
+        `).then(() => ensureVisitorLogsTable(localPool)).catch((err) => console.warn("[Schema Auto-Upgrade Warning]", err?.message));
       }
 
       const runChatExpiryPurge = async () => {
@@ -7185,7 +7380,7 @@ Return strictly JSON matching this structure:
           if (!resolvedFile.startsWith(uploadsRoot + path.sep)) return;
           if (localAuthEnabled && localPool) {
             const used = await localPool.query(
-              "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.chat_messages WHERE attachment_url = $1 LIMIT 1",
+              "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.chat_messages WHERE attachment_url = $1 UNION ALL SELECT 1 FROM public.site_settings WHERE settings->'brand'->>'logoUrl' = $1 LIMIT 1",
               [url]
             );
             if (used.rowCount && used.rowCount > 0) return;
