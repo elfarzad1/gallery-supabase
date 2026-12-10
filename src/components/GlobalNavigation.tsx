@@ -32,6 +32,7 @@ import { CategoryDefinition } from '../types/database';
 import { productPath, storePath } from '../utils/productPath';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
 import {
+  shouldHideDockMenuButton,
   subscribeMobileDockAction,
   subscribeProductStickyCta,
   type MobileDockAction,
@@ -276,6 +277,9 @@ export default function GlobalNavigation() {
     window.dispatchEvent(new Event('npv-open-chat'));
   };
 
+  const hideMenuInDock = shouldHideDockMenuButton(dockAction, stickyCta);
+  const isCompactDock = Boolean(dockAction && stickyCta);
+
   return (
     <div dir={isFa ? 'rtl' : 'ltr'}>
       <div
@@ -289,30 +293,35 @@ export default function GlobalNavigation() {
       >
         <div
           className={`mx-auto flex max-w-3xl items-center justify-center py-2 md:gap-2 md:px-3 md:py-2 ${
-            dockAction || stickyCta ? 'gap-1.5 px-2' : 'gap-2 sm:gap-3 px-2.5'
+            isCompactDock ? 'gap-1.5 px-2' : 'gap-2 sm:gap-3 px-2.5'
           }`}
         >
-          {/* First Button (Far Right in RTL): Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-expanded={menuOpen}
-            aria-label={isFa ? 'باز کردن منوی بخش‌های گالری و هنرمندان' : 'Open gallery navigation menu'}
-            className={`flex h-10 shrink-0 items-center justify-center rounded-full bg-[#2B2623] font-bold text-[#F7F4EE] shadow-sm transition hover:bg-[#171412] active:scale-95 cursor-pointer ${
-              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
-            }`}
-          >
-            <Menu size={15} className="shrink-0" />
-            <span className="inline whitespace-nowrap">{isFa ? 'منو' : 'Menu'}</span>
-          </button>
-
-          {/* Contextual Mobile AR / Camera Pill Action (hidden when sticky CTA takes focus) */}
-          {dockAction && !stickyCta && (
+          {/* Menu Toggle (hidden on Product Page so View in Space & Cart/Inquiry CTAs stay spacious and readable) */}
+          {!hideMenuInDock && (
             <button
               type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-expanded={menuOpen}
+              aria-label={isFa ? 'باز کردن منوی بخش‌های گالری و هنرمندان' : 'Open gallery navigation menu'}
+              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#2B2623] px-3.5 text-xs font-bold text-[#F7F4EE] shadow-sm transition hover:bg-[#171412] active:scale-95 cursor-pointer sm:px-4"
+            >
+              <Menu size={15} className="shrink-0" />
+              <span className="inline whitespace-nowrap">{isFa ? 'منو' : 'Menu'}</span>
+            </button>
+          )}
+
+          {/* Contextual Product Live Space View Button (persists down the entire product page) */}
+          {dockAction && (
+            <button
+              type="button"
+              data-testid="dock-ar-action"
               onClick={dockAction.onClick}
               disabled={dockAction.disabled || dockAction.loading}
-              className={`md:hidden flex h-10 min-w-0 shrink items-center gap-1 rounded-full px-2 text-[11px] font-black text-[#F7F4EE] shadow-sm transition active:scale-95 disabled:opacity-55 cursor-pointer ${
+              className={`flex h-10 shrink-0 items-center justify-center rounded-full font-black text-[#F7F4EE] shadow-sm transition active:scale-95 disabled:opacity-55 cursor-pointer ${
+                isCompactDock
+                  ? 'gap-1 px-2.5 text-[11px] sm:gap-1.5 sm:px-3.5 sm:text-xs'
+                  : 'gap-1.5 px-3 text-xs sm:px-4'
+              } ${
                 dockAction.loading
                   ? 'bg-[#2B2623]'
                   : 'bg-[#2B2623] hover:bg-[#171412] ring-1 ring-[#9C7A54]/60'
@@ -323,7 +332,7 @@ export default function GlobalNavigation() {
               ) : (
                 <Camera size={14} className="shrink-0 text-[#EFE5D8]" />
               )}
-              <span className="max-w-[78px] min-[390px]:max-w-[96px] truncate">{dockAction.label}</span>
+              <span className="whitespace-nowrap">{dockAction.label}</span>
             </button>
           )}
 
@@ -341,7 +350,9 @@ export default function GlobalNavigation() {
                 : 'Live Chat & Messages'
             }
             className={`relative flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
+              isCompactDock
+                ? 'gap-1 px-2 text-[11px] sm:gap-1.5 sm:px-3 sm:text-xs'
+                : 'gap-1.5 px-3.5 text-xs sm:px-4'
             }`}
           >
             <MessageSquare size={15} className="shrink-0 text-[#9C7A54]" />
@@ -364,7 +375,9 @@ export default function GlobalNavigation() {
               }
             }}
             className={`flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              dockAction || stickyCta ? 'gap-1 px-2.5 text-[11px] sm:px-3 sm:text-xs md:gap-1.5' : 'gap-1.5 px-3 text-xs sm:px-3.5'
+              isCompactDock
+                ? 'gap-1 px-2 text-[11px] sm:gap-1.5 sm:px-3 sm:text-xs'
+                : 'gap-1.5 px-3.5 text-xs sm:px-4'
             }`}
           >
             <UserRound size={15} className="shrink-0 text-[#2B2623]" />
@@ -373,14 +386,18 @@ export default function GlobalNavigation() {
             </span>
           </button>
 
-          {/* Far-Left Slot in RTL: Sticky Glowy Product CTA (when scrolled down past CTA) OR Route Name */}
-          {stickyCta ? (
+          {/* Sticky Glowy Product CTA (Cart or Price Inquiry when scrolled down past inline CTA) */}
+          {stickyCta && (
             <button
               type="button"
               data-testid="dock-sticky-cta"
               onClick={stickyCta.onClick}
               disabled={stickyCta.disabled || stickyCta.loading}
-              className={`flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 sm:px-4 text-[11px] sm:text-xs font-black text-white transition active:scale-95 cursor-pointer disabled:cursor-default ${
+              className={`flex h-10 shrink-0 items-center justify-center rounded-full text-white transition active:scale-95 cursor-pointer disabled:cursor-default ${
+                isCompactDock
+                  ? 'gap-1 px-2.5 text-[11px] sm:gap-1.5 sm:px-4 sm:text-xs font-black'
+                  : 'gap-1.5 px-3 sm:px-4 text-xs font-black'
+              } ${
                 stickyCta.sent || stickyCta.inCart
                   ? 'bg-[#2F684E] hover:bg-[#26543F] shadow-sm'
                   : 'bg-gradient-to-l from-[#9C7A54] via-[#B28C62] to-[#7D5F3E] hover:brightness-105 npv-glow-cta ring-1 ring-[#EFE5D8]/60'
@@ -397,18 +414,6 @@ export default function GlobalNavigation() {
               )}
               <span className="whitespace-nowrap">{stickyCta.label}</span>
             </button>
-          ) : (
-            <span
-              data-testid="dock-route-label"
-              className={`inline-flex h-10 shrink items-center truncate rounded-full bg-[#EFEAE0] font-bold text-[#6E675F] border border-[#E2DBD0] ${
-                dockAction
-                  ? 'max-w-[74px] min-[390px]:max-w-[92px] sm:max-w-[140px] md:max-w-[175px] px-2 sm:px-3 text-[10px] sm:text-[11px]'
-                  : 'max-w-[116px] sm:max-w-[160px] md:max-w-[180px] px-2.5 sm:px-3 text-[10px] sm:text-[11px]'
-              }`}
-              title={routeLabel}
-            >
-              <span className="truncate">{routeLabel}</span>
-            </span>
           )}
         </div>
       </div>

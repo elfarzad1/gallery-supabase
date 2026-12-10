@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -6,7 +6,6 @@ import {
   ArrowUp,
   Box,
   ImageOff,
-  Play,
   Search,
   SlidersHorizontal,
   Sparkles,
@@ -52,13 +51,9 @@ export default function SculptureShowcaseSection({
   const [query, setQuery] = useState('');
   const [selectedSellerId, setSelectedSellerId] = useState<string>('all');
   const [selectedSubCat, setSelectedSubCat] = useState<string>('all');
-  const [onlyWith3DModel, setOnlyWith3DModel] = useState<boolean>(false);
   const [sortMode, setSortMode] = useState<ArtworkSortMode>('newest');
   const [visibleCount, setVisibleCount] = useState<number>(initialBatchSize);
-  const [inspectedProductId, setInspectedProductId] = useState<string | null>(null);
-  const [isViewerLoading, setIsViewerLoading] = useState<boolean>(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
-  const stageRef = useRef<HTMLDivElement | null>(null);
 
   const allSculptures = useMemo(
     () => selectSculptureAnd3DArtworks(artworks, categories),
@@ -104,42 +99,16 @@ export default function SculptureShowcaseSection({
       .slice(0, 6);
   }, [allSculptures, isFa]);
 
-  const glbCount = useMemo(
-    () => allSculptures.filter((item) => Boolean(item.glbFileUrl)).length,
-    [allSculptures]
-  );
-
   const filteredSculptures = useMemo(
     () =>
       selectSculptureAnd3DArtworks(artworks, categories, {
         query,
         sellerId: selectedSellerId !== 'all' ? selectedSellerId : undefined,
         categorySlug: selectedSubCat !== 'all' ? selectedSubCat : undefined,
-        onlyWithGlb: onlyWith3DModel,
         sort: sortMode,
       }),
-    [artworks, categories, query, selectedSellerId, selectedSubCat, onlyWith3DModel, sortMode]
+    [artworks, categories, query, selectedSellerId, selectedSubCat, sortMode]
   );
-
-  const inspectedProduct = useMemo(
-    () => allSculptures.find((item) => item.id === inspectedProductId) || null,
-    [allSculptures, inspectedProductId]
-  );
-
-  // Load @google/model-viewer ONLY when user explicitly activates 360° 3D view on a card
-  useEffect(() => {
-    if (!inspectedProduct?.glbFileUrl) return;
-    let cancelled = false;
-    setIsViewerLoading(true);
-    import('@google/model-viewer')
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setIsViewerLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [inspectedProduct?.id, inspectedProduct?.glbFileUrl]);
 
   if (allSculptures.length === 0) return null;
 
@@ -148,21 +117,12 @@ export default function SculptureShowcaseSection({
   const hasActiveFilter =
     Boolean(query.trim()) ||
     selectedSellerId !== 'all' ||
-    selectedSubCat !== 'all' ||
-    onlyWith3DModel;
-
-  const handleOpen3DStage = (product: ProductItem) => {
-    setInspectedProductId((prev) => (prev === product.id ? null : product.id));
-    setTimeout(() => {
-      stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 60);
-  };
+    selectedSubCat !== 'all';
 
   const resetFilters = () => {
     setQuery('');
     setSelectedSellerId('all');
     setSelectedSubCat('all');
-    setOnlyWith3DModel(false);
     setVisibleCount(initialBatchSize);
   };
 
@@ -190,8 +150,8 @@ export default function SculptureShowcaseSection({
           </h2>
           <p className="mt-2.5 text-xs leading-6 text-[#6E675F] sm:text-sm sm:leading-7">
             {isFa
-              ? 'تمامی مجسمه‌ها و آثار حجمی سه‌بعدی در این بخش مجزا قرار دارند تا سرعت صفحه حفظ شود؛ با کلیک روی «نمای ۳۶۰°» هر اثر را زنده بچرخانید یا گزینه «مشاهده زنده در محیط» را بزنید.'
-              : 'All sculptural and volumetric 3D artworks are showcased here; rotate any piece live in 360° or launch Live View in Space.'}
+              ? 'تمامی مجسمه‌ها و آثار حجمی سه‌بعدی در این بخش مجزا قرار دارند؛ با زدن «مشاهده زنده در محیط» اثر را در فضای خود ببینید یا وارد صفحه محصول شوید.'
+              : 'All sculptural and volumetric 3D artworks are showcased here; launch Live View in Space or open any artwork page.'}
           </p>
         </div>
 
@@ -211,146 +171,6 @@ export default function SculptureShowcaseSection({
           </button>
         </div>
       </div>
-
-      {/* Expandable On-Demand 360° 3D Inspection Stage (Hidden on load -> Zero WebGL overhead) */}
-      {inspectedProduct && (
-        <div
-          ref={stageRef}
-          className="mb-8 overflow-hidden rounded-2xl border border-[#2B2623] bg-[#1C1B18] text-[#F7F4EE] shadow-xl"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#342F2A] px-4 py-3 sm:px-6">
-            <div className="min-w-0">
-              <p className="text-[11px] font-bold text-[#C4A47C]">
-                {inspectedProduct.sellerName || (isFa ? 'آتلیه همکار dotVisionX' : 'dotVisionX Partner Studio')}
-                {inspectedProduct.glbFileSizeBytes
-                  ? ` · ${isFa ? 'حجم مدل' : 'Size'} ${formatGlbSizeMb(inspectedProduct.glbFileSizeBytes)}`
-                  : ''}
-              </p>
-              <h3 className="truncate text-base font-black">
-                {isFa ? inspectedProduct.titleFa : inspectedProduct.titleEn || inspectedProduct.titleFa}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setInspectedProductId(null)}
-              aria-label={isFa ? 'بستن نمای سه‌بعدی' : 'Close 3D stage'}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#49423B] bg-[#2B2623] px-3 text-xs font-bold text-[#EFEAE0] hover:border-[#9C7A54] transition cursor-pointer"
-            >
-              <X size={14} aria-hidden="true" />
-              <span>{isFa ? 'بستن نمای ۳۶۰°' : 'Close 360°'}</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12">
-            <div className="relative flex h-[340px] sm:h-[400px] w-full items-center justify-center bg-[#221F1C] lg:col-span-8">
-              {inspectedProduct.glbFileUrl ? (
-                <>
-                  {React.createElement('model-viewer', {
-                    src: inspectedProduct.glbFileUrl,
-                    'ios-src': (inspectedProduct as { usdzFileUrl?: string }).usdzFileUrl || undefined,
-                    poster: inspectedProduct.imageUrl || undefined,
-                    alt: isFa ? inspectedProduct.titleFa : inspectedProduct.titleEn || inspectedProduct.titleFa,
-                    'camera-controls': true,
-                    'auto-rotate': true,
-                    ar: true,
-                    'ar-modes': 'webxr scene-viewer quick-look',
-                    'shadow-intensity': '1.1',
-                    style: { width: '100%', height: '100%', background: '#221F1C' },
-                  })}
-                  {isViewerLoading && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#181614]/75 text-xs font-bold text-[#F7F4EE]">
-                      {isFa ? 'در حال بارگذاری مدل سه‌بعدی تعاملی...' : 'Loading interactive 3D model...'}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center p-6 text-center">
-                  {inspectedProduct.imageUrl ? (
-                    <img
-                      src={inspectedProduct.imageUrl}
-                      alt={inspectedProduct.titleFa}
-                      referrerPolicy="no-referrer"
-                      className="max-h-64 max-w-full object-contain"
-                    />
-                  ) : (
-                    <Box size={44} className="text-[#C4A47C]" aria-hidden="true" />
-                  )}
-                  <p className="mt-3 text-xs text-[#D6CEC1]">
-                    {isFa
-                      ? 'پیش‌نمایش این مجسمه آماده بررسی در شناسنامه و فضای واقعی است.'
-                      : 'This sculpture preview is ready for live space visualization.'}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col justify-between gap-4 border-t border-[#342F2A] p-5 lg:col-span-4 lg:border-s lg:border-t-0">
-              <div className="space-y-3">
-                <p className="text-xs font-bold text-[#C4A47C]">
-                  {isFa ? 'مشخصات و توضیحات اثر' : 'Artwork Specs & Story'}
-                </p>
-                {resolveProductDescription(inspectedProduct, language) ? (
-                  <p className="text-xs leading-6 text-[#D6CEC1]">
-                    {resolveProductDescription(inspectedProduct, language)}
-                  </p>
-                ) : (
-                  <p className="text-xs leading-6 text-[#A8A096]">
-                    {isFa
-                      ? 'مدل سه‌بعدی آماده گردش ۳۶۰ درجه و چیدمان مقیاس واقعی در فضا.'
-                      : '360° rotatable sculpture model calibrated to physical scale.'}
-                  </p>
-                )}
-
-                <dl className="grid grid-cols-2 gap-2 border-t border-[#342F2A] pt-3 text-xs">
-                  {inspectedProduct.material && (
-                    <div>
-                      <dt className="text-[10px] text-[#A8A096]">{isFa ? 'متریال' : 'Medium'}</dt>
-                      <dd className="font-bold text-[#F7F4EE]">{inspectedProduct.material}</dd>
-                    </div>
-                  )}
-                  {inspectedProduct.width && inspectedProduct.height && (
-                    <div>
-                      <dt className="text-[10px] text-[#A8A096]">{isFa ? 'ابعاد' : 'Dimensions'}</dt>
-                      <dd dir="ltr" className={`font-bold text-[#F7F4EE] tabular-nums ${isFa ? 'text-right' : 'text-left'}`}>
-                        {inspectedProduct.width} × {inspectedProduct.height} cm
-                      </dd>
-                    </div>
-                  )}
-                  <div className="col-span-2">
-                    <dt className="text-[10px] text-[#A8A096]">{isFa ? 'ارزش اثر' : 'Valuation'}</dt>
-                    <dd className="font-black text-[#EFE5D8] tabular-nums">
-                      {inspectedProduct.price != null && Number(inspectedProduct.price) > 0
-                        ? `${Number(inspectedProduct.price).toLocaleString(isFa ? 'fa-IR' : 'en-US')} ${isFa ? 'تومان' : 'T'}`
-                        : isFa
-                        ? 'استعلام ارزش اثر'
-                        : 'Valuation on request'}
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <button
-                  type="button"
-                  onClick={() => onPreview(inspectedProduct)}
-                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#9C7A54] px-4 text-xs font-bold text-[#F7F4EE] hover:bg-[#7D5F3E] transition cursor-pointer"
-                >
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>{liveCtaLabel}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onProduct(inspectedProduct)}
-                  className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-[#49423B] px-3 text-xs font-bold text-[#F7F4EE] hover:border-[#9C7A54] transition cursor-pointer"
-                >
-                  <span>{isFa ? 'شناسنامه اثر' : 'Artwork Details'}</span>
-                  {isFa ? <ArrowLeft size={13} aria-hidden="true" /> : <ArrowRight size={13} aria-hidden="true" />}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Search, Filter & Sort Toolbar for Large Sculpture Collections */}
       <div className="mb-7 space-y-3 rounded-2xl border border-[#E2DBD0] bg-white p-3.5 sm:p-4">
@@ -386,28 +206,6 @@ export default function SculptureShowcaseSection({
           </label>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {glbCount > 0 && glbCount < allSculptures.length && (
-              <button
-                type="button"
-                aria-pressed={onlyWith3DModel}
-                onClick={() => {
-                  setOnlyWith3DModel((prev) => !prev);
-                  setVisibleCount(initialBatchSize);
-                }}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                  onlyWith3DModel
-                    ? 'border-[#2B2623] bg-[#2B2623] text-[#F7F4EE]'
-                    : 'border-[#E2DBD0] bg-[#FAF8F4] text-[#2B2623] hover:border-[#9C7A54]'
-                }`}
-              >
-                <Box size={14} aria-hidden="true" />
-                <span>
-                  {isFa
-                    ? `فقط مدل ۳۶۰° (${glbCount.toLocaleString('fa-IR')})`
-                    : `360° 3D (${glbCount})`}
-                </span>
-              </button>
-            )}
 
             <label className="npv-field-box flex items-center gap-2 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] px-3 text-xs text-[#6E675F]">
               <SlidersHorizontal size={14} aria-hidden="true" />
@@ -495,17 +293,12 @@ export default function SculptureShowcaseSection({
             {visibleItems.map((product) => {
               const titleText = isFa ? product.titleFa : product.titleEn || product.titleFa;
               const description = resolveProductDescription(product, language);
-              const isInspecting = inspectedProductId === product.id;
               const imgFailed = Boolean(failedImages[product.id]);
 
               return (
                 <article
                   key={product.id}
-                  className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border bg-white transition ${
-                    isInspecting
-                      ? 'border-[#2B2623] ring-1 ring-[#9C7A54]'
-                      : 'border-[#E2DBD0] hover:border-[#9C7A54]'
-                  }`}
+                  className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white transition hover:border-[#9C7A54]"
                 >
                   <button
                     type="button"
@@ -533,9 +326,9 @@ export default function SculptureShowcaseSection({
                     )}
 
                     {product.glbFileUrl && (
-                      <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1 bg-[#1C1B18]/85 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE]">
+                      <span className="pointer-events-none absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-md bg-[#1C1B18]/85 px-2 py-0.5 text-[10px] font-bold text-[#F7F4EE]">
                         <Box size={11} className="text-[#C4A47C]" aria-hidden="true" />
-                        <span>{isFa ? '۳بعدی · ۳۶۰°' : '3D · 360°'}</span>
+                        <span>{isFa ? 'مدل ۳بعدی' : '3D'}</span>
                       </span>
                     )}
                   </button>
@@ -575,37 +368,25 @@ export default function SculptureShowcaseSection({
                         : 'Valuation on request'}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#EFEAE0] pt-3">
-                      <button
-                        type="button"
-                        onClick={() => handleOpen3DStage(product)}
-                        aria-pressed={isInspecting}
-                        className={`flex min-h-9 flex-1 items-center justify-center gap-1 rounded-xl px-2.5 text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
-                          isInspecting
-                            ? 'bg-[#9C7A54] text-[#F7F4EE]'
-                            : 'bg-[#2B2623] text-[#F7F4EE] hover:bg-[#171412]'
-                        }`}
-                      >
-                        <Play size={12} aria-hidden="true" />
-                        <span>
-                          {isInspecting
-                            ? isFa
-                              ? 'نمای ۳۶۰° باز است'
-                              : '360° Active'
-                            : isFa
-                            ? 'نمای ۳۶۰°'
-                            : '360° View'}
-                        </span>
-                      </button>
-
+                    <div className="mt-3 flex flex-col gap-2 border-t border-[#EFEAE0] pt-3">
                       <button
                         type="button"
                         onClick={() => onPreview(product)}
                         aria-label={`${liveCtaLabel} — ${titleText}`}
-                        className="inline-flex min-h-9 flex-1 items-center justify-center gap-1 rounded-xl border border-[#D6CEC1] bg-[#FAF8F4] px-2.5 text-[11px] font-bold text-[#2B2623] hover:border-[#9C7A54] transition whitespace-nowrap cursor-pointer"
+                        className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl bg-[#2B2623] px-3 text-[11px] font-bold text-[#F7F4EE] hover:bg-[#171412] transition whitespace-nowrap cursor-pointer"
                       >
-                        <Sparkles size={12} className="text-[#9C7A54] shrink-0" aria-hidden="true" />
+                        <Sparkles size={13} className="text-[#EFE5D8] shrink-0" aria-hidden="true" />
                         <span>{isFa ? 'مشاهده زنده در محیط' : 'View in Space'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => onProduct(product)}
+                        aria-label={isFa ? `صفحه محصول ${titleText}` : `Product page — ${titleText}`}
+                        className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-xl border border-[#D6CEC1] bg-[#FAF8F4] px-3 text-[11px] font-bold text-[#2B2623] hover:border-[#9C7A54] hover:bg-[#EFEAE0] transition whitespace-nowrap cursor-pointer"
+                      >
+                        <span>{isFa ? 'صفحه محصول' : 'Product Page'}</span>
+                        {isFa ? <ArrowLeft size={12} aria-hidden="true" /> : <ArrowRight size={12} aria-hidden="true" />}
                       </button>
                     </div>
                   </div>

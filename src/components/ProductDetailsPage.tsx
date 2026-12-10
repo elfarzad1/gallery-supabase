@@ -98,7 +98,7 @@ export default function ProductDetailsPage({
   const [showShareModal, setShowShareModal] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [useProxy, setUseProxy] = useState(false);
-  const [imageSlide, setImageSlide] = useState(0);
+  const [imageSlide, setImageSlide] = useState(1);
   const [inquirySent, setInquirySent] = useState(false);
   const [inquiryLoading, setInquiryLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -113,13 +113,11 @@ export default function ProductDetailsPage({
   const [showARSettings, setShowARSettings] = useState(false);
   const [placementMode, setPlacementMode] = useState<'floor' | 'wall'>('floor');
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
-  const [mediaViewMode, setMediaViewMode] = useState<'3d' | 'image'>('3d');
+  const [mediaViewMode, setMediaViewMode] = useState<'3d' | 'image'>('image');
   const [showQrModal, setShowQrModal] = useState(false);
-  const [isScrolledPastImage, setIsScrolledPastImage] = useState(false);
   const [isScrolledPastPrimaryCta, setIsScrolledPastPrimaryCta] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const pageContainerRef = useRef<HTMLDivElement | null>(null);
-  const imageBoxRef = useRef<HTMLDivElement | null>(null);
   const primaryCtaRef = useRef<HTMLDivElement | null>(null);
   const handleLiveARRef = useRef<() => void>(() => {});
   const handleStickyActionRef = useRef<() => void>(() => {});
@@ -136,15 +134,14 @@ export default function ProductDetailsPage({
     setChoice(null);
     setShowReviews(false);
     setShowQrModal(false);
-    setImageSlide(0);
+    setImageSlide(1);
     setInquirySent(false);
     setInquiryLoading(false);
     setToastMessage(null);
-    setIsScrolledPastImage(false);
     setIsScrolledPastPrimaryCta(false);
     const baseType = resolveBaseType(product?.categorySlug || product?.category, categories);
     setPlacementMode(baseType === 'table-rug' ? 'wall' : 'floor');
-    setMediaViewMode('3d');
+    setMediaViewMode('image');
     setSelectedVariantId(
       Array.isArray(product?.sizeVariants) && product.sizeVariants.length > 0
         ? product.sizeVariants[0].id
@@ -171,24 +168,14 @@ export default function ProductDetailsPage({
 
   useEffect(() => {
     if (!isOpen || !product) {
-      setIsScrolledPastImage(false);
       setIsScrolledPastPrimaryCta(false);
       return;
     }
 
     const containerEl = pageContainerRef.current;
-    const imgEl = imageBoxRef.current;
     const ctaEl = primaryCtaRef.current;
 
     const updateScrollState = () => {
-      if (imgEl) {
-        const imgRect = imgEl.getBoundingClientRect();
-        // Once user scrolls past the bottom of the product image box, yield to the highlighted in-page AR toolbar
-        setIsScrolledPastImage(imgRect.bottom < 72);
-      } else {
-        setIsScrolledPastImage(false);
-      }
-
       if (ctaEl) {
         const ctaRect = ctaEl.getBoundingClientRect();
         setIsScrolledPastPrimaryCta(isCtaScrolledOutAbove(ctaRect.bottom, 76));
@@ -205,7 +192,6 @@ export default function ProductDetailsPage({
         () => updateScrollState(),
         { root: containerEl, threshold: [0, 0.1, 0.5, 1] }
       );
-      if (imgEl) observer.observe(imgEl);
       if (ctaEl) observer.observe(ctaEl);
     }
 
@@ -220,7 +206,7 @@ export default function ProductDetailsPage({
   }, [isOpen, product?.id]);
 
   useEffect(() => {
-    if (!isOpen || !product || showSingleProductARModal || isScrolledPastImage || isScrolledPastPrimaryCta) {
+    if (!isOpen || !product || showSingleProductARModal || showQrModal) {
       setMobileDockAction(null);
       return;
     }
@@ -232,18 +218,19 @@ export default function ProductDetailsPage({
           ? 'در حال آماده‌سازی...'
           : 'Preparing...'
         : isFa
-        ? 'مشاهده زنده در محیط'
-        : 'Live Space View',
+        ? 'نمایش در محیط'
+        : 'View in Space',
       loading: isGeneratingAR,
       disabled: isGeneratingAR,
       variant: 'ar',
+      hideMenuButton: true,
       onClick: () => handleLiveARRef.current(),
     });
 
     return () => {
       setMobileDockAction(null);
     };
-  }, [isOpen, product?.id, showSingleProductARModal, isScrolledPastImage, isScrolledPastPrimaryCta, isGeneratingAR, isFa]);
+  }, [isOpen, product?.id, showSingleProductARModal, showQrModal, isGeneratingAR, isFa]);
 
   if (!isOpen || !product) return null;
 
@@ -613,7 +600,6 @@ export default function ProductDetailsPage({
         <div className="grid gap-7 md:grid-cols-2 md:gap-12">
           <div>
             <div
-              ref={imageBoxRef}
               onTouchStart={event => {
                 touchStartX.current = event.touches[0].clientX;
               }}
@@ -675,6 +661,19 @@ export default function ProductDetailsPage({
                 <>
                   <button
                     type="button"
+                    aria-pressed={mediaViewMode === 'image'}
+                    onClick={() => {
+                      setMediaViewMode('image');
+                      setImageSlide(1);
+                    }}
+                    className={`min-h-10 rounded-full border px-4 text-xs font-bold transition cursor-pointer ${
+                      mediaViewMode === 'image' ? 'bg-[#2B2623] text-[#F7F4EE] border-[#2B2623]' : 'bg-white text-[#1C1B18] border-[#E2DBD0]'
+                    }`}
+                  >
+                    {isFa ? 'تصویر کامل' : 'Full image'}
+                  </button>
+                  <button
+                    type="button"
                     aria-pressed={mediaViewMode === '3d'}
                     onClick={() => setMediaViewMode('3d')}
                     className={`min-h-10 rounded-full border px-4 text-xs font-bold transition cursor-pointer ${
@@ -683,29 +682,9 @@ export default function ProductDetailsPage({
                   >
                     {isFa ? 'نمای ۳بعدی (GLB)' : '3D Model (GLB)'}
                   </button>
-                  <button
-                    type="button"
-                    aria-pressed={mediaViewMode === 'image'}
-                    onClick={() => setMediaViewMode('image')}
-                    className={`min-h-10 rounded-full border px-4 text-xs font-bold transition cursor-pointer ${
-                      mediaViewMode === 'image' ? 'bg-[#2B2623] text-[#F7F4EE] border-[#2B2623]' : 'bg-white text-[#1C1B18] border-[#E2DBD0]'
-                    }`}
-                  >
-                    {isFa ? 'تصویر کاور' : 'Cover Image'}
-                  </button>
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    aria-pressed={imageSlide === 0}
-                    onClick={() => setImageSlide(0)}
-                    className={`min-h-10 rounded-full border px-4 text-xs font-bold transition cursor-pointer ${
-                      imageSlide === 0 ? 'bg-[#2B2623] text-[#F7F4EE] border-[#2B2623]' : 'bg-white text-[#1C1B18] border-[#E2DBD0]'
-                    }`}
-                  >
-                    {isFa ? 'نمای نزدیک' : 'Close view'}
-                  </button>
                   <button
                     type="button"
                     aria-pressed={imageSlide === 1}
@@ -715,6 +694,16 @@ export default function ProductDetailsPage({
                     }`}
                   >
                     {isFa ? 'تصویر کامل' : 'Full image'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={imageSlide === 0}
+                    onClick={() => setImageSlide(0)}
+                    className={`min-h-10 rounded-full border px-4 text-xs font-bold transition cursor-pointer ${
+                      imageSlide === 0 ? 'bg-[#2B2623] text-[#F7F4EE] border-[#2B2623]' : 'bg-white text-[#1C1B18] border-[#E2DBD0]'
+                    }`}
+                  >
+                    {isFa ? 'نمای نزدیک' : 'Close view'}
                   </button>
                 </>
               )}

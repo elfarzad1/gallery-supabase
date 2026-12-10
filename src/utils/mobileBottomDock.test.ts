@@ -3,7 +3,35 @@ import assert from 'node:assert/strict';
 import {
   isCtaScrolledOutAbove,
   resolveStickyCtaDescriptor,
+  shouldHideDockMenuButton,
 } from './mobileBottomDock';
+
+test('shouldHideDockMenuButton hides Menu only when product dock action or sticky CTA is active', () => {
+  assert.equal(shouldHideDockMenuButton(null, null), false);
+  assert.equal(
+    shouldHideDockMenuButton(
+      { id: 'other', label: 'Other', onClick: () => {} },
+      null
+    ),
+    false
+  );
+  assert.equal(
+    shouldHideDockMenuButton(
+      { id: 'product-live-ar', label: 'نمایش در محیط', hideMenuButton: true, onClick: () => {} },
+      null
+    ),
+    true
+  );
+  assert.equal(
+    shouldHideDockMenuButton(null, {
+      id: 'sticky-cta-1',
+      label: 'افزودن به سبد خرید',
+      mode: 'cart',
+      onClick: () => {},
+    }),
+    true
+  );
+});
 
 test('isCtaScrolledOutAbove detects when primary button scrolls above viewport top', () => {
   assert.equal(isCtaScrolledOutAbove(220), false);

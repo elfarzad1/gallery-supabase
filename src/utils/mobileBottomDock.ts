@@ -6,6 +6,7 @@ export interface MobileDockAction {
   disabled?: boolean;
   progress?: number | null;
   variant?: 'ar' | 'camera';
+  hideMenuButton?: boolean;
   onClick: () => void;
 }
 
@@ -18,6 +19,13 @@ export interface ProductStickyCta {
   loading?: boolean;
   disabled?: boolean;
   onClick: () => void;
+}
+
+export function shouldHideDockMenuButton(
+  dockAction: MobileDockAction | null,
+  stickyCta: ProductStickyCta | null
+): boolean {
+  return Boolean(dockAction?.hideMenuButton || stickyCta);
 }
 
 export function isCtaScrolledOutAbove(rectBottom: number, headerThresholdPx = 68): boolean {
