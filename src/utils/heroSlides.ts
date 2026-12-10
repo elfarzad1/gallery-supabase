@@ -35,3 +35,25 @@ export function buildHeroMobileGradientOverlay(colorHex?: string): string {
   }
   return 'linear-gradient(to top, rgba(28, 27, 24, 0.94) 0%, rgba(28, 27, 24, 0.72) 42%, rgba(28, 27, 24, 0.22) 72%, rgba(28, 27, 24, 0.05) 100%)';
 }
+
+export const DEFAULT_MOBILE_HERO_ASPECT_RATIO = 16 / 9;
+export const MIN_MOBILE_HERO_ASPECT_RATIO = 0.56;
+export const MAX_MOBILE_HERO_ASPECT_RATIO = 2.8;
+
+/**
+ * Computes a safe CSS aspect-ratio number from the slide image's natural dimensions
+ * so mobile renders the full uncropped banner proportionally without clipping edges.
+ */
+export function resolveMobileHeroAspectRatio(
+  naturalWidth?: number | null,
+  naturalHeight?: number | null
+): number {
+  const w = Number(naturalWidth);
+  const h = Number(naturalHeight);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) {
+    return DEFAULT_MOBILE_HERO_ASPECT_RATIO;
+  }
+  const ratio = w / h;
+  return Math.max(MIN_MOBILE_HERO_ASPECT_RATIO, Math.min(MAX_MOBILE_HERO_ASPECT_RATIO, ratio));
+}
+
