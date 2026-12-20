@@ -47,8 +47,8 @@ const DEFAULT_EXHIBITIONS: SmartExhibition[] = [
     id: 'expo_golden',
     nameFa: 'تالار نمایشگاه طلایی',
     nameEn: 'Golden Exhibition Hall',
-    descriptionFa: 'تالار نمایشگاه مجلل با جلوه سه‌بعدی و مشاهده زنده آثار هنری و قالی‌های اصیل در محیط.',
-    descriptionEn: 'Curated Golden Exhibition showcasing exquisite artworks and rugs in high-fidelity 3D and live space view.',
+    descriptionFa: 'تالار نمایشگاه مجلل با جلوه سه‌بعدی و مشاهده زنده آثار هنری در محیط.',
+    descriptionEn: 'Curated Golden Exhibition showcasing exquisite artworks in high-fidelity 3D and live space view.',
     coverUrl: 'https://images.unsplash.com/photo-1600121848594-d8644e57abab?auto=format&fit=crop&w=600&q=80',
     glbUrl: '',
     usdzUrl: '',
@@ -180,7 +180,7 @@ export default function ProductSelectScreen({
   }, [category, products, allProducts, allUserProfiles, isFa, categories]);
 
   const isCatalogCategory =
-    !['rug-expo', 'final-selection-test', 'premade-decor', 'cart'].includes(String(category)) &&
+    !['rug-expo', 'final-selection-test', 'cart'].includes(String(category)) &&
     Boolean(resolveCategoryDef(String(category), categories));
 
   if (onOpenProductModal && (isCatalogCategory || String(category) !== 'rug-expo')) {
@@ -234,7 +234,7 @@ export default function ProductSelectScreen({
       <main className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
         <div className={`rounded-[28px] p-6 sm:p-9 border ${isLight ? 'bg-[#EFEAE0] border-[#E2DBD0]' : 'bg-[#181614] border-[#2B2623]'}`}>
           <p className="text-xs font-bold text-[#9C7A54]">
-            {isFa ? 'استودیو نمایش آثار و فرش‌های هنری' : 'GALLERY EXHIBITION STUDIO'}
+            {isFa ? 'استودیو نمایش آثار هنری' : 'GALLERY EXHIBITION STUDIO'}
           </p>
           <h1 className="mt-3 text-2xl font-black sm:text-3xl">
             {isFa ? 'تالارهای نمایشگاه سه‌بعدی' : '3D Exhibition Halls'}

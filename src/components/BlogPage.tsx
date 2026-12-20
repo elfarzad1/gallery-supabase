@@ -3,7 +3,10 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
+  Clock,
   Search,
+  Share2,
   Sparkles,
   User,
 } from 'lucide-react';
@@ -12,6 +15,11 @@ import { MagazineArticle } from '../types/database';
 import { useAuth } from '../contexts/AuthContext';
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
 import { resolveSiteLogo } from '../utils/siteSettings';
+import { productPath } from '../utils/productPath';
+import { isProductPubliclyVisible } from '../utils/productVisibility';
+import { extractArticleHeadings, formatReadingTime, selectRelatedArtworksForArticle } from '../utils/blogHelpers';
+import { showAppToast } from './common/Toast';
+import SiteFooter from './common/SiteFooter';
 import SEO from './SEO';
 import NotFoundPage from './NotFoundPage';
 import TopHeaderTools from './TopHeaderTools';
@@ -87,20 +95,30 @@ function ArticleCover({
 
 function renderFormattedContent(content: string) {
   const blocks = content.split(/\n{2,}/).filter((b) => b.trim());
+  let secIdx = 0;
   return blocks.map((block, index) => {
     const trimmed = block.trim();
     if (trimmed.startsWith('### ')) {
+      secIdx += 1;
       return (
-        <h2 key={index} className="pt-3 text-base sm:text-lg font-black text-[#1C1B18]">
+        <h2
+          id={`article-sec-${secIdx}`}
+          key={index}
+          className="scroll-mt-24 pt-3 text-base sm:text-lg font-black text-[#1C1B18]"
+        >
           {trimmed.replace(/^###\s+/, '')}
         </h2>
       );
     }
     const lines = trimmed.split('\n');
     if (lines.length > 1 && lines[0].startsWith('### ')) {
+      secIdx += 1;
       return (
         <div key={index} className="pt-3 space-y-2">
-          <h2 className="text-base sm:text-lg font-black text-[#1C1B18]">
+          <h2
+            id={`article-sec-${secIdx}`}
+            className="scroll-mt-24 text-base sm:text-lg font-black text-[#1C1B18]"
+          >
             {lines[0].replace(/^###\s+/, '')}
           </h2>
           <p className="text-sm leading-8 text-[#6E675F] whitespace-pre-line">
@@ -120,7 +138,8 @@ function renderFormattedContent(content: string) {
 export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart }: BlogPageProps) {
   const isFa = language === 'fa';
   const isHeaderVisible = useScrollHeaderVisible(articleSlug);
-  const { magazineArticles, siteSettings } = useAuth();
+  const { magazineArticles, siteSettings, allProducts, allUserProfiles } = useAuth();
+  const [copiedShare, setCopiedShare] = useState(false);
   const activeLogo = resolveSiteLogo(siteSettings, dotVisionXLogo);
   const brand = siteSettings.brand;
   const wordmark = `${brand.wordmarkPrimary}${brand.wordmarkAccent ? ` ${brand.wordmarkAccent}` : ''}`;
@@ -252,6 +271,40 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
       .slice(0, 3);
   }, [combinedArticles, activeArticle]);
 
+  const suspendedSellerIds = useMemo(
+    () => new Set(allUserProfiles.filter((p) => p.role === 'seller' && p.isSuspended).map((p) => p.uid)),
+    [allUserProfiles]
+  );
+
+  const relatedArtworks = useMemo(() => {
+    if (!activeArticle) return [];
+    const publicWorks = allProducts.filter((p) => isProductPubliclyVisible(p, suspendedSellerIds));
+    return selectRelatedArtworksForArticle(
+      activeArticle.targetKeywords,
+      isFa ? activeArticle.titleFa : activeArticle.titleEn || activeArticle.titleFa,
+      publicWorks,
+      4
+    );
+  }, [activeArticle, allProducts, suspendedSellerIds, isFa]);
+
+  const handleShareArticle = async (title: string) => {
+    const url = typeof window !== 'undefined' ? window.location.href : '';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title, url });
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      }
+      setCopiedShare(true);
+      showAppToast({ type: 'success', title: isFa ? 'لینک مقاله کپی شد' : 'Article link copied' });
+      window.setTimeout(() => setCopiedShare(false), 2200);
+    } catch {
+      // User dismissed native share dialog
+    }
+  };
+
   const handleLinkClick = (path: string, e: React.MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
@@ -323,15 +376,15 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             </a>
 
             <div className="flex items-center gap-2 shrink-0">
-              <TopHeaderTools language={language} onOpenCart={onOpenCart} />
-              <a
-                href="/"
-                onClick={(e) => handleLinkClick('/', e)}
-                className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
+              <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
+              <button
+                type="button"
+                onClick={() => handleShareArticle(artTitle)}
+                className="inline-flex h-9 sm:h-10 items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-3 text-xs font-bold text-[#2B2623] hover:border-[#9C7A54] transition cursor-pointer"
               >
-                <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
-                {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-              </a>
+                {copiedShare ? <Check size={14} className="text-[#2F684E]" /> : <Share2 size={14} />}
+                <span className="hidden sm:inline">{copiedShare ? (isFa ? 'کپی شد' : 'Copied') : (isFa ? 'اشتراک' : 'Share')}</span>
+              </button>
             </div>
           </div>
         </header>
@@ -341,8 +394,9 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             <p className="text-xs font-bold text-[#9C7A54] flex flex-wrap items-center gap-2 tabular-nums">
               <span>{resolveBlogCategoryLabel(activeArticle.categoryFa, activeArticle.categoryEn, isFa)}</span>
               <span className="text-[#D6CEC1]">·</span>
-              <span className="text-[#6E675F] font-medium">
-                {isFa ? (activeArticle.readTimeFa || '۵ دقیقه مطالعه') : (activeArticle.readTimeEn || '5 min read')}
+              <span className="inline-flex items-center gap-1 text-[#6E675F] font-medium">
+                <Clock size={13} className="text-[#9C7A54]" />
+                <span>{formatReadingTime(artContent, isFa, isFa ? activeArticle.readTimeFa : activeArticle.readTimeEn)}</span>
               </span>
               <span className="text-[#D6CEC1]">·</span>
               <span className="text-[#6E675F] font-medium">{activeArticle.publishedAt}</span>
@@ -372,6 +426,29 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
           <div className="overflow-hidden rounded-[24px] border border-[#E2DBD0] bg-white">
             <ArticleCover src={activeArticle.coverImage} alt={artTitle} className="h-64 sm:h-96" />
           </div>
+
+          {extractArticleHeadings(artContent).length >= 2 && (
+            <nav
+              aria-label={isFa ? 'فهرست مطالب مقاله' : 'Table of contents'}
+              className="rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] p-4 sm:p-5 space-y-2.5"
+            >
+              <p className="text-xs font-black text-[#1C1B18]">
+                {isFa ? 'فهرست مطالب' : 'In This Article'}
+              </p>
+              <ul className="grid gap-1.5 sm:grid-cols-2 text-xs">
+                {extractArticleHeadings(artContent).map((h, i) => (
+                  <li key={h.id}>
+                    <a
+                      href={`#${h.id}`}
+                      className="text-[#7D5F3E] hover:text-[#1C1B18] hover:underline font-bold"
+                    >
+                      {(i + 1).toLocaleString(isFa ? 'fa-IR' : 'en-US')}. {h.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
 
           <div className="rounded-[24px] border border-[#E2DBD0] bg-white p-6 sm:p-10 space-y-5">
             {renderFormattedContent(artContent)}
@@ -423,21 +500,56 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             </section>
           )}
 
-          <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-            <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
-            <nav className="flex flex-wrap items-center gap-5 font-bold">
-              <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
-                {isFa ? 'قوانین و مقررات' : 'Terms'}
-              </a>
-              <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
-                {isFa ? 'حریم خصوصی' : 'Privacy'}
-              </a>
-              <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
-                {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
-              </a>
-            </nav>
-          </footer>
+          {relatedArtworks.length > 0 && (
+            <section className="pt-4 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-black text-[#1C1B18]">
+                  {isFa ? 'آثار هنری مرتبط با این یادداشت' : 'Related Gallery Artworks'}
+                </h2>
+                <a
+                  href="/#artworks"
+                  onClick={(e) => handleLinkClick('/#artworks', e)}
+                  className="text-xs font-bold text-[#7D5F3E] hover:underline"
+                >
+                  {isFa ? 'همه آثار ←' : 'All works →'}
+                </a>
+              </div>
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+                {relatedArtworks.map((work) => {
+                  const target = productPath(work, allUserProfiles, allProducts);
+                  const titleText = isFa ? work.titleFa : work.titleEn || work.titleFa;
+                  return (
+                    <a
+                      key={work.id}
+                      href={target}
+                      onClick={(e) => handleLinkClick(target, e)}
+                      className="group overflow-hidden rounded-2xl border border-[#E2DBD0] bg-white transition hover:border-[#9C7A54]"
+                    >
+                      <div className="flex aspect-[4/5] items-center justify-center bg-[#EFEAE0] p-3">
+                        <img
+                          src={work.imageUrl}
+                          alt={titleText}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="max-h-full max-w-full object-contain transition duration-500 group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="p-3 space-y-0.5">
+                        <p className="truncate text-xs font-black text-[#1C1B18] group-hover:text-[#9C7A54]">
+                          {titleText}
+                        </p>
+                        <p className="truncate text-[11px] text-[#6E675F]">
+                          {isFa ? work.sellerName : work.sellerNameEn || work.sellerName}
+                        </p>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </article>
+        <SiteFooter language={language} onNavigate={onNavigate} className="mt-14" />
       </div>
     );
   }
@@ -449,7 +561,7 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
         title={isFa ? 'مجله هنر و کیوریشن | گالری dotVisionX' : 'dotVisionX Curatorial Journal & AR Guides'}
         description={
           isFa
-            ? 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، تابلوفرش، نورپردازی فضا و پیش‌نمایش زنده در فضا در گالری dotVisionX.'
+            ? 'یادداشت‌ها و مقالات تخصصی کیوریشن، انتخاب آثار هنری، نورپردازی فضا و پیش‌نمایش زنده در فضا در گالری dotVisionX.'
             : 'Read curated essays on selecting artworks, gallery lighting, and visualizing pieces in 3D & live space view.'
         }
         keywords={
@@ -483,28 +595,8 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
             </span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'هنرمندان' : 'Artists'}
-            </a>
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره ما' : 'About'}
-            </a>
-            <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'تماس' : 'Contact'}
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2 shrink-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} />
-            <a
-              href="/"
-              onClick={(e) => handleLinkClick('/', e)}
-              className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
-            >
-              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
-              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-            </a>
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
           </div>
         </div>
       </header>
@@ -629,7 +721,11 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
                         <span>{resolveBlogCategoryLabel(art.categoryFa, art.categoryEn, isFa)}</span>
                         <span className="text-[#D6CEC1]">·</span>
                         <span className="text-[#6E675F] font-medium">
-                          {isFa ? (art.readTimeFa || '۵ دقیقه') : (art.readTimeEn || '5 min read')}
+                          {formatReadingTime(
+                            isFa ? art.contentFa || art.summaryFa : art.contentEn || art.summaryEn || art.summaryFa,
+                            isFa,
+                            isFa ? art.readTimeFa : art.readTimeEn
+                          )}
                         </span>
                       </p>
                       <h2 className="text-base font-black leading-7 text-[#1C1B18] group-hover:text-[#9C7A54]">
@@ -677,24 +773,8 @@ export default function BlogPage({ language, articleSlug, onNavigate, onOpenCart
           </div>
         )}
 
-        <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="font-bold text-[#1C1B18]">dotVisionX Art Gallery</span>
-          <nav className="flex flex-wrap items-center gap-5 font-bold">
-            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'قوانین و مقررات' : 'Terms'}
-            </a>
-            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'حریم خصوصی' : 'Privacy'}
-            </a>
-            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
-            </a>
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره گالری' : 'About'}
-            </a>
-          </nav>
-        </footer>
       </main>
+      <SiteFooter language={language} onNavigate={onNavigate} className="mt-14" />
     </div>
   );
 }

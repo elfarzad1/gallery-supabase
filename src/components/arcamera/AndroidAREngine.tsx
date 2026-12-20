@@ -225,7 +225,7 @@ export const AndroidAREngine: React.FC<AndroidAREngineProps> = ({
         return isFa ? 'تابلو دیواری و اثر تک‌قطعه (تابلو/پوستر)' : 'Single Wall Artwork (Painting/Frame)';
       case 'floor-non-repeatable':
       default:
-        return isFa ? 'اثر و فرش تک‌قطعه (فرش دست‌بافت/اثر کف)' : 'Single Floor Artwork (Rug/Carpet)';
+        return isFa ? 'اثر دکوراتیو کف (تک‌قطعه)' : 'Single Floor Artwork';
     }
   };
 

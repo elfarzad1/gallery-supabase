@@ -11,9 +11,6 @@ export function resolveLanguageFromLocation(
 }
 
 const IMMERSIVE_STUDIO_PREFIXES = [
-  '/dotgallery/studio/room',
-  '/decor/studio/room',
-  '/premade-decor',
   '/dotgallery/studio/compare',
   '/decor/studio/compare',
   '/final-selection-test',

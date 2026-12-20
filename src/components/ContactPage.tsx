@@ -6,6 +6,7 @@ import {
   Ban,
   CheckCircle2,
   Clock,
+  Compass,
   Lock,
   Mail,
   MapPin,
@@ -21,6 +22,7 @@ import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
 import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
+import SiteFooter from './common/SiteFooter';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 import {
   INPUT_LIMITS,
@@ -172,28 +174,8 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
             </span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'هنرمندان' : 'Artists'}
-            </a>
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره ما' : 'About'}
-            </a>
-            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'مجله هنر' : 'Journal'}
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2 shrink-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} />
-            <a
-              href="/"
-              onClick={(e) => handleLinkClick('/', e)}
-              className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
-            >
-              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
-              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-            </a>
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
           </div>
         </div>
       </header>
@@ -291,24 +273,34 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
                     ? 'اگر درباره اصالت، ابعاد یا قیمت اثر هنری پرسشی دارید، می‌توانید همین الان در پنجره گفت‌وگو پیام بفرستید.'
                     : 'Need a quick answer about provenance, dimensions, or pricing? Open the live chat drawer.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!user) {
-                      openAuthModal(
-                        isFa
-                          ? 'برای استفاده از گفت‌وگوی آنلاین ابتدا وارد حساب کاربری خود شوید.'
-                          : 'Please sign in to open live chat.'
-                      );
-                      return;
-                    }
-                    window.dispatchEvent(new Event('npv-open-chat'));
-                  }}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412] cursor-pointer"
-                >
-                  <MessageSquare size={15} />
-                  <span>{isFa ? 'باز کردن چت آنلاین' : 'Open Live Chat'}</span>
-                </button>
+                  <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!user) {
+                        openAuthModal(
+                          isFa
+                            ? 'برای استفاده از گفت‌وگوی آنلاین ابتدا وارد حساب کاربری خود شوید.'
+                            : 'Please sign in to open live chat.'
+                        );
+                        return;
+                      }
+                      window.dispatchEvent(new Event('npv-open-chat'));
+                    }}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412] cursor-pointer"
+                  >
+                    <MessageSquare size={15} />
+                    <span>{isFa ? 'باز کردن چت آنلاین' : 'Open Live Chat'}</span>
+                  </button>
+                  <a
+                    href="/dotgallery/exhibitions"
+                    onClick={(e) => handleLinkClick('/dotgallery/exhibitions', e)}
+                    className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#D6CEC1] bg-white px-4 py-2 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54]"
+                  >
+                    <Compass size={15} className="text-[#9C7A54]" />
+                    <span>{isFa ? 'نمایشگاه‌های زمان‌بندی‌شده' : 'Exhibitions'}</span>
+                  </a>
+                </div>
               </div>
             )}
           </div>
@@ -481,24 +473,8 @@ export default function ContactPage({ language, onNavigate, onOpenCart }: Contac
           </div>
         </div>
 
-        <footer className="mt-12 border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="font-bold text-[#1C1B18]">{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
-          <nav className="flex flex-wrap items-center gap-5 font-bold">
-            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'قوانین و مقررات' : 'Terms'}
-            </a>
-            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'حریم خصوصی' : 'Privacy'}
-            </a>
-            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
-            </a>
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره گالری' : 'About'}
-            </a>
-          </nav>
-        </footer>
       </main>
+      <SiteFooter language={language} onNavigate={onNavigate} className="mt-12" />
     </div>
   );
 }

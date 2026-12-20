@@ -23,7 +23,8 @@ import {
   Save,
   Grid,
   Heart,
-  ImageOff
+  ImageOff,
+  QrCode
 } from 'lucide-react';
 import { FlooringMaterial, Language } from '../types';
 import { RUG_MATERIALS } from '../data';
@@ -213,49 +214,47 @@ export default function RugExpoViewer({
   };
 
   const handleExpoAction = (expo: SmartExhibition, e: React.MouseEvent) => {
-    e.stopPropagation(); // Stop click from propagating to the parent div selection
-    
-    if (isApple) {
-      if (!expo.usdzUrl?.trim()) {
-        showAppToast({
-          type: 'info',
-          title: isFa ? 'فایل USDZ ثبت نشده است' : 'No USDZ model attached',
-          message: isFa ? 'برای این نمایشگاه هنوز مدل USDZ بارگذاری نشده است.' : 'No USDZ file is attached to this exhibition yet.',
-        });
-        return;
-      }
-      // iOS / Apple: trigger direct USDZ viewing in Quick Look
+    e.stopPropagation();
+    if (shouldOpenQrForLiveEnvironment()) {
+      setSelectedExpoId(expo.id);
+      setIsQrOpen(true);
+      return;
+    }
+
+    if (isApple && expo.usdzUrl?.trim()) {
       const link = document.createElement('a');
       link.setAttribute('rel', 'ar');
       link.setAttribute('href', expo.usdzUrl);
-      
-      // Some versions of iOS need an img inside to trigger AR natively
       const img = document.createElement('img');
       img.src = expo.coverUrl;
       img.alt = expo.nameEn;
       img.style.display = 'none';
       link.appendChild(img);
-      
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-    } else {
-      if (!expo.glbUrl?.trim()) {
-        showAppToast({
-          type: 'info',
-          title: isFa ? 'فایل GLB ثبت نشده است' : 'No GLB model attached',
-          message: isFa ? 'برای این نمایشگاه هنوز مدل سه‌بعدی GLB بارگذاری نشده است.' : 'No 3D GLB file is attached to this exhibition yet.',
-        });
-        return;
-      }
-      // Android / Other: direct download of GLB file
-      const link = document.createElement('a');
-      link.setAttribute('href', expo.glbUrl);
-      link.setAttribute('download', `${expo.nameEn}.glb`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      return;
     }
+
+    // Direct .glb downloads are disabled for artwork protection; open live 3D viewer instead.
+    setSelectedExpoId(expo.id);
+    if (!expo.glbUrl?.trim()) {
+      showAppToast({
+        type: 'info',
+        title: isFa ? 'مدل سه‌بعدی ثبت نشده است' : 'No 3D model attached',
+        message: isFa
+          ? 'برای این نمایشگاه هنوز فایل سه‌بعدی بارگذاری نشده است.'
+          : 'No 3D model is attached to this exhibition yet.',
+      });
+      return;
+    }
+    showAppToast({
+      type: 'info',
+      title: isFa ? 'نمایش محافظت‌شده فعال است' : 'Protected viewer active',
+      message: isFa
+        ? 'دانلود مستقیم فایل GLB غیرفعال است؛ برای مشاهده از نمایشگر سه‌بعدی داخل همین صفحه استفاده کنید.'
+        : 'Direct GLB downloads are disabled; use the in-page 3D viewer.',
+    });
   };
 
   // Get currently active exhibition
@@ -728,7 +727,7 @@ export default function RugExpoViewer({
                             </div>
                           </div>
 
-                          {/* Direct Platform-Specific Action Button */}
+                          {/* Protected Live-View / Desktop QR Action Button (Direct downloads disabled) */}
                           <button
                             onClick={(e) => handleExpoAction(expo, e)}
                             className={`mt-2.5 min-h-11 w-full py-2.5 px-3 rounded-xl text-xs font-bold transition-all active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer ${
@@ -739,15 +738,15 @@ export default function RugExpoViewer({
                                   : 'bg-[#2B2623] hover:bg-[#38322E] text-[#F7F4EE]'
                             }`}
                           >
-                            {isApple ? (
+                            {shouldOpenQrForLiveEnvironment() ? (
                               <>
-                                <Smartphone className="w-3.5 h-3.5 text-[#C4A47C]" />
-                                <span>{isFa ? 'مشاهده زنده در آیفون (USDZ)' : 'View iOS Quick Look (USDZ)'}</span>
+                                <QrCode className="w-3.5 h-3.5 text-[#C4A47C]" />
+                                <span>{isFa ? 'اسکن QR کد برای مشاهده در موبایل' : 'Scan QR Code for Mobile AR'}</span>
                               </>
                             ) : (
                               <>
-                                <Upload className="w-3.5 h-3.5 rotate-180 text-[#C4A47C]" />
-                                <span>{isFa ? 'دریافت فایل سه‌بعدی (GLB)' : 'Download GLB Model'}</span>
+                                <Maximize2 className="w-3.5 h-3.5 text-[#C4A47C]" />
+                                <span>{isFa ? 'مشاهده زنده در محیط' : 'Live Space View'}</span>
                               </>
                             )}
                           </button>
@@ -757,10 +756,9 @@ export default function RugExpoViewer({
                             <span className={isLight ? 'text-[#6E675F]' : 'text-[#A8A096]'}>
                               {isFa ? `شامل ${expo.includedRugs.length} اثر نفیس` : `Includes ${expo.includedRugs.length} Curated Works`}
                             </span>
-                            <div className="flex gap-2">
-                              <span className="bg-[#EFEAE0] text-[#1C1B18] px-2 py-0.5 rounded-md">GLB</span>
-                              <span className="bg-[#EFE5D8] text-[#7D5F3E] px-2 py-0.5 rounded-md">USDZ</span>
-                            </div>
+                            <span className="bg-[#EFE5D8] text-[#7D5F3E] px-2 py-0.5 rounded-md">
+                              {isFa ? 'نمایش محافظت‌شده' : 'Protected View'}
+                            </span>
                           </div>
                         </div>
                       );

@@ -879,6 +879,32 @@ export default function AuthPortal({ onClose, language, noticeMessage }: AuthPor
                   </button>
                 </form>
 
+                <div className="rounded-xl border border-[#D6CEC1] bg-[#EFE5D8]/60 p-3 text-[11px] leading-6 text-[#2B2623] flex items-start gap-2.5">
+                  <Store className="w-4 h-4 text-[#9C7A54] shrink-0 mt-1" />
+                  <div className="space-y-1">
+                    <p className="font-black">
+                      {isFa ? 'هنرمند یا نگارخانه هستید؟' : 'Are you an artist or gallery?'}
+                    </p>
+                    <p className="text-[#6E675F]">
+                      {isFa
+                        ? 'ابتدا با ایمیل ثبت‌نام کنید و سپس از صفحه تماس با ما یا چت کیوریتوری درخواست ارتقا به حساب هنرمند/نگارخانه ارسال کنید تا پنل ثبت آثار برایتان فعال شود.'
+                        : 'Create your member account first, then message our curatorial desk via Contact Us or live chat to activate your Artist/Gallery studio panel.'}
+                    </p>
+                    <a
+                      href="/contact"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        onClose();
+                        window.history.pushState({ npvNavigation: true }, '', '/contact');
+                        window.dispatchEvent(new PopStateEvent('popstate'));
+                      }}
+                      className="inline-block font-bold text-[#7D5F3E] underline underline-offset-2 hover:text-[#1C1B18]"
+                    >
+                      {isFa ? 'رفتن به صفحه تماس و درخواست همکاری ←' : 'Go to Contact & Partner Request →'}
+                    </a>
+                  </div>
+                </div>
+
                 <div className="text-center pt-1">
                   <button
                     type="button"

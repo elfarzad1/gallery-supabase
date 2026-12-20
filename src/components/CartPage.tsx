@@ -9,7 +9,6 @@ import {
   ShoppingBag,
   Store,
   Layers3,
-  Images,
   Box,
   ChevronLeft,
   ChevronRight,
@@ -34,7 +33,8 @@ import { ProductItem, UserAddress, DiscountCoupon } from '../types/database';
 import { useCart, type CartLine } from '../contexts/CartContext';
 import { useAuth } from '../contexts/AuthContext';
 import { createSlug } from '../utils/seo';
-import { showAppToast } from './common/Toast';
+import { showAppToast, requestAppConfirm } from './common/Toast';
+import SiteFooter from './common/SiteFooter';
 import { logServerEvent } from '../utils/serverLogger';
 import { secureGetItem, secureSetItem } from '../utils/secureStorage';
 import {
@@ -72,7 +72,6 @@ interface CartPageProps {
   onOpenProduct: (product: ProductItem) => void;
   onLaunch3DSim: (product: ProductItem) => void;
   onLaunchAtelier?: (products: ProductItem[]) => void;
-  onLaunchDecor?: (products: ProductItem[]) => void;
   onOpenStore?: (storeIdentifier: string) => void;
   onContinueShopping?: () => void;
 }
@@ -85,7 +84,6 @@ export default function CartPage({
   onOpenProduct,
   onLaunch3DSim,
   onLaunchAtelier,
-  onLaunchDecor,
   onOpenStore,
   onContinueShopping,
 }: CartPageProps) {
@@ -131,14 +129,6 @@ export default function CartPage({
     });
   }, [cartProducts, categories, isFa]);
 
-  const rugProducts = useMemo(
-    () =>
-      cartProducts
-        .filter(({ product }) => resolveBaseType(product.categorySlug || product.category, categories) === 'rug')
-        .map((cp) => cp.product),
-    [cartProducts, categories]
-  );
-
   const totalQuantity = lines.reduce((acc, l) => acc + l.quantity, 0);
 
   const resolveLineUnitPrice = (line: CartLine, product: ProductItem): number | null => {
@@ -182,12 +172,11 @@ export default function CartPage({
   const hasInquiryOnlyItems = inquiryBlockedItems.length > 0;
 
   // Interactive decision prompt + up-to-5 selection state
-  const [wantsFinalSelection, setWantsFinalSelection] = useState<'ask' | 'atelier' | 'decor'>('ask');
+  const [wantsFinalSelection, setWantsFinalSelection] = useState<'ask' | 'atelier'>('ask');
   const [selectedAtelierCategory, setSelectedAtelierCategory] = useState<string>(() =>
     groupedCart[0]?.category || 'rug'
   );
   const [selectedAtelierIds, setSelectedAtelierIds] = useState<string[]>([]);
-  const [selectedDecorIds, setSelectedDecorIds] = useState<string[]>([]);
 
   // Keep defaults synced sensibly when cart items load or change
   useEffect(() => {
@@ -206,15 +195,6 @@ export default function CartPage({
     });
   }, [groupedCart, selectedAtelierCategory]);
 
-  useEffect(() => {
-    const validRugs = rugProducts.map((r) => r.id);
-    setSelectedDecorIds((prev) => {
-      const kept = prev.filter((id) => validRugs.includes(id));
-      if (kept.length > 0) return kept.slice(0, 5);
-      return validRugs.slice(0, 5);
-    });
-  }, [rugProducts]);
-
   const toggleAtelierItem = (productId: string) => {
     setSelectedAtelierIds((prev) => {
       if (prev.includes(productId)) {
@@ -227,25 +207,6 @@ export default function CartPage({
           message: isFa
             ? 'در آتلیه مقایسه حداکثر ۵ اثر هنری هم‌زمان قابل بررسی است. ابتدا یکی را از انتخاب خارج کنید.'
             : 'Comparison Atelier supports up to 5 artworks at a time. Deselect one item first.',
-        });
-        return prev;
-      }
-      return [...prev, productId];
-    });
-  };
-
-  const toggleDecorRug = (productId: string) => {
-    setSelectedDecorIds((prev) => {
-      if (prev.includes(productId)) {
-        return prev.filter((id) => id !== productId);
-      }
-      if (prev.length >= 5) {
-        showAppToast({
-          type: 'warning',
-          title: isFa ? 'سقف انتخاب ۵ اثر فرش پر شده است' : 'Maximum 5 rugs allowed',
-          message: isFa
-            ? 'در نمایش در فضای آماده می‌توانید حداکثر ۵ اثر را برای بررسی هم‌زمان انتخاب کنید.'
-            : 'Room Scene Studio accepts up to 5 rugs at once.',
         });
         return prev;
       }
@@ -272,22 +233,6 @@ export default function CartPage({
     }
 
     onLaunchAtelier?.(activeItems.slice(0, 5));
-  };
-
-  const handleLaunchSelectedDecor = () => {
-    const chosenRugs = rugProducts.filter((r) => selectedDecorIds.includes(r.id));
-    if (chosenRugs.length === 0) {
-      showAppToast({
-        type: 'warning',
-        title: isFa ? 'اثری انتخاب نشده است' : 'No rugs selected',
-        message: isFa
-          ? 'لطفاً بین ۱ تا ۵ اثر فرش را برای آزمایش در فضای آماده انتخاب کنید.'
-          : 'Please choose 1 to 5 rugs to test in Premade Room Scenes.',
-      });
-      return;
-    }
-
-    onLaunchDecor?.(chosenRugs.slice(0, 5));
   };
 
   // Checkout Modal State
@@ -926,7 +871,25 @@ export default function CartPage({
             {cartProducts.length > 0 && (
               <button
                 type="button"
-                onClick={clear}
+                onClick={async () => {
+                  const confirmed = await requestAppConfirm({
+                    title: isFa ? 'تخلیه کامل سبد انتخاب آثار' : 'Clear Selection Basket',
+                    message: isFa
+                      ? `آیا مطمئن هستید که می‌خواهید همه ${cartProducts.length.toLocaleString('fa-IR')} اثر موجود در سبد را حذف کنید؟`
+                      : `Are you sure you want to remove all ${cartProducts.length} artworks from your basket?`,
+                    confirmLabel: isFa ? 'بله، تخلیه کن' : 'Yes, Clear Basket',
+                    cancelLabel: isFa ? 'انصراف' : 'Cancel',
+                    isDanger: true,
+                    isFa,
+                  });
+                  if (confirmed) {
+                    clear();
+                    showAppToast({
+                      type: 'info',
+                      title: isFa ? 'سبد انتخاب آثار تخلیه شد' : 'Basket cleared',
+                    });
+                  }
+                }}
                 className="flex items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-3.5 py-2 text-xs font-bold text-[#9E3333] transition hover:bg-[#FAEAEA] cursor-pointer"
               >
                 <Trash2 size={14} />
@@ -962,8 +925,8 @@ export default function CartPage({
             </h2>
             <p className="mt-3 text-xs sm:text-sm leading-7 text-[#6E675F]">
               {isFa
-                ? 'آثار دلخواه خود را از میان تابلوها، دست‌بافته‌ها، مجسمه‌ها و آثار دکوراتیو گالری برگزینید تا دسته‌بندی شوند و بتوانید تا ۵ اثر را در آتلیه مقایسه یا نمایش در فضا بررسی کنید.'
-                : 'Explore our curated collection and add your favorite artworks to compare up to 5 pieces in Atelier or Room Scene Studio.'}
+                ? 'آثار دلخواه خود را از میان تابلوها، مجسمه‌ها و آثار دکوراتیو گالری برگزینید تا دسته‌بندی شوند و بتوانید تا ۵ اثر را در آتلیه مقایسه بررسی کنید.'
+                : 'Explore our curated collection and add your favorite artworks to compare up to 5 pieces in Comparison Atelier.'}
             </p>
 
             <div className="mt-8 flex flex-wrap justify-center gap-2.5">
@@ -978,7 +941,7 @@ export default function CartPage({
           </div>
         ) : (
           <div className="space-y-6">
-            {/* Interactive Question Banner: Final Selection & Room Scene Reuse (max 5 artworks) */}
+            {/* Interactive Question Banner: Final Selection Reuse (max 5 artworks) */}
             <section className="rounded-3xl border border-[#E2DBD0] bg-white p-5 sm:p-6 shadow-sm space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1">
@@ -986,14 +949,14 @@ export default function CartPage({
                     <Sparkles size={16} className="text-[#9C7A54]" />
                     <span>
                       {isFa
-                        ? 'آیا می‌خواهید آثار منتخب سبد را در آتلیه مقایسه یا نمایش در فضا ببینید؟'
-                        : 'Would you like to preview your selected artworks in Comparison Atelier or Room Scene Studio?'}
+                        ? 'آیا می‌خواهید آثار منتخب سبد را در آتلیه مقایسه بررسی کنید؟'
+                        : 'Would you like to preview your selected artworks in Comparison Atelier?'}
                     </span>
                   </div>
                   <p className="text-xs text-[#6E675F] leading-6">
                     {isFa
-                      ? 'ابزار آتلیه مقایسه و نمایش در فضای آماده هر کدام تا ۵ اثر هنری را هم‌زمان دریافت می‌کنند. یکی را انتخاب و تا ۵ اثر را نشان‌دار کنید.'
-                      : 'Both Comparison Atelier and Room Scene Studio support up to 5 artworks at once. Pick a tool below and select up to 5 works.'}
+                      ? 'ابزار آتلیه مقایسه تا ۵ اثر هنری را هم‌زمان دریافت می‌کند. تا ۵ اثر را برای مقایسه نشان‌دار کنید.'
+                      : 'Comparison Atelier supports up to 5 artworks at once. Select up to 5 works below.'}
                   </p>
                 </div>
 
@@ -1015,22 +978,6 @@ export default function CartPage({
                     </button>
                   )}
 
-                  {onLaunchDecor && rugProducts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWantsFinalSelection((prev) => (prev === 'decor' ? 'ask' : 'decor'))
-                      }
-                      className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-black transition cursor-pointer ${
-                        wantsFinalSelection === 'decor'
-                          ? 'bg-[#9C7A54] text-white shadow-sm'
-                          : 'border border-[#E2DBD0] bg-[#FAF8F4] text-[#7D5F3E] hover:bg-[#EFE5D8]'
-                      }`}
-                    >
-                      <Images size={15} />
-                      <span>{isFa ? 'نمایش در فضای آماده (تا ۵ اثر)' : 'Room Scene Studio (max 5)'}</span>
-                    </button>
-                  )}
                 </div>
               </div>
 
@@ -1122,84 +1069,6 @@ export default function CartPage({
                 </div>
               )}
 
-              {/* Step Picker for Room Scene Studio (up to 5 rugs) */}
-              {wantsFinalSelection === 'decor' && rugProducts.length > 0 && (
-                <div className="rounded-2xl border border-[#E2DBD0] bg-[#FAF8F4] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-black text-[#7D5F3E]">
-                        {isFa
-                          ? 'انتخاب تا ۵ اثر برای مشاهده در فضای آماده'
-                          : 'Pick up to 5 artworks for Room Scene Studio'}
-                      </p>
-                      <p className="text-[11px] text-[#6E675F] mt-0.5">
-                        {isFa
-                          ? 'آثاری را که می‌خواهید در تالار و فضای آماده ببینید نشان‌دار کنید (حداکثر ۵ اثر).'
-                          : 'Check up to 5 rugs from your basket to test in room scenes.'}
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-black text-[#7D5F3E] tabular-nums">
-                        {isFa
-                          ? `${selectedDecorIds.length.toLocaleString('fa-IR')} از ${(5).toLocaleString('fa-IR')} اثر انتخاب‌شده`
-                          : `${selectedDecorIds.length} of 5 selected`}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleLaunchSelectedDecor}
-                        className="rounded-xl bg-[#9C7A54] px-4 py-2 text-xs font-black text-white hover:bg-[#7D5F3E] transition shadow-sm cursor-pointer"
-                      >
-                        {isFa ? 'نمایش در فضای آماده' : 'Open in Room Studio'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                    {rugProducts.map((rug) => {
-                      const checked = selectedDecorIds.includes(rug.id);
-                      return (
-                        <button
-                          key={rug.id}
-                          type="button"
-                          onClick={() => toggleDecorRug(rug.id)}
-                          className={`flex items-center gap-3 rounded-xl border p-2.5 text-start transition cursor-pointer ${
-                            checked
-                              ? 'border-[#9C7A54] bg-white shadow-xs'
-                              : 'border-[#E2DBD0] bg-white/70 opacity-75 hover:opacity-100'
-                          }`}
-                        >
-                          <span
-                            className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                              checked
-                                ? 'border-[#9C7A54] bg-[#9C7A54] text-white'
-                                : 'border-[#D6CEC1] bg-white'
-                            }`}
-                          >
-                            {checked && <Check size={12} />}
-                          </span>
-                          {rug.imageUrl && (
-                            <img
-                              src={rug.imageUrl}
-                              alt=""
-                              referrerPolicy="no-referrer"
-                              className="h-10 w-10 shrink-0 rounded-lg object-cover"
-                            />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-xs font-bold text-[#1C1B18]">
-                              {isFa ? rug.titleFa : rug.titleEn || rug.titleFa}
-                            </p>
-                            <p className="truncate text-[10px] text-[#8A8177]">
-                              {rug.sellerName || 'dotVisionX Art'}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
             </section>
 
             {/* Category-Grouped Basket Items + Sidebar */}
@@ -1218,20 +1087,6 @@ export default function CartPage({
                       </h2>
 
                       <div className="flex items-center gap-2">
-                        {resolveBaseType(group.category, categories) === 'rug' && onLaunchDecor && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWantsFinalSelection('decor');
-                              if (group.items.length <= 5) {
-                                onLaunchDecor(group.items.map((i) => i.product));
-                              }
-                            }}
-                            className="text-[11px] font-bold text-[#9C7A54] hover:underline cursor-pointer"
-                          >
-                            {isFa ? 'نمایش در فضای آماده ←' : 'Room Scene →'}
-                          </button>
-                        )}
                         {onLaunchAtelier && (
                           <button
                             type="button"
@@ -1646,24 +1501,6 @@ export default function CartPage({
                       </button>
                     )}
 
-                    {onLaunchDecor && rugProducts.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setWantsFinalSelection('decor');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        }}
-                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#E2DBD0] bg-[#EFE5D8] p-3 text-start text-xs font-bold text-[#7D5F3E] transition hover:bg-[#E2DBD0] cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Images size={16} className="text-[#9C7A54]" />
-                          <span>{isFa ? 'نمایش آثار در فضای گالری آماده' : 'Preview Works in Gallery Room'}</span>
-                        </span>
-                        <span className="text-[10px] font-black text-[#9C7A54] tabular-nums">
-                          {selectedDecorIds.length.toLocaleString(isFa ? 'fa-IR' : 'en-US')}/{(5).toLocaleString(isFa ? 'fa-IR' : 'en-US')}
-                        </span>
-                      </button>
-                    )}
                   </div>
 
                   <div className="mt-5 space-y-2">
@@ -2349,6 +2186,7 @@ export default function CartPage({
           </div>
         </div>
       )}
+      <SiteFooter language={language} className="mt-12" />
     </main>
   );
 }

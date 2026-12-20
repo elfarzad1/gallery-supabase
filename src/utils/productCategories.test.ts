@@ -26,7 +26,6 @@ test('doesProductMatchCategory and resolveCategoryDef resolve slugs and base typ
   };
   assert.equal(doesProductMatchCategory(artwork, 'table-rug', DEFAULT_CATEGORIES), true);
   assert.equal(doesProductMatchCategory(artwork, 'rug', DEFAULT_CATEGORIES), false);
-  assert.equal(doesProductMatchCategory({ category: 'rug' }, 'premade-decor', DEFAULT_CATEGORIES), true);
   assert.equal(resolveCategoryDef('table-rug', DEFAULT_CATEGORIES)?.nameEn, 'Wall Art');
   assert.equal(isSculptureCategory('sculpture', DEFAULT_CATEGORIES), true);
   assert.equal(resolveCategoryDef('sculpture', DEFAULT_CATEGORIES)?.nameEn, 'Sculpture & 3D Works');

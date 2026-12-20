@@ -61,7 +61,9 @@ import {
   getSupabaseStorageConfig,
   uploadBufferToSupabase,
 } from "./backend/supabaseStorage";
-import { optimizeUploadedImageBuffer } from "./backend/imageOptimizer";
+import { optimizeUploadedImageBuffer, isStrictGlbBinary } from "./backend/imageOptimizer";
+import { exhibitionsRouter } from "./backend/exhibitions";
+import { DEFAULT_EXHIBITION_CONFIG } from "./src/utils/exhibitionRules";
 import { buildCatalogProductsEtag, isIfNoneMatchHit } from "./backend/cacheHelpers";
 import {
   dispatchTransactionalEmail,
@@ -1280,6 +1282,12 @@ function appendServerLog(
     }, localCouponsRouter(localPool));
   }
   if (localAuthEnabled && localPool) app.use('/api/local-questions', localQuestionsRouter(localPool));
+  if (localAuthEnabled && localPool) {
+    app.use('/api/exhibitions', exhibitionsRouter(localPool));
+  } else {
+    app.get('/api/exhibitions/config', (_req, res) => res.json({ config: DEFAULT_EXHIBITION_CONFIG }));
+    app.get('/api/exhibitions/public', (_req, res) => res.json({ exhibitions: [] }));
+  }
   function detectPreviewImageExt(buf: Buffer): "jpg" | "png" | "webp" | null {
     if (buf.length >= 12 && buf.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return "jpg";
     if (buf.length >= 12 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
@@ -1360,7 +1368,7 @@ function appendServerLog(
 
   async function evaluateStorageActorUploadPolicy(
     actor: StorageActorContext | null,
-    category: "catalog" | "chat-attachment" | "sculpture-glb",
+    category: "catalog" | "exhibition" | "chat-attachment" | "sculpture-glb",
     sizeBytes: number,
     rawPurpose: unknown,
     rawProductId: unknown
@@ -1430,9 +1438,17 @@ function appendServerLog(
     const category =
       rawCat === "chat-attachment"
         ? "chat-attachment"
+        : rawCat === "exhibition"
+        ? "exhibition"
         : rawCat === "sculpture-glb"
         ? "sculpture-glb"
         : "catalog";
+    if (category !== "sculpture-glb") {
+      return res.status(403).json({
+        error: "آپلود مستقیم تصاویر مجاز نیست. تمام تصاویر باید از مسیر بررسی و تبدیل اجباری سرور عبور کنند.",
+        requireServerUpload: true,
+      });
+    }
     const sizeBytes = Number(req.body?.sizeBytes);
     const policy = await evaluateStorageActorUploadPolicy(
       actor,
@@ -1466,7 +1482,7 @@ function appendServerLog(
   app.post(
     "/api/storage/upload",
     storageUploadLimiter,
-    express.raw({ type: "application/octet-stream", limit: "4mb" }),
+    express.raw({ type: "application/octet-stream", limit: "10mb" }),
     async (req, res) => {
       if (req.get("x-requested-with") !== "XMLHttpRequest") {
         return res.status(403).json({ error: "Invalid upload request header." });
@@ -1487,6 +1503,8 @@ function appendServerLog(
       const category =
         rawCategory === "chat-attachment"
           ? "chat-attachment"
+          : rawCategory === "exhibition"
+          ? "exhibition"
           : rawCategory === "sculpture-glb"
           ? "sculpture-glb"
           : "catalog";
@@ -1505,20 +1523,21 @@ function appendServerLog(
       let uploadBuffer: Buffer = req.body;
       let ext: "jpg" | "png" | "webp" | "glb" | null = null;
       if (category === "sculpture-glb") {
-        if (
-          req.body.readUInt32LE(0) === 0x46546c67 &&
-          req.body.readUInt32LE(4) === 2 &&
-          req.body.readUInt32LE(8) >= 20 &&
-          req.body.readUInt32LE(8) <= req.body.length
-        ) {
+        if (isStrictGlbBinary(req.body)) {
           ext = "glb";
         }
       } else {
         const detectedExt = detectPreviewImageExt(req.body);
         if (detectedExt) {
-          const opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
-          uploadBuffer = opt.buffer;
-          ext = opt.ext;
+          try {
+            const opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
+            uploadBuffer = opt.buffer;
+            ext = opt.ext;
+          } catch (optErr: any) {
+            return res.status(400).json({
+              error: optErr?.message || "ساختار تصویر نامعتبر یا دارای محتوای اضافی غیرمجاز است.",
+            });
+          }
         }
       }
 
@@ -1568,7 +1587,7 @@ function appendServerLog(
       if (localPool) {
         try {
           const used = await localPool.query(
-            "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.site_settings WHERE settings->'brand'->>'logoUrl' = $1 LIMIT 1",
+            "SELECT 1 FROM public.products WHERE image_url = $1 OR glb_file_url = $1 UNION ALL SELECT 1 FROM public.hero_slides WHERE image_url = $1 UNION ALL SELECT 1 FROM public.categories WHERE cover_image = $1 UNION ALL SELECT 1 FROM public.users WHERE company_logo = $1 UNION ALL SELECT 1 FROM public.magazine_articles WHERE cover_image = $1 OR article_data->>'coverImage' = $1 UNION ALL SELECT 1 FROM public.site_settings WHERE settings->'brand'->>'logoUrl' = $1 UNION ALL SELECT 1 FROM public.exhibitions WHERE cover_url = $1 UNION ALL SELECT 1 FROM public.exhibition_items WHERE image_url = $1 OR glb_url = $1 LIMIT 1",
             [targetUrl]
           );
           if (used.rowCount) {
@@ -1618,6 +1637,7 @@ function appendServerLog(
 
     app.post(
       "/api/preview-media/image",
+      storageUploadLimiter,
       express.raw({ type: "application/octet-stream", limit: "10mb" }),
       async (req, res) => {
         if (req.get("x-requested-with") !== "XMLHttpRequest") {
@@ -1630,8 +1650,15 @@ function appendServerLog(
         if (!detectedExt) {
           return res.status(400).json({ error: "فقط تصاویر استاندارد JPG، PNG و WebP مجاز هستند." });
         }
+        let opt: { buffer: Buffer; ext: "webp" | "jpg" | "png" };
         try {
-          const opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
+          opt = await optimizeUploadedImageBuffer(req.body, detectedExt);
+        } catch (optErr: any) {
+          return res.status(400).json({
+            error: optErr?.message || "ساختار تصویر نامعتبر یا دارای محتوای اضافی غیرمجاز است.",
+          });
+        }
+        try {
           const previewDir = path.resolve(DATA_DIR, "uploads", "preview");
           await fs.promises.mkdir(previewDir, { recursive: true });
           const fileName = `${crypto.randomUUID()}.${opt.ext}`;
@@ -1647,7 +1674,7 @@ function appendServerLog(
         }
       }
     );
-    app.delete("/api/preview-media/image/:file", async (req, res) => {
+    app.delete("/api/preview-media/image/:file", storageUploadLimiter, async (req, res) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i.test(req.params.file || "")) {
         return res.sendStatus(400);
       }
@@ -1664,6 +1691,7 @@ function appendServerLog(
 
     app.post(
       '/api/preview-media/glb',
+      storageUploadLimiter,
       express.raw({ type: 'application/octet-stream', limit: '50mb' }),
       async (req, res) => {
         if (req.get('x-requested-with') !== 'XMLHttpRequest') {
@@ -1672,12 +1700,8 @@ function appendServerLog(
         if (!Buffer.isBuffer(req.body) || req.body.length < 20 || req.body.length > 50 * 1024 * 1024) {
           return res.status(400).json({ error: 'حجم یا ساختار فایل GLB نامعتبر است (حداکثر ۵۰ مگابایت).' });
         }
-        if (req.body.readUInt32LE(0) !== 0x46546c67 || req.body.readUInt32LE(4) !== 2) {
-          return res.status(400).json({ error: 'فایل انتخابی استاندارد glTF 2.0 (GLB) نیست.' });
-        }
-        const declaredLen = req.body.readUInt32LE(8);
-        if (declaredLen < 20 || declaredLen > req.body.length) {
-          return res.status(400).json({ error: 'ساختار باینری فایل GLB ناقص است.' });
+        if (!isStrictGlbBinary(req.body)) {
+          return res.status(400).json({ error: 'فایل انتخابی استاندارد glTF 2.0 (GLB) نیست یا بایت اضافی دارد.' });
         }
         try {
           const previewDir = path.resolve(DATA_DIR, 'uploads', 'preview');
@@ -1695,7 +1719,7 @@ function appendServerLog(
         }
       }
     );
-    app.delete('/api/preview-media/glb/:file', async (req, res) => {
+    app.delete('/api/preview-media/glb/:file', storageUploadLimiter, async (req, res) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.glb$/i.test(req.params.file || '')) {
         return res.sendStatus(400);
       }
@@ -1925,7 +1949,7 @@ function appendServerLog(
         !slide.image_url.trim() ||
         slide.image_url.length > 2000 ||
         /^(data|blob|javascript|vbscript):/i.test(slide.image_url) ||
-        !['category', 'studio', 'premade-decor', 'url'].includes(slide.target_type) ||
+        !['category', 'studio', 'url'].includes(slide.target_type) ||
         (slide.target_type === 'url' && /^(javascript|data|blob|vbscript):/i.test(targetVal)) ||
         !Number.isSafeInteger(slide.sort_order)
       ) {

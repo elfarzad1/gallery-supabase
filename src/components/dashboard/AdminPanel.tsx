@@ -71,8 +71,17 @@ const QuestionsManagementPanel = lazy(() => import('./QuestionsManagementPanel')
 const AdminAuditLogsPanel = lazy(() => import('./admin/AdminAuditLogsPanel'));
 const AdminMaintenancePanel = lazy(() => import('./admin/AdminMaintenancePanel'));
 const AdminHeroBannersPanel = lazy(() => import('./admin/AdminHeroBannersPanel'));
+const AdminExhibitionsPanel = lazy(() => import('./admin/AdminExhibitionsPanel'));
 const AdminOversightPanel = lazy(() => import('./admin/AdminOversightPanel'));
 const AdminVisitorAnalyticsPanel = lazy(() => import('./admin/AdminVisitorAnalyticsPanel'));
+import AdminOverviewSection from './admin/AdminOverviewSection';
+import {
+  ADMIN_NAV_GROUPS,
+  filterAdminNavItems,
+  resolveAdminTabKey,
+  type AdminNavItem,
+  type AdminTabKey,
+} from '../../utils/adminNav';
 
 import {
   TrendingUp,
@@ -180,12 +189,14 @@ export default function AdminPanel({
 
   // Sub-tabs per section
   const [opsSubTab, setOpsSubTab] = useState<
-    'users' | 'sellers' | 'customers' | 'messages' | 'reviews' | 'orders' | 'coupons' | 'questions'
-  >('sellers');
+    'overview' | 'users' | 'sellers' | 'customers' | 'messages' | 'reviews' | 'orders' | 'coupons' | 'questions'
+  >('overview');
+  const [adminNavSearch, setAdminNavSearch] = useState('');
   const [pendingQuestionsCount, setPendingQuestionsCount] = useState(0);
+  const [pendingExhibitionsCount, setPendingExhibitionsCount] = useState(0);
   const [selectedAdminChatThreadId, setSelectedAdminChatThreadId] = useState<string | null>(null);
   const [catalogSubTab, setCatalogSubTab] = useState<
-    'oversight' | 'analytics' | 'visitor-logs' | 'moderation' | 'catalog' | 'stock' | 'categories' | 'banners' | 'upload' | 'seo' | 'site-cms' | 'maintenance' | 'logs'
+    'oversight' | 'analytics' | 'visitor-logs' | 'moderation' | 'exhibitions' | 'catalog' | 'stock' | 'categories' | 'banners' | 'upload' | 'seo' | 'site-cms' | 'maintenance' | 'logs'
   >('moderation');
 
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -1254,163 +1265,165 @@ export default function AdminPanel({
   const catalogPageCount = Math.max(1, Math.ceil(filteredProducts.length / 20));
   const currentCatalogPage = Math.min(catalogPage, catalogPageCount);
 
+  const currentAdminTabKey = resolveAdminTabKey(
+    activeSection,
+    activeSection === 'operations' ? opsSubTab : catalogSubTab
+  );
+  const filteredAdminNavItems = filterAdminNavItems(adminNavSearch);
+  const handleSelectAdminNavItem = (item: AdminNavItem) => {
+    setActiveSection(item.section);
+    if (item.section === 'operations') {
+      setOpsSubTab(item.subTab as typeof opsSubTab);
+    } else {
+      setCatalogSubTab(item.subTab as typeof catalogSubTab);
+    }
+  };
+  const handleJumpToAdminTab = (key: AdminTabKey) => {
+    const match = filterAdminNavItems('').find((i) => i.key === key);
+    if (match) handleSelectAdminNavItem(match);
+  };
+  const getAdminNavBadge = (key: AdminTabKey): number => {
+    if (key === 'moderation') return pendingProducts.length;
+    if (key === 'exhibitions') return pendingExhibitionsCount;
+    if (key === 'messages') return unreadCount + unreadAdminChatCount;
+    if (key === 'questions') return pendingQuestionsCount;
+    if (key === 'stock') return expiredRenewableProducts.length;
+    return 0;
+  };
+
   return (
-    <div className="space-y-5 text-[#1C1B18]" dir={isFa ? 'rtl' : 'ltr'}>
-      {/* Standalone 2-Section Selector when rendered directly without parent shell */}
-      {!section && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveSection('operations')}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-start transition-colors cursor-pointer ${
-              activeSection === 'operations'
-                ? 'border-[#2B2623] bg-[#2B2623] text-white'
-                : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-black">
-                {isFa ? 'بخش ۱: کاربران، گالری‌ها و نظارت ارتباطات' : 'Section 1: Galleries, Users & Comms Oversight'}
-              </div>
-              <div className={`text-xs mt-0.5 tabular-nums ${activeSection === 'operations' ? 'text-white/80' : 'text-[#6E675F]'}`}>
-                {isFa
-                  ? 'ویرایش نام و تنظیمات گالری‌ها، نقش کاربران، چت‌ها و نظرات'
-                  : 'Gallery settings & names, user roles, chat control & reviews'}
-              </div>
-            </div>
-            <Store className="w-5 h-5 shrink-0" />
-          </button>
+    <div className="space-y-4 text-[#1C1B18]" dir={isFa ? 'rtl' : 'ltr'}>
+      <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)] gap-4 lg:gap-5 items-start">
+        {/* Grouped Sidebar (Desktop sticky, Mobile compact searchable menu) */}
+        <aside className="rounded-2xl border border-[#E2DBD0] bg-white p-3 space-y-3 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-9rem)] lg:overflow-y-auto scrollbar-thin">
+          {/* Global Admin Search */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6E675F]" />
+            <input
+              type="text"
+              value={adminNavSearch}
+              onChange={(e) => setAdminNavSearch(e.target.value)}
+              placeholder={isFa ? 'جستجوی سریع بخش‌های پنل...' : 'Search admin sections...'}
+              className="w-full min-h-9 rounded-xl border border-[#E2DBD0] bg-[#FAF8F4] ps-8 pe-8 text-xs font-medium text-[#1C1B18] focus:outline-none focus:border-[#2B2623]"
+            />
+            {adminNavSearch && (
+              <button
+                type="button"
+                onClick={() => setAdminNavSearch('')}
+                aria-label={isFa ? 'پاک کردن جستجو' : 'Clear search'}
+                className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#6E675F] hover:text-[#1C1B18] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setActiveSection('catalog')}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-start transition-colors cursor-pointer ${
-              activeSection === 'catalog'
-                ? 'border-[#2B2623] bg-[#2B2623] text-white'
-                : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-            }`}
-          >
-            <div>
-              <div className="text-sm font-black">
-                {isFa ? 'بخش ۲: کاتالوگ، تایید محتوا و تحلیل سامانه' : 'Section 2: Catalog, Moderation & Analytics'}
-              </div>
-              <div className={`text-xs mt-0.5 tabular-nums ${activeSection === 'catalog' ? 'text-white/80' : 'text-[#6E675F]'}`}>
-                {isFa
-                  ? `آمار سامانه، صف تایید (${pendingProducts.length})، مدیریت اثر و پایگاه‌داده`
-                  : `KPIs, approval queue (${pendingProducts.length}), catalog & DB tools`}
-              </div>
-            </div>
-            <Layers className="w-5 h-5 shrink-0" />
-          </button>
-        </div>
-      )}
+          {/* Mobile compact selector */}
+          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {filteredAdminNavItems.map((item) => {
+              const isActive = currentAdminTabKey === item.key;
+              const badge = getAdminNavBadge(item.key);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => handleSelectAdminNavItem(item)}
+                  className={`shrink-0 inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold whitespace-nowrap cursor-pointer ${
+                    isActive
+                      ? 'border-[#2B2623] bg-[#2B2623] text-white'
+                      : 'border-[#E2DBD0] bg-[#FAF8F4] text-[#2B2623]'
+                  }`}
+                >
+                  <span>{isFa ? item.labelFa : item.labelEn}</span>
+                  {badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                        isActive ? 'bg-[#9C7A54] text-white' : 'bg-[#FAF1E2] text-[#A66E24]'
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            {filteredAdminNavItems.length === 0 && (
+              <span className="text-xs text-[#6E675F] px-2 py-1">
+                {isFa ? 'بخشی یافت نشد.' : 'No matching sections.'}
+              </span>
+            )}
+          </div>
 
+          {/* Desktop grouped list */}
+          <nav aria-label={isFa ? 'منوی پنل مدیریت' : 'Admin navigation'} className="hidden lg:block space-y-4">
+            {ADMIN_NAV_GROUPS.map((group) => {
+              const items = filteredAdminNavItems.filter((i) => i.group === group.id);
+              if (items.length === 0) return null;
+              return (
+                <div key={group.id} className="space-y-1">
+                  <p className="px-2 text-[11px] font-black text-[#8A8177]">
+                    {isFa ? group.labelFa : group.labelEn}
+                  </p>
+                  <div className="space-y-0.5">
+                    {items.map((item) => {
+                      const isActive = currentAdminTabKey === item.key;
+                      const badge = getAdminNavBadge(item.key);
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => handleSelectAdminNavItem(item)}
+                          className={`w-full min-h-9 flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs font-bold text-start transition-colors cursor-pointer ${
+                            isActive
+                              ? 'bg-[#2B2623] text-white'
+                              : 'text-[#2B2623] hover:bg-[#FAF8F4]'
+                          }`}
+                        >
+                          <span className="truncate">{isFa ? item.labelFa : item.labelEn}</span>
+                          {badge > 0 && (
+                            <span
+                              className={`shrink-0 px-1.5 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
+                                isActive ? 'bg-[#9C7A54] text-white' : 'bg-[#FAF1E2] text-[#A66E24] border border-[#A66E24]/30'
+                              }`}
+                            >
+                              {badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+            {filteredAdminNavItems.length === 0 && (
+              <p className="px-2 py-4 text-center text-xs text-[#6E675F]">
+                {isFa ? 'بخشی با این عبارت یافت نشد.' : 'No sections found.'}
+              </p>
+            )}
+          </nav>
+        </aside>
+
+        {/* Main Content Column */}
+        <div className="min-w-0 space-y-5">
       {/* ================================================================= */}
-      {/* SECTION 1: USERS, STORES, CHAT OVERSIGHT & REVIEWS                */}
+      {/* SECTION 1: OVERVIEW, USERS, STORES, CHAT OVERSIGHT & REVIEWS      */}
       {/* ================================================================= */}
       {activeSection === 'operations' && (
         <div className="space-y-5">
-          {/* Segmented Sub-navigation */}
-          <nav
-            aria-label={isFa ? 'زیربخش‌های عملیات و ارتباطات' : 'Operations sub-navigation'}
-            className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E2DBD0] bg-white p-2"
-          >
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('orders')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                opsSubTab === 'orders' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <span>{isFa ? 'سفارش‌ها و مرجوعی' : 'Orders & Returns'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('sellers')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                opsSubTab === 'sellers' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <Store className="w-4 h-4" />
-              <span>{isFa ? `هنرمندان و گالری‌ها (${sellersList.length})` : `Partner Galleries (${sellersList.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('customers')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                opsSubTab === 'customers' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              <span>{isFa ? `مجموعه‌داران و مخاطبان (${customersList.length})` : `Collectors (${customersList.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('users')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                opsSubTab === 'users' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>{isFa ? `کاربران و نقش‌ها (${usersList.length})` : `Users & Roles (${usersList.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('messages')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                opsSubTab === 'messages' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <Mail className="w-4 h-4" />
-              <span>
-                {isFa ? 'چت‌ها، پیام‌ها و کنترل ارتباطات' : 'Chats & Routing Control'}
-                {unreadCount + unreadAdminChatCount > 0 && ` (${unreadCount + unreadAdminChatCount})`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('reviews')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                opsSubTab === 'reviews' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <MessageSquare className="w-4 h-4" />
-              <span>{isFa ? 'مدیریت و پالایش نظرات' : 'Reviews Moderation'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('coupons')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                opsSubTab === 'coupons' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <TicketPercent className="w-4 h-4" />
-              <span>{isFa ? 'کدهای تخفیف و کوپن' : 'Coupons'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setOpsSubTab('questions')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                opsSubTab === 'questions' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE] hover:text-[#1C1B18]'
-              }`}
-            >
-              <HelpCircle className="w-4 h-4" />
-              <span>
-                {isFa ? 'پرسش و پاسخ مجموعه‌داران' : 'Artwork Q&A'}
-                {pendingQuestionsCount > 0 && (
-                  isFa
-                    ? ` (${pendingQuestionsCount.toLocaleString('fa-IR')} جدید)`
-                    : ` (${pendingQuestionsCount} new)`
-                )}
-              </span>
-            </button>
-          </nav>
+          {opsSubTab === 'overview' && (
+            <AdminOverviewSection
+              isFa={isFa}
+              totalProducts={products.length}
+              pendingProductsCount={pendingProducts.length}
+              sellersCount={sellersList.length}
+              usersCount={usersList.length}
+              unreadMessagesCount={unreadCount}
+              unreadChatCount={unreadAdminChatCount}
+              pendingQuestionsCount={pendingQuestionsCount}
+              onJumpToTab={handleJumpToAdminTab}
+            />
+          )}
 
           {opsSubTab === 'orders' && (
             <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
@@ -2753,165 +2766,6 @@ export default function AdminPanel({
       {/* ================================================================= */}
       {activeSection === 'catalog' && (
         <div className="space-y-5">
-          {/* Segmented Sub-navigation */}
-          <nav
-            aria-label={isFa ? 'زیربخش‌های کاتالوگ و تحلیل' : 'Catalog sub-navigation'}
-            className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#E2DBD0] bg-white p-2"
-          >
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('moderation')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'moderation' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>
-                {isFa ? `صف تایید آثار (${pendingProducts.length})` : `Approvals (${pendingProducts.length})`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('catalog')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'catalog' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-              <span>{isFa ? `مدیریت کل آثار (${products.length})` : `All Artworks (${products.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('stock')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'stock'
-                  ? 'bg-[#2B2623] text-white'
-                  : expiredRenewableProducts.length > 0
-                  ? 'bg-[#FAF1E2] text-[#A66E24] border border-[#A66E24]/30 hover:bg-[#EFE5D8]'
-                  : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Package className="w-4 h-4" />
-              <span>
-                {isFa
-                  ? `ناموجود و منقضی (${outOfStockProducts.length})`
-                  : `Out of Stock (${outOfStockProducts.length})`}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('categories')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'categories' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <FolderKanban className="w-4 h-4" />
-              <span>{isFa ? `دسته‌بندی‌ها و فیلترها (${categories.length})` : `Categories (${categories.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('banners')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'banners' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>{isFa ? `بنرهای ویترین گالری (${heroSlides.length})` : `Hero Banners (${heroSlides.length})`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('upload')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'upload' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Upload className="w-4 h-4" />
-              <span>{isFa ? 'ثبت مستقیم اثر' : 'Direct Upload'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('analytics')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'analytics' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <TrendingUp className="w-4 h-4" />
-              <span>{isFa ? 'آمار و تعاملات' : 'Analytics'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('oversight')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'oversight' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-              <span>{isFa ? 'نظارت و گزارش‌دهی' : 'Oversight & Reports'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('maintenance')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'maintenance' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <HardDrive className="w-4 h-4" />
-              <span>{isFa ? 'نگهداری پایگاه‌داده' : 'Maintenance'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('seo')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'seo' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Globe className="w-4 h-4" />
-              <span>{isFa ? 'سئو و محتوا' : 'SEO & Content'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('site-cms')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'site-cms' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Palette className="w-4 h-4" />
-              <span>{isFa ? 'لوگو، درباره ما و قوانین' : 'Brand & Pages'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('visitor-logs')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                catalogSubTab === 'visitor-logs' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Activity className="w-4 h-4" />
-              <span>{isFa ? 'رفتار و لاگ بازدیدکنندگان' : 'Visitor Behavior'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setCatalogSubTab('logs')}
-              className={`min-h-10 flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                catalogSubTab === 'logs' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:bg-[#F7F4EE]'
-              }`}
-            >
-              <Terminal className="w-4 h-4" />
-              <span>{isFa ? 'لاگ‌های سرور' : 'Server Logs'}</span>
-            </button>
-          </nav>
-
           {/* SUB-TAB 2A: MODERATION QUEUE */}
           {catalogSubTab === 'moderation' && (
             <div className="rounded-2xl border border-[#E2DBD0] bg-white p-5 space-y-4">
@@ -3833,7 +3687,7 @@ export default function AdminPanel({
                               max="1000"
                               value={catMaxOrderQty}
                               onChange={(e) => setCatMaxOrderQty(e.target.value)}
-                              placeholder={isFa ? 'مثلاً ۱ برای دستباف یا خالی' : 'Unlimited'}
+                              placeholder={isFa ? 'مثلاً ۱ برای اثر تک‌نسخه یا خالی' : 'Unlimited'}
                               className="w-full min-h-9 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] px-3 text-xs font-bold text-[#1C1B18] tabular-nums"
                             />
                           </label>
@@ -4184,6 +4038,17 @@ export default function AdminPanel({
                 updateHeroSlide={updateHeroSlide}
                 deleteHeroSlide={deleteHeroSlide}
                 onNotify={triggerFeedback}
+              />
+            </Suspense>
+          )}
+
+          {/* SUB-TAB 2B-4: EXHIBITIONS & ARTWORKS APPROVAL */}
+          {catalogSubTab === 'exhibitions' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <AdminExhibitionsPanel
+                isFa={isFa}
+                onNotify={triggerFeedback}
+                onPendingCountChange={setPendingExhibitionsCount}
               />
             </Suspense>
           )}
@@ -4932,6 +4797,8 @@ export default function AdminPanel({
           )}
         </div>
       )}
+        </div>
+      </div>
 
       {/* Admin Edit Product Modal */}
       {adminEditingProduct && (

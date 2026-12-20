@@ -42,7 +42,7 @@ export const MaterialSelectorDrawer: React.FC<MaterialSelectorDrawerProps> = ({
         <span className="flex items-center gap-1.5">
           <Layers className="w-4 h-4 text-[#9C7A54]" />
           {isFa ? (
-            category === 'rug' ? 'انتخاب فرش دست‌بافت یا افزودن اثر:' :
+            category === 'rug' ? 'انتخاب اثر دکوراتیو کف یا افزودن اثر:' :
             category === 'table-rug' ? 'انتخاب تابلو یا اثر هنری سفارشی:' :
             category === 'sculpture' ? 'انتخاب مجسمه سه‌بعدی:' :
             'انتخاب اثر کف یا افزودن نمونه:'

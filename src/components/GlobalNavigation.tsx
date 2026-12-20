@@ -10,6 +10,7 @@ import {
   FileText,
   Globe,
   Grid2X2,
+  Heart,
   Home,
   Images,
   Info,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useCart } from '../contexts/CartContext';
 import { useContactMessages } from '../contexts/ContactMessagesContext';
 import { CategoryDefinition } from '../types/database';
 import { productPath, storePath } from '../utils/productPath';
@@ -49,8 +51,7 @@ const MAIN_LINKS = [
 
 const EXPERIENCE_LINKS = [
   { path: '/dotgallery/studio/compare', legacyPath: '/final-selection-test', labelFa: 'مقایسه آثار در فضا', labelEn: 'Compare in Space', icon: Layers3 },
-  { path: '/dotgallery/studio/room', legacyPath: '/premade-decor', labelFa: 'پرو در چیدمان آماده', labelEn: 'Room Scene Fitting', icon: Images },
-  { path: '/dotgallery/studio/exhibition', legacyPath: '/rug-expo', labelFa: 'نمایشگاه مجازی ۳بعدی', labelEn: 'Virtual 3D Exhibition', icon: Grid2X2 },
+  { path: '/dotgallery/exhibitions', legacyPath: '/exhibitions', labelFa: 'نمایشگاه‌های زمان‌بندی‌شده', labelEn: 'Scheduled Exhibitions', icon: Grid2X2 },
 ];
 
 const INFO_LINKS = [
@@ -76,8 +77,8 @@ function getCurrentRouteLabel(
   if (pathname === '/artists' || pathname === '/artists/' || pathname === '/dotgallery/artists' || pathname === '/dotgallery/artists/') return isFa ? 'هنرمندان و نگارخانه‌ها' : 'Artists';
   if (pathname === '/' || pathname === '/dotgallery' || pathname === '/dotgallery/' || pathname === '/decor' || pathname === '/decor/') return isFa ? 'گالری هنر' : 'Gallery';
   if (pathname.startsWith('/cart')) return isFa ? 'سبد انتخاب آثار' : 'Selection Basket';
-  if (pathname.includes('/rug-expo') || pathname.includes('/studio/exhibition') || pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/' || pathname === '/decor/studio') return isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition';
-  if (pathname.includes('/premade-decor') || pathname.includes('/studio/room')) return isFa ? 'چیدمان آماده' : 'Room Studio';
+  if (pathname.startsWith('/dotgallery/exhibitions') || pathname === '/exhibitions' || pathname === '/exhibitions/') return isFa ? 'نمایشگاه‌ها' : 'Exhibitions';
+  if (pathname.includes('/rug-expo') || pathname.includes('/studio/exhibition') || pathname === '/dotgallery/studio' || pathname === '/dotgallery/studio/' || pathname === '/decor/studio') return isFa ? 'تالار سه‌بعدی' : '3D Showroom';
   if (pathname.includes('/final-selection-test') || pathname.includes('/studio/compare')) return isFa ? 'مقایسه آثار در فضا' : 'Compare Suite';
   const matchedCategory = categories.find(
     (c) =>
@@ -91,7 +92,7 @@ function getCurrentRouteLabel(
   if (matchedCategory) return isFa ? matchedCategory.nameFa : matchedCategory.nameEn || matchedCategory.nameFa;
   if (pathname.includes('/table-rug')) return isFa ? 'آثار کلکسیونی و قابی' : 'Wall Art';
   if (pathname.includes('/sculpture')) return isFa ? 'مجسمه و آثار حجمی' : '3D Sculpture';
-  if (pathname.includes('/rug')) return isFa ? 'هنر کف و فرش دستباف' : 'Floor Art';
+  if (pathname.includes('/rug')) return isFa ? 'آثار دکوراتیو کف' : 'Floor Art';
   if (pathname.startsWith('/store/') || pathname.startsWith('/dotgallery/') || pathname.startsWith('/decor/')) return isFa ? 'آتلیه و اثر هنری' : 'Atelier & Art';
   return isFa ? 'دسترسی سریع' : 'Quick Nav';
 }
@@ -104,12 +105,17 @@ function getRoleLabel(role: string | undefined, isFa: boolean): string {
 
 export default function GlobalNavigation() {
   const { allProducts, allUserProfiles, user, openAuthModal, categories, activeCategories } = useAuth();
+  const { lines } = useCart();
   const {
     unreadUserChatCount,
     unreadBroadcastCount,
     unreadAdminChatCount,
     unreadSellerChatCount,
   } = useContactMessages();
+  const cartCount = useMemo(
+    () => lines.reduce((total, line) => total + line.quantity, 0),
+    [lines]
+  );
 
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -279,6 +285,21 @@ export default function GlobalNavigation() {
 
   const hideMenuInDock = shouldHideDockMenuButton(dockAction, stickyCta);
   const isCompactDock = Boolean(dockAction && stickyCta);
+  const isCompareActive = pathname.includes('/studio/compare') || pathname.includes('/final-selection-test');
+  const isExpoActive = pathname.startsWith('/dotgallery/exhibitions') || pathname === '/exhibitions' || pathname === '/exhibitions/';
+  const isCartActive = pathname.startsWith('/cart');
+
+  const handleOpenFavorites = () => {
+    if (!user) {
+      openAuthModal(
+        isFa
+          ? 'برای مشاهده آثار نشان‌شده و علاقه‌مندی‌ها ابتدا وارد حساب کاربری شوید.'
+          : 'Please sign in to view your saved favorites.'
+      );
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('npv-open-account', { detail: { tab: 'favorites' } }));
+  };
 
   return (
     <div dir={isFa ? 'rtl' : 'ltr'}>
@@ -286,137 +307,212 @@ export default function GlobalNavigation() {
         aria-hidden="true"
         className="hidden md:block pointer-events-none fixed inset-x-0 bottom-0 h-20 z-[44] bg-gradient-to-t from-[#F7F4EE]/90 via-[#F7F4EE]/40 to-transparent"
       />
-      <div
-        className={`fixed bottom-0 inset-x-0 border-t border-[#E2DBD0] bg-[#FFFFFF]/95 backdrop-blur-md shadow-[0_-8px_28px_rgba(28,27,24,0.10)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform md:bottom-4 md:left-1/2 md:right-auto md:inset-x-auto md:-translate-x-1/2 md:w-auto md:max-w-[94vw] md:rounded-full md:border md:border-[#E2DBD0] md:pb-0 md:shadow-[0_14px_38px_rgba(28,27,24,0.16)] ${
+      <nav
+        aria-label={isFa ? 'نوار ناوبری پایین' : 'Bottom navigation dock'}
+        className={`fixed bottom-0 inset-x-0 border-t border-[#E2DBD0] bg-[#FFFFFF]/96 backdrop-blur-md shadow-[0_-8px_28px_rgba(28,27,24,0.10)] pb-[env(safe-area-inset-bottom)] transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform md:bottom-4 md:left-1/2 md:right-auto md:inset-x-auto md:-translate-x-1/2 md:w-auto md:max-w-[96vw] md:rounded-full md:border md:border-[#E2DBD0] md:pb-0 md:shadow-[0_14px_38px_rgba(28,27,24,0.16)] ${
           dockAction ? 'z-[60] md:z-[45]' : 'z-[45]'
         }`}
       >
-        <div
-          className={`mx-auto flex max-w-3xl items-center justify-center py-2 md:gap-2 md:px-3 md:py-2 ${
-            isCompactDock ? 'gap-1.5 px-2' : 'gap-2 sm:gap-3 px-2.5'
-          }`}
-        >
-          {/* Menu Toggle (hidden on Product Page so View in Space & Cart/Inquiry CTAs stay spacious and readable) */}
-          {!hideMenuInDock && (
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-expanded={menuOpen}
-              aria-label={isFa ? 'باز کردن منوی بخش‌های گالری و هنرمندان' : 'Open gallery navigation menu'}
-              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#2B2623] px-3.5 text-xs font-bold text-[#F7F4EE] shadow-sm transition hover:bg-[#171412] active:scale-95 cursor-pointer sm:px-4"
-            >
-              <Menu size={15} className="shrink-0" />
-              <span className="inline whitespace-nowrap">{isFa ? 'منو' : 'Menu'}</span>
-            </button>
-          )}
-
-          {/* Contextual Product Live Space View Button (persists down the entire product page) */}
-          {dockAction && (
-            <button
-              type="button"
-              data-testid="dock-ar-action"
-              onClick={dockAction.onClick}
-              disabled={dockAction.disabled || dockAction.loading}
-              className={`flex h-10 shrink-0 items-center justify-center rounded-full font-black text-[#F7F4EE] shadow-sm transition active:scale-95 disabled:opacity-55 cursor-pointer ${
-                isCompactDock
-                  ? 'gap-1 px-2.5 text-[11px] sm:gap-1.5 sm:px-3.5 sm:text-xs'
-                  : 'gap-1.5 px-3 text-xs sm:px-4'
-              } ${
-                dockAction.loading
-                  ? 'bg-[#2B2623]'
-                  : 'bg-[#2B2623] hover:bg-[#171412] ring-1 ring-[#9C7A54]/60'
-              }`}
-            >
-              {dockAction.loading ? (
-                <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin shrink-0" />
-              ) : (
-                <Camera size={14} className="shrink-0 text-[#EFE5D8]" />
-              )}
-              <span className="whitespace-nowrap">{dockAction.label}</span>
-            </button>
-          )}
-
-          {/* Chat Button inside Bottom Dock */}
-          <button
-            type="button"
-            onClick={handleChatButtonClick}
-            aria-label={
-              !user
-                ? isFa
-                  ? 'گفت‌وگوی آنلاین (نیازمند ورود)'
-                  : 'Live Chat (Sign in required)'
-                : isFa
-                ? 'گفت‌وگوی آنلاین و پیام‌ها'
-                : 'Live Chat & Messages'
-            }
-            className={`relative flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              isCompactDock
-                ? 'gap-1 px-2 text-[11px] sm:gap-1.5 sm:px-3 sm:text-xs'
-                : 'gap-1.5 px-3.5 text-xs sm:px-4'
-            }`}
-          >
-            <MessageSquare size={15} className="shrink-0 text-[#9C7A54]" />
-            <span className="inline whitespace-nowrap">{isFa ? 'چت' : 'Chat'}</span>
-            {user && chatUnreadBadge > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#9E3333] px-1.5 text-[10px] font-black text-white tabular-nums">
-                {chatUnreadBadge.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
-              </span>
+        {isCompactDock ? (
+          /* Product Page Dock: Spacious View in Space + Glowy Add to Cart / Inquiry */
+          <div className="mx-auto flex max-w-4xl items-center justify-center gap-1.5 px-2 py-2 sm:gap-2.5 sm:px-3">
+            {dockAction && (
+              <button
+                type="button"
+                data-testid="dock-ar-action"
+                onClick={dockAction.onClick}
+                disabled={dockAction.disabled || dockAction.loading}
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#2B2623] px-3 text-[11px] font-black text-[#F7F4EE] shadow-sm transition hover:bg-[#171412] active:scale-95 disabled:opacity-55 cursor-pointer ring-1 ring-[#9C7A54]/60 sm:px-4 sm:text-xs"
+              >
+                {dockAction.loading ? (
+                  <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin shrink-0" />
+                ) : (
+                  <Camera size={14} className="shrink-0 text-[#EFE5D8]" />
+                )}
+                <span className="whitespace-nowrap">{dockAction.label}</span>
+              </button>
             )}
-          </button>
 
-          {/* Account Button */}
-          <button
-            type="button"
-            onClick={() => {
-              if (user) {
-                window.dispatchEvent(new Event('npv-open-account'));
-              } else {
-                openAuthModal();
-              }
-            }}
-            className={`flex h-10 shrink-0 items-center justify-center rounded-full bg-[#EFEAE0] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer ${
-              isCompactDock
-                ? 'gap-1 px-2 text-[11px] sm:gap-1.5 sm:px-3 sm:text-xs'
-                : 'gap-1.5 px-3.5 text-xs sm:px-4'
-            }`}
-          >
-            <UserRound size={15} className="shrink-0 text-[#2B2623]" />
-            <span className="inline whitespace-nowrap">
-              {user ? (isFa ? 'پنل من' : 'My Panel') : isFa ? 'ورود' : 'Login'}
-            </span>
-          </button>
-
-          {/* Sticky Glowy Product CTA (Cart or Price Inquiry when scrolled down past inline CTA) */}
-          {stickyCta && (
             <button
               type="button"
-              data-testid="dock-sticky-cta"
-              onClick={stickyCta.onClick}
-              disabled={stickyCta.disabled || stickyCta.loading}
-              className={`flex h-10 shrink-0 items-center justify-center rounded-full text-white transition active:scale-95 cursor-pointer disabled:cursor-default ${
-                isCompactDock
-                  ? 'gap-1 px-2.5 text-[11px] sm:gap-1.5 sm:px-4 sm:text-xs font-black'
-                  : 'gap-1.5 px-3 sm:px-4 text-xs font-black'
-              } ${
-                stickyCta.sent || stickyCta.inCart
-                  ? 'bg-[#2F684E] hover:bg-[#26543F] shadow-sm'
-                  : 'bg-gradient-to-l from-[#9C7A54] via-[#B28C62] to-[#7D5F3E] hover:brightness-105 npv-glow-cta ring-1 ring-[#EFE5D8]/60'
+              onClick={handleChatButtonClick}
+              aria-label={isFa ? 'گفت‌وگوی آنلاین و پیام‌ها' : 'Live Chat & Messages'}
+              className="relative flex h-10 shrink-0 items-center justify-center gap-1 rounded-full bg-[#EFEAE0] px-2.5 text-[11px] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer sm:px-3 sm:text-xs"
+            >
+              <MessageSquare size={14} className="shrink-0 text-[#9C7A54]" />
+              <span className="whitespace-nowrap">{isFa ? 'چت' : 'Chat'}</span>
+              {user && chatUnreadBadge > 0 && (
+                <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#9E3333] px-1 text-[10px] font-black text-white tabular-nums">
+                  {chatUnreadBadge.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (user) {
+                  window.dispatchEvent(new Event('npv-open-account'));
+                } else {
+                  openAuthModal();
+                }
+              }}
+              className="hidden min-[410px]:flex h-10 shrink-0 items-center justify-center gap-1 rounded-full bg-[#EFEAE0] px-2.5 text-[11px] font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer sm:px-3 sm:text-xs"
+            >
+              <UserRound size={14} className="shrink-0 text-[#2B2623]" />
+              <span className="whitespace-nowrap">
+                {user ? (isFa ? 'پنل من' : 'Panel') : isFa ? 'ورود' : 'Login'}
+              </span>
+            </button>
+
+            {stickyCta && (
+              <button
+                type="button"
+                data-testid="dock-sticky-cta"
+                onClick={stickyCta.onClick}
+                disabled={stickyCta.disabled || stickyCta.loading}
+                className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-black text-white transition active:scale-95 cursor-pointer disabled:cursor-default sm:px-4 sm:text-xs ${
+                  stickyCta.sent || stickyCta.inCart
+                    ? 'bg-[#2F684E] hover:bg-[#26543F] shadow-sm'
+                    : 'bg-gradient-to-l from-[#9C7A54] via-[#B28C62] to-[#7D5F3E] hover:brightness-105 npv-glow-cta ring-1 ring-[#EFE5D8]/60'
+                }`}
+              >
+                {stickyCta.loading ? (
+                  <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin shrink-0" />
+                ) : stickyCta.sent || stickyCta.inCart ? (
+                  <Check size={14} className="shrink-0" aria-hidden="true" />
+                ) : stickyCta.mode === 'inquiry' ? (
+                  <MessageSquare size={14} className="shrink-0" aria-hidden="true" />
+                ) : (
+                  <ShoppingBag size={14} className="shrink-0" aria-hidden="true" />
+                )}
+                <span className="whitespace-nowrap">{stickyCta.label}</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          /* Standard Dock: Bold Display Modes, Compare, Favorites, Cart, Menu & Account */
+          <div className={`mx-auto grid ${hideMenuInDock ? 'grid-cols-5' : 'grid-cols-6'} items-center gap-0.5 px-1.5 py-1.5 md:flex md:items-center md:justify-center md:gap-1.5 md:px-2.5 md:py-2`}>
+            {/* Menu */}
+            {!hideMenuInDock && (
+              <button
+                type="button"
+                onClick={() => setMenuOpen((prev) => !prev)}
+                aria-expanded={menuOpen}
+                aria-label={isFa ? 'باز کردن منوی بخش‌های گالری و هنرمندان' : 'Open gallery navigation menu'}
+                className="flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 rounded-xl md:rounded-full bg-[#2B2623] md:px-3.5 text-[10px] md:text-xs font-black text-[#F7F4EE] shadow-xs transition hover:bg-[#171412] active:scale-95 cursor-pointer"
+              >
+                <Menu size={16} className="shrink-0" />
+                <span className="whitespace-nowrap">{isFa ? 'منو' : 'Menu'}</span>
+              </button>
+            )}
+
+            {/* Compare Suite (boldly highlighted so visitors discover it!) */}
+            <a
+              href="/dotgallery/studio/compare"
+              onClick={(e) => navigateTo('/dotgallery/studio/compare', e)}
+              data-testid="dock-compare-btn"
+              className={`flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 rounded-xl md:rounded-full md:px-3.5 text-[10px] md:text-xs font-black transition active:scale-95 cursor-pointer ${
+                isCompareActive
+                  ? 'bg-[#9C7A54] text-white shadow-sm'
+                  : 'bg-[#EFE5D8] text-[#2B2623] ring-1 ring-[#9C7A54]/35 hover:bg-[#E5D6C3]'
               }`}
             >
-              {stickyCta.loading ? (
-                <span className="h-3.5 w-3.5 rounded-full border-2 border-white/40 border-t-white animate-spin shrink-0" />
-              ) : stickyCta.sent || stickyCta.inCart ? (
-                <Check size={14} className="shrink-0" aria-hidden="true" />
-              ) : stickyCta.mode === 'inquiry' ? (
-                <MessageSquare size={14} className="shrink-0" aria-hidden="true" />
-              ) : (
-                <ShoppingBag size={14} className="shrink-0" aria-hidden="true" />
-              )}
-              <span className="whitespace-nowrap">{stickyCta.label}</span>
+              <Layers3 size={16} className={`shrink-0 ${isCompareActive ? 'text-white' : 'text-[#7D5F3E]'}`} />
+              <span className="whitespace-nowrap">{isFa ? 'مقایسه' : 'Compare'}</span>
+            </a>
+
+            {/* Exhibitions — Prominently highlighted on BOTH mobile and desktop */}
+            <a
+              href="/dotgallery/exhibitions"
+              onClick={(e) => navigateTo('/dotgallery/exhibitions', e)}
+              data-testid="dock-exhibitions-btn"
+              className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 shrink-0 rounded-xl md:rounded-full md:px-4 text-[10px] md:text-xs font-black transition active:scale-95 cursor-pointer ${
+                isExpoActive
+                  ? 'bg-[#7D5F3E] text-white shadow-md ring-2 ring-[#9C7A54]/50'
+                  : 'bg-[#9C7A54] text-white shadow-sm ring-1 ring-[#7D5F3E]/40 hover:bg-[#7D5F3E]'
+              }`}
+            >
+              <Sparkles size={16} className="shrink-0 text-white" />
+              <span className="whitespace-nowrap">{isFa ? 'نمایشگاه' : 'Exhibits'}</span>
+            </a>
+
+            {/* Favorites */}
+            <button
+              type="button"
+              onClick={handleOpenFavorites}
+              data-testid="dock-favorites-btn"
+              aria-label={isFa ? 'علاقه‌مندی‌های من' : 'My favorites'}
+              className="flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 rounded-xl md:rounded-full bg-[#FAF8F4] md:bg-[#EFEAE0] md:px-3.5 text-[10px] md:text-xs font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer"
+            >
+              <Heart size={16} className="shrink-0 text-[#9C7A54]" />
+              <span className="whitespace-nowrap">{isFa ? 'علاقه' : 'Favs'}</span>
             </button>
-          )}
-        </div>
-      </div>
+
+            {/* Cart */}
+            <a
+              href="/cart"
+              onClick={(e) => navigateTo('/cart', e)}
+              data-testid="dock-cart-btn"
+              aria-label={isFa ? 'سبد خرید و انتخاب آثار' : 'Cart'}
+              className={`relative flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 rounded-xl md:rounded-full md:px-3.5 text-[10px] md:text-xs font-black transition active:scale-95 cursor-pointer ${
+                isCartActive
+                  ? 'bg-[#2B2623] text-[#F7F4EE]'
+                  : 'bg-[#FAF8F4] md:bg-[#EFEAE0] text-[#1C1B18] hover:bg-[#E2DBD0]'
+              }`}
+            >
+              <span className="relative flex items-center justify-center">
+                <ShoppingBag size={16} className={`shrink-0 ${isCartActive ? 'text-[#EFE5D8]' : 'text-[#2B2623]'}`} />
+                {user && cartCount > 0 && (
+                  <span className="absolute -top-1.5 -end-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#9C7A54] px-1 text-[9px] font-black text-white tabular-nums md:hidden">
+                    {cartCount.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                  </span>
+                )}
+              </span>
+              <span className="whitespace-nowrap">{isFa ? 'سبد' : 'Cart'}</span>
+              {user && cartCount > 0 && (
+                <span className="hidden md:flex h-5 min-w-5 items-center justify-center rounded-full bg-[#9C7A54] px-1.5 text-[10px] font-black text-white tabular-nums">
+                  {cartCount.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                </span>
+              )}
+            </a>
+
+            {/* Chat (Desktop dock button; mobile opens cleanly from menu/header/floating chat icon) */}
+            <button
+              type="button"
+              onClick={handleChatButtonClick}
+              aria-label={isFa ? 'گفت‌وگوی آنلاین و پیام‌ها' : 'Live Chat & Messages'}
+              className="hidden md:flex relative h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#EFEAE0] px-3.5 text-xs font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer"
+            >
+              <MessageSquare size={15} className="shrink-0 text-[#9C7A54]" />
+              <span className="whitespace-nowrap">{isFa ? 'چت' : 'Chat'}</span>
+              {user && chatUnreadBadge > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#9E3333] px-1.5 text-[10px] font-black text-white tabular-nums">
+                  {chatUnreadBadge.toLocaleString(isFa ? 'fa-IR' : 'en-US')}
+                </span>
+              )}
+            </button>
+
+            {/* Account */}
+            <button
+              type="button"
+              onClick={() => {
+                if (user) {
+                  window.dispatchEvent(new Event('npv-open-account'));
+                } else {
+                  openAuthModal();
+                }
+              }}
+              className="flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-12 md:h-10 rounded-xl md:rounded-full bg-[#FAF8F4] md:bg-[#EFEAE0] md:px-3.5 text-[10px] md:text-xs font-bold text-[#1C1B18] transition hover:bg-[#E2DBD0] active:scale-95 cursor-pointer"
+            >
+              <UserRound size={16} className="shrink-0 text-[#2B2623]" />
+              <span className="whitespace-nowrap">
+                {user ? (isFa ? 'پنل من' : 'Panel') : isFa ? 'ورود' : 'Login'}
+              </span>
+            </button>
+          </div>
+        )}
+      </nav>
 
       {/* Animated Viewport Slide-Out Side Menu */}
       <AnimatePresence>

@@ -405,9 +405,9 @@ export default function FloatingChatWidget({ language }: FloatingChatWidgetProps
   return (
     <div
       dir={isFa ? 'rtl' : 'ltr'}
-      className="fixed bottom-20 start-4 sm:start-6 z-[70] select-none font-sans"
+      className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] inset-x-3 sm:inset-x-auto sm:bottom-20 sm:start-6 z-[70] select-none font-sans"
     >
-      <div className="flex h-[560px] max-h-[82dvh] w-[92vw] sm:w-[410px] flex-col overflow-hidden rounded-[26px] border border-[#E2DBD0] bg-white shadow-2xl">
+      <div className="flex h-[560px] max-h-[calc(100dvh-6.75rem-env(safe-area-inset-bottom))] sm:max-h-[82dvh] w-full sm:w-[410px] flex-col overflow-hidden rounded-[26px] border border-[#E2DBD0] bg-white shadow-2xl">
         {/* Header */}
         <div className="border-b border-[#2E2924] bg-gradient-to-r from-[#2B2623] to-[#181614] p-4 text-[#F7F4EE] space-y-3 shrink-0">
           <div className="flex items-center justify-between gap-2">

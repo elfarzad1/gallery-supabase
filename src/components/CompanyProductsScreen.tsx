@@ -30,12 +30,13 @@ import {
 } from 'lucide-react';
 import { Language } from '../types';
 import { useAuth } from '../contexts/AuthContext';
-import { RUG_MATERIALS, TABLO_RUG_MATERIALS, SCULPTURE_MATERIALS } from '../data';
+import { RUG_MATERIALS, TABLO_RUG_MATERIALS } from '../data';
 import { preloadImage } from '../utils/imageCompressor';
 import { TouchScrollContainer } from './common/TouchScrollContainer';
 import { createSlug } from '../utils/seo';
 import { resolveBaseType, doesProductMatchCategory, BASE_TYPE_LABELS } from '../utils/productCategories';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
+import { is3DOrSculptureArtwork } from '../utils/galleryFilters';
 
 interface CompanyProductsScreenProps {
   onBackHome: () => void;
@@ -145,7 +146,7 @@ export default function CompanyProductsScreen({
       (allUserProfiles || []).filter(u => u.role === 'seller' && u.isSuspended).map(u => String(u.uid))
     );
     const rawList = ((allProducts && allProducts.length > 0) ? allProducts : products).filter(
-      p => isProductPubliclyVisible(p, suspendedIds)
+      p => isProductPubliclyVisible(p, suspendedIds) && !is3DOrSculptureArtwork(p, authCategories)
     );
 
     let items = rawList.map(p => ({
@@ -196,12 +197,12 @@ export default function CompanyProductsScreen({
       items = brandMatched;
     }
 
-    // Only add presets if brandFilter is NOT set (public main catalog)
+    // Only add 2D presets if brandFilter is NOT set (sculptures are excluded from comparison)
     const presetRugs = !brandFilter ? RUG_MATERIALS.map(item => ({ ...item, category: 'rug', sellerName: 'dotVisionX Presets' })) : [];
     const presetTablos = !brandFilter ? TABLO_RUG_MATERIALS.map(item => ({ ...item, category: 'table-rug', sellerName: 'dotVisionX Presets' })) : [];
-    const presetSculptures = !brandFilter ? SCULPTURE_MATERIALS.map(item => ({ ...item, category: 'sculpture', sellerName: 'dotVisionX Presets' })) : [];
+    const safeCustomRugs = customRugs.filter(item => !is3DOrSculptureArtwork(item, authCategories));
 
-    const combined = [...items, ...customRugs, ...presetRugs, ...presetTablos, ...presetSculptures];
+    const combined = [...items, ...safeCustomRugs, ...presetRugs, ...presetTablos];
     
     // Deduplicate by ID
     const map = new Map();
@@ -212,7 +213,7 @@ export default function CompanyProductsScreen({
     });
 
     return Array.from(map.values());
-  }, [allProducts, products, brandFilter, customRugs, activeBrandProfile]);
+  }, [allProducts, products, brandFilter, customRugs, activeBrandProfile, authCategories]);
 
   // Filter and sort items based on Tab, Category, Search, and Category Lock
   const filteredDisplayItems = useMemo(() => {
@@ -579,13 +580,14 @@ export default function CompanyProductsScreen({
               {(() => {
                 const catTabs = [
                   { id: 'all', nameFa: 'همه گروه‌ها', nameEn: 'All Categories', baseType: null as string | null },
-                  ...activeCategories.map(c => ({
-                    id: c.slug,
-                    nameFa: c.nameFa,
-                    nameEn: c.nameEn,
-                    baseType: c.baseType,
-                  })),
-                  { id: 'premade-decor', nameFa: 'دیدن فرش در دکور آماده', nameEn: 'Premade Room Scenes', baseType: 'rug' },
+                  ...activeCategories
+                    .filter(c => resolveBaseType(c.slug, authCategories) !== 'sculpture')
+                    .map(c => ({
+                      id: c.slug,
+                      nameFa: c.nameFa,
+                      nameEn: c.nameEn,
+                      baseType: c.baseType,
+                    })),
                 ];
 
                 return catTabs.map(cat => {

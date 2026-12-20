@@ -42,7 +42,7 @@ export interface TileParams {
   contrast?: number; // custom contrast
 }
 
-export type Category = 'rug' | 'table-rug' | 'sculpture' | 'rug-expo' | 'final-selection-test' | 'premade-decor' | 'cart' | (string & {});
+export type Category = 'rug' | 'table-rug' | 'sculpture' | 'rug-expo' | 'final-selection-test' | 'cart' | (string & {});
 
 export type LightMode = 'day' | 'sunset' | 'night';
 

@@ -9,6 +9,7 @@ import {
   Eye,
   Layers,
   Mail,
+  MessageSquare,
   Phone,
   ShieldCheck,
   Sparkles,
@@ -21,6 +22,7 @@ import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
 import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
+import SiteFooter from './common/SiteFooter';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 
 interface AboutPageProps {
@@ -109,28 +111,8 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
             </span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/dotgallery/artists" onClick={(e) => handleLinkClick('/dotgallery/artists', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'هنرمندان' : 'Artists'}
-            </a>
-            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'مجله هنر' : 'Journal'}
-            </a>
-            <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'تماس' : 'Contact'}
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2 shrink-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} />
-            <a
-              href="/"
-              onClick={(e) => handleLinkClick('/', e)}
-              className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
-            >
-              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
-              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-            </a>
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
           </div>
         </div>
       </header>
@@ -238,13 +220,21 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
               <span>{isFa ? 'ارتباط با تیم کیوریشن' : 'Contact Curatorial Team'}</span>
             </a>
             <a
-              href="/dotgallery/studio/exhibition"
-              onClick={(e) => handleLinkClick('/dotgallery/studio/exhibition', e)}
+              href="/dotgallery/exhibitions"
+              onClick={(e) => handleLinkClick('/dotgallery/exhibitions', e)}
               className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#D6CEC1] bg-white px-5 py-2.5 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54]"
             >
               <Compass size={15} />
-              <span>{isFa ? 'نمایشگاه ۳بعدی' : '3D Exhibition'}</span>
+              <span>{isFa ? 'نمایشگاه‌های زمان‌بندی‌شده' : 'Scheduled Exhibitions'}</span>
             </a>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('npv-open-chat'))}
+              className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[#D6CEC1] bg-white px-5 py-2.5 text-xs font-bold text-[#1C1B18] transition hover:border-[#9C7A54] cursor-pointer"
+            >
+              <MessageSquare size={15} className="text-[#9C7A54]" />
+              <span>{isFa ? 'گفت‌وگو با کیوریتور' : 'Curatorial Chat'}</span>
+            </button>
           </div>
         </section>
 
@@ -296,24 +286,8 @@ export default function AboutPage({ language, onNavigate, onOpenCart }: AboutPag
           </a>
         </section>
 
-        <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="font-bold text-[#1C1B18]">{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
-          <nav className="flex flex-wrap items-center gap-5 font-bold">
-            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'قوانین و مقررات' : 'Terms'}
-            </a>
-            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'حریم خصوصی' : 'Privacy'}
-            </a>
-            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
-            </a>
-            <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'تماس با ما' : 'Contact'}
-            </a>
-          </nav>
-        </footer>
       </main>
+      <SiteFooter language={language} onNavigate={onNavigate} className="mt-12" />
     </div>
   );
 }

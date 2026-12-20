@@ -224,14 +224,6 @@ export const CATEGORY_SEO_DATA: Record<
     keywordsFa: ['نمایشگاه مجازی هنر', 'تالار گالری', 'نمایشگاه سه‌بعدی آثار', 'dotVisionX Expo'],
     keywordsEn: ['virtual art expo', '3D exhibition', '3D gallery hall', 'dotVisionX expo'],
   },
-  'premade-decor': {
-    titleFa: 'چیدمان در اتاق دکور | dotVisionX Studio',
-    titleEn: 'Room Decor Staging Studio | dotVisionX',
-    descFa: 'پیش‌نمایش آثار هنری در اتاق‌های دکوراتیو آماده با زاویه دید واقعی و نورپردازی استاندارد.',
-    descEn: 'Stage curated artworks inside photorealistic gallery and interior decor rooms.',
-    keywordsFa: ['چیدمان آثار هنری', 'اتاق دکور', 'پیش‌نمایش در فضا'],
-    keywordsEn: ['room staging', 'interior decor studio', 'art staging'],
-  },
   'final-selection-test': {
     titleFa: 'آتلیه مقایسه و چیدمان چند اثر | dotVisionX Visual Studio',
     titleEn: 'Multi-Artwork Comparison & Space Studio | dotVisionX',

@@ -11,7 +11,7 @@ export interface StorageUploadOptions {
   maxBytes?: number;
   maxDimension?: number;
   quality?: number;
-  category?: 'catalog' | 'chat-attachment' | 'sculpture-glb';
+  category?: 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb';
   purpose?: 'catalog' | 'profile-asset' | 'sculpture-cover';
   productId?: string;
   onProgress?: (percent: number) => void;
@@ -309,7 +309,7 @@ async function runChunkedSessionUpload(
   bytes: Uint8Array,
   totalSha256: string | null,
   chunkSize: number,
-  category: 'catalog' | 'chat-attachment' | 'sculpture-glb',
+  category: 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb',
   onProgress?: (percent: number) => void
 ): Promise<{ url: string; sizeBytes: number }> {
   const totalSize = bytes.byteLength;
@@ -435,7 +435,7 @@ function uploadBytesViaXhrPut(
 }
 
 async function trySupabaseStorageUpload(params: {
-  category: 'catalog' | 'chat-attachment' | 'sculpture-glb';
+  category: 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb';
   ext: 'jpg' | 'png' | 'webp' | 'glb';
   contentType: string;
   bytes: Uint8Array;
@@ -443,6 +443,40 @@ async function trySupabaseStorageUpload(params: {
   productId?: string;
   onProgress?: (percent: number) => void;
 }): Promise<{ url: string; sizeBytes: number } | null> {
+  // All images MUST go through server-side validation & mandatory WebP re-encoding (/api/storage/upload).
+  // Only GLB binaries use direct signed-upload URLs.
+  if (params.category !== 'sculpture-glb') {
+    const cfgRes = await fetch('/api/storage/config', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    }).catch(() => null);
+    const cfg = cfgRes && cfgRes.ok ? await cfgRes.json().catch(() => null) : null;
+    if (cfg?.provider !== 'supabase') {
+      return null;
+    }
+    const copy = new Uint8Array(params.bytes.byteLength);
+    copy.set(params.bytes);
+    const query = new URLSearchParams({ category: params.category });
+    if (params.purpose) query.set('purpose', params.purpose);
+    if (params.productId) query.set('productId', params.productId);
+    const proxyRes = await fetch(`/api/storage/upload?${query.toString()}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: new Blob([copy], { type: 'application/octet-stream' }),
+    });
+    const parsed = await proxyRes.json().catch(() => ({}));
+    if (!proxyRes.ok || typeof parsed?.url !== 'string') {
+      throw new Error(parsed?.error || 'آپلود تصویر با خطا مواجه شد.');
+    }
+    params.onProgress?.(99);
+    return { url: parsed.url, sizeBytes: Number(parsed.sizeBytes || params.bytes.byteLength) };
+  }
+
   const initRes = await requestJsonWithRetry('/api/storage/signed-upload', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -463,7 +497,7 @@ async function trySupabaseStorageUpload(params: {
     await uploadBytesViaXhrPut(initRes.signedUrl, params.contentType, params.bytes, params.onProgress);
     return { url: initRes.publicUrl, sizeBytes: params.bytes.byteLength };
   } catch (directErr) {
-    // Fallback to server-side upload proxy when file fits comfortably under Vercel's 4.5 MB limit
+    // Fallback to server-side upload proxy when file fits comfortably under proxy limit
     if (params.bytes.byteLength <= 3.8 * 1024 * 1024) {
       const copy = new Uint8Array(params.bytes.byteLength);
       copy.set(params.bytes);
@@ -509,7 +543,12 @@ export async function uploadImageWithDetails(
     throw new Error('آدرس تصویر نامعتبر است. لطفاً فایل تصویر را انتخاب کنید.');
   }
 
-  const category: 'catalog' | 'chat-attachment' = options.category === 'chat-attachment' ? 'chat-attachment' : 'catalog';
+  const category: 'catalog' | 'exhibition' | 'chat-attachment' =
+    options.category === 'chat-attachment'
+      ? 'chat-attachment'
+      : options.category === 'exhibition'
+      ? 'exhibition'
+      : 'catalog';
   const effectiveMaxBytes =
     category === 'chat-attachment'
       ? Math.min(options.maxBytes ?? 1024 * 1024, 1024 * 1024)

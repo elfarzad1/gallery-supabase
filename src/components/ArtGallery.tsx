@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Box, ChevronLeft, ChevronRight, ImageOff, Search, SlidersHorizontal, UserRound } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, Box, ChevronLeft, ChevronRight, ImageOff, Search, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react';
 import type { BaseProductType, ProductItem, UserProfile } from '../types/database';
 import { getEffectiveProductCategorySlug, isGalleryArtwork, resolveBaseType } from '../utils/productCategories';
 import { useAuth } from '../contexts/AuthContext';
 import type { Category, Language } from '../types';
 import DecorHero from './DecorHero';
 import TopHeaderTools from './TopHeaderTools';
+import SiteFooter from './common/SiteFooter';
 import SculptureShowcaseSection from './gallery/SculptureShowcaseSection';
 import RecentlyViewedSection from './gallery/RecentlyViewedSection';
+import ExhibitionAnnouncementsSection from './exhibitions/ExhibitionAnnouncementsSection';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 import {
   buildArtworkCountBySeller,
@@ -240,7 +242,7 @@ export function ArtistProfile({ artist, products, language = 'fa', onHome, onArt
             <button type="button" onClick={onArtists} className="hover:text-[#9C7A54] cursor-pointer whitespace-nowrap">{isFa ? 'هنرمندان' : 'Artists'}</button>
             <a href="#artist-artworks" className="hover:text-[#9C7A54] whitespace-nowrap">{isFa ? 'آثار هنرمند' : 'Artworks'}</a>
           </nav>
-          <TopHeaderTools language={language} onOpenCart={onCart} />
+          <TopHeaderTools language={language} onOpenCart={onCart} showCart={false} />
         </div>
       </header>
 
@@ -291,18 +293,7 @@ export function ArtistProfile({ artist, products, language = 'fa', onHome, onArt
           {filteredArtworks.length ? <><div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:gap-x-6 lg:grid-cols-3">{filteredArtworks.slice(0, visibleCount).map(product => <div key={product.id}><ArtworkCard language={language} product={product} onProduct={() => onProduct(product)} onPreview={() => onPreview(product)} /></div>)}</div>{visibleCount < filteredArtworks.length && <div className="mt-14 text-center"><button type="button" onClick={() => setVisibleCount(count => count + PAGE_SIZE)} className="inline-flex min-h-12 items-center justify-center gap-3 border border-[#9C7A54] px-8 py-3 text-sm font-bold text-[#2B2623] transition hover:bg-[#2B2623] hover:text-[#F7F4EE] cursor-pointer">{isFa ? 'دیدن آثار بیشتر' : 'Load More'} <ArrowDown size={16} /></button></div>}</> : <p role="status" className="py-20 text-center text-sm text-[#6E675F]">{query ? (isFa ? 'اثری با این عبارت پیدا نشد.' : 'No artworks matched your search.') : selectedCollection ? (isFa ? 'هنوز اثری در این کالکشن منتشر نشده است.' : 'No artworks published in this collection yet.') : (isFa ? 'هنوز اثری از این هنرمند در گالری منتشر نشده است.' : 'No artworks published yet.')}</p>}
         </section>
       </div>
-      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-xs text-[#6E675F]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <span>{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
-          <nav aria-label={isFa ? 'لینک‌های اطلاع‌رسانی و قوانین' : 'Information & Legal'} className="flex flex-wrap items-center justify-center gap-5 font-bold text-[#2B2623]">
-            <a href="/about" onClick={(e) => navigateStaticRoute('/about', e)} className="hover:text-[#9C7A54]">{isFa ? 'درباره گالری' : 'About'}</a>
-            <a href="/contact" onClick={(e) => navigateStaticRoute('/contact', e)} className="hover:text-[#9C7A54]">{isFa ? 'تماس با ما' : 'Contact'}</a>
-            <a href="/terms" onClick={(e) => navigateStaticRoute('/terms', e)} className="hover:text-[#9C7A54]">{isFa ? 'قوانین و مقررات' : 'Terms'}</a>
-            <a href="/privacy" onClick={(e) => navigateStaticRoute('/privacy', e)} className="hover:text-[#9C7A54]">{isFa ? 'حریم خصوصی' : 'Privacy'}</a>
-            <a href="/return-policy" onClick={(e) => navigateStaticRoute('/return-policy', e)} className="hover:text-[#9C7A54]">{isFa ? 'شرایط مرجوعی' : 'Returns'}</a>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter language={language} />
     </main>
   );
 }
@@ -346,7 +337,7 @@ export default function ArtGallery({ language = 'fa', products, loading, artists
     }
     return ([
       { id: 'table-rug' as const, label: isFa ? 'آثار دیواری و تابلو' : 'Wall Art & Paintings' },
-      { id: 'rug' as const, label: isFa ? 'هنر کف و فرش' : 'Floor Art & Rugs' },
+      { id: 'rug' as const, label: isFa ? 'آثار دکوراتیو کف' : 'Floor Art' },
     ]).filter(item => types.has(item.id));
   }, [standardArtworks, categories, isFa]);
 
@@ -415,7 +406,7 @@ export default function ArtGallery({ language = 'fa', products, loading, artists
               {isFa ? 'آثار هنری' : 'Artworks'}
             </a>
           </nav>
-          <TopHeaderTools language={language} onOpenCart={onCart} />
+          <TopHeaderTools language={language} onOpenCart={onCart} showCart={false} />
         </div>
       </header>
 
@@ -465,6 +456,42 @@ export default function ArtGallery({ language = 'fa', products, loading, artists
             </section>
           )}
         </div>
+
+        {/* Mobile-first prominent Exhibitions spotlight card */}
+        <div className="mx-auto max-w-7xl px-5 pt-4 md:hidden">
+          <a
+            href="/dotgallery/exhibitions"
+            data-testid="mobile-exhibitions-spotlight"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState({ npvNavigation: true }, '', '/dotgallery/exhibitions');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-[#C9A77C]/60 bg-gradient-to-l from-[#2B2623] via-[#3A3027] to-[#5C4329] p-4 text-[#F7F4EE] shadow-md transition active:scale-[0.99]"
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#9C7A54] text-white shadow-sm ring-1 ring-white/20">
+                <Sparkles size={20} />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-black text-white">
+                  {isFa ? 'نمایشگاه‌های زمان‌بندی‌شده' : 'Scheduled Exhibitions'}
+                </p>
+                <p className="mt-0.5 text-[11px] font-medium text-[#E8DDD0] leading-5">
+                  {isFa
+                    ? 'رویدادهای فعال و نمایش زنده آثار'
+                    : 'Live events & AR viewing'}
+                </p>
+              </div>
+            </div>
+            <span className="flex shrink-0 items-center gap-1 rounded-xl bg-[#F7F4EE] px-3 py-2 text-[11px] font-black text-[#2B2623] shadow-xs">
+              <span>{isFa ? 'مشاهده' : 'Open'}</span>
+              {isFa ? <ArrowLeft size={13} /> : <ArrowRight size={13} />}
+            </span>
+          </a>
+        </div>
+
+        <ExhibitionAnnouncementsSection language={language} />
 
         <SculptureShowcaseSection
           id="sculptures-ar"
@@ -690,18 +717,7 @@ export default function ArtGallery({ language = 'fa', products, loading, artists
           variant="gallery"
         />
       </>}
-      <footer className="border-t border-[#E2DBD0] px-5 py-8 text-xs text-[#6E675F]">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <span>{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
-          <nav aria-label={isFa ? 'لینک‌های اطلاع‌رسانی و قوانین' : 'Information & Legal'} className="flex flex-wrap items-center justify-center gap-5 font-bold text-[#2B2623]">
-            <a href="/about" onClick={(e) => navigateStaticRoute('/about', e)} className="hover:text-[#9C7A54]">{isFa ? 'درباره گالری' : 'About'}</a>
-            <a href="/contact" onClick={(e) => navigateStaticRoute('/contact', e)} className="hover:text-[#9C7A54]">{isFa ? 'تماس با ما' : 'Contact'}</a>
-            <a href="/terms" onClick={(e) => navigateStaticRoute('/terms', e)} className="hover:text-[#9C7A54]">{isFa ? 'قوانین و مقررات' : 'Terms'}</a>
-            <a href="/privacy" onClick={(e) => navigateStaticRoute('/privacy', e)} className="hover:text-[#9C7A54]">{isFa ? 'حریم خصوصی' : 'Privacy'}</a>
-            <a href="/return-policy" onClick={(e) => navigateStaticRoute('/return-policy', e)} className="hover:text-[#9C7A54]">{isFa ? 'شرایط مرجوعی' : 'Returns'}</a>
-          </nav>
-        </div>
-      </footer>
+      <SiteFooter language={language} />
     </main>
   );
 }

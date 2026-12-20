@@ -155,8 +155,6 @@ export default function AdminHeroBannersPanel({
         targetValue:
           bannerTargetType === 'studio'
             ? 'studio'
-            : bannerTargetType === 'premade-decor'
-            ? 'premade-decor'
             : bannerTargetValue.trim() || 'categories',
         imageUrl: finalImage,
         overlayEnabled: bannerOverlayEnabled,
@@ -379,7 +377,6 @@ export default function AdminHeroBannersPanel({
                         const nextType = e.target.value as HeroSlideTargetType;
                         setBannerTargetType(nextType);
                         if (nextType === 'studio') setBannerTargetValue('studio');
-                        else if (nextType === 'premade-decor') setBannerTargetValue('premade-decor');
                         else if (nextType === 'category') setBannerTargetValue('categories');
                         else if (!bannerTargetValue || !bannerTargetValue.startsWith('/')) setBannerTargetValue('/#artworks');
                       }}
@@ -387,7 +384,6 @@ export default function AdminHeroBannersPanel({
                     >
                       <option value="url">{isFa ? 'لینک یا مسیر دلخواه' : 'Custom URL / Path'}</option>
                       <option value="category">{isFa ? 'دسته‌بندی / بخش گالری' : 'Category / Catalog'}</option>
-                      <option value="premade-decor">{isFa ? 'نمایش آثار در دکور آماده' : 'Artwork in a Room'}</option>
                       <option value="studio">{isFa ? 'آتلیه انتخاب نهایی 3D / AR' : '3D / AR Studio'}</option>
                     </select>
                   </label>
@@ -422,7 +418,7 @@ export default function AdminHeroBannersPanel({
                           type="text"
                           dir="ltr"
                           required={bannerShowCta && bannerTargetType === 'url'}
-                          disabled={bannerTargetType === 'studio' || bannerTargetType === 'premade-decor'}
+                          disabled={bannerTargetType === 'studio'}
                           value={bannerTargetValue}
                           onChange={(e) => setBannerTargetValue(e.target.value)}
                           placeholder="/dotgallery/artists یا /#artworks یا https://..."

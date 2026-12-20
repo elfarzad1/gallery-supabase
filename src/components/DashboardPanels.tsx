@@ -14,6 +14,7 @@ import AddressBookPanel from './dashboard/AddressBookPanel';
 import BuyerQuestionsList from './dashboard/BuyerQuestionsList';
 import ChangePasswordForm from './ChangePasswordForm';
 import AccountEmailForm from './AccountEmailForm';
+import BuyerProfileSettingsTab from './dashboard/BuyerProfileSettingsTab';
 import { TouchScrollContainer } from './common/TouchScrollContainer';
 import { showAppToast, requestAppConfirm } from './common/Toast';
 import {
@@ -41,6 +42,7 @@ import {
   Truck,
   ArrowLeft,
   ArrowRight,
+  UserRound,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -52,17 +54,19 @@ interface DashboardPanelsProps {
   onOpenStore?: (seller: string) => void;
   theme?: 'light' | 'dark';
   accountMode?: boolean;
+  initialVisitorTab?: VisitorTab;
 }
 
-type VisitorTab = 'recommendations' | 'favorites' | 'orders' | 'addresses' | 'my-reviews';
+type VisitorTab = 'recommendations' | 'favorites' | 'orders' | 'addresses' | 'my-reviews' | 'profile';
 
 export default function DashboardPanels({
   onClose,
   language,
   onLaunchSim,
   onOpenProduct,
-  theme = 'dark',
+  theme = 'light',
   accountMode = false,
+  initialVisitorTab,
 }: DashboardPanelsProps) {
   const {
     user,
@@ -88,16 +92,18 @@ export default function DashboardPanels({
   // Management users get dedicated 2-section workspaces; visitors get discovery/favorites tabs.
   const [adminSection, setAdminSection] = useState<AdminManagementSection>('operations');
   const [sellerSection, setSellerSection] = useState<SellerManagementSection>('catalog');
-  const [visitorTab, setVisitorTab] = useState<VisitorTab>('favorites');
+  const [visitorTab, setVisitorTab] = useState<VisitorTab>(initialVisitorTab || 'favorites');
   const [signOutError, setSignOutError] = useState(false);
   const [showPasswordModal, setShowPasswordModal] = useState(false);
 
-  // Sync default visitor tab if accountMode changes
+  // Sync default visitor tab if initialVisitorTab or accountMode changes
   useEffect(() => {
-    if (!isManagementUser && accountMode) {
+    if (!isManagementUser && initialVisitorTab) {
+      setVisitorTab(initialVisitorTab);
+    } else if (!isManagementUser && accountMode) {
       setVisitorTab('favorites');
     }
-  }, [accountMode, isManagementUser]);
+  }, [accountMode, isManagementUser, initialVisitorTab]);
 
   // Activate inbox/chat polling and on-demand messages only when management workspace is open
   useEffect(() => {
@@ -118,9 +124,9 @@ export default function DashboardPanels({
     }
   }, [isManagementUser, visitorTab, loadInteractions]);
 
-  // Lazy-load signed-in customer's own reviews when opening 'my-reviews' tab
+  // Lazy-load signed-in customer's own reviews when opening 'my-reviews' or 'profile' tab
   useEffect(() => {
-    if (!isManagementUser && visitorTab === 'my-reviews' && user) {
+    if (!isManagementUser && (visitorTab === 'my-reviews' || visitorTab === 'profile') && user) {
       loadMyReviews(true);
     }
   }, [isManagementUser, visitorTab, user, loadMyReviews]);
@@ -131,8 +137,9 @@ export default function DashboardPanels({
   const [tagMatchMode, setTagMatchMode] = useState<'any' | 'all'>('any');
 
   const isFa = language === 'fa';
-  // Admin and Seller portals always render on our clean light architectural palette for full readability
-  const isLight = isManagementUser ? true : theme === 'light';
+  // Unified warm-ivory editorial palette across all roles
+  void theme;
+  const isLight = true;
 
   const handleFavGuard = (productId: string) => {
     if (!user) {
@@ -244,8 +251,8 @@ export default function DashboardPanels({
                 <p className="text-[11px] text-[#6E675F] truncate hidden sm:block">
                   {isAdmin
                     ? isFa
-                      ? 'تفکیک‌شده در ۲ بخش تخصصی: عملیات نگارخانه‌ها و ارتباطات | مدیریت کاتالوگ و تایید اثر'
-                      : '2 Specialized Sections: Operations & Comms | Catalog & System'
+                      ? 'سایدبار گروه‌بندی‌شده با جستجوی سریع و داشبورد اقدامات فوری'
+                      : 'Grouped navigation, quick search & action queue'
                     : isFa
                       ? 'تفکیک‌شده در ۲ بخش تخصصی: آثار و کاتالوگ | هویت برند، گفت‌وگو با مخاطبان و دیدگاه‌ها'
                       : '2 Specialized Sections: Gallery Catalog | Brand Identity, Collector Chat & Reviews'}
@@ -255,15 +262,11 @@ export default function DashboardPanels({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {user && (
+            {user && isManagementUser && (
               <button
                 type="button"
                 onClick={() => setShowPasswordModal(true)}
-                className={`min-h-10 rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-                  isLight
-                    ? 'border-[#E2DBD0] bg-[#F7F4EE] text-[#2B2623] hover:border-[#2B2623]'
-                    : 'border-[#2E2924] bg-[#221F1C] text-[#EFEAE0] hover:bg-[#2B2623]'
-                }`}
+                className="min-h-10 rounded-xl px-3 text-xs font-bold flex items-center gap-1.5 border border-[#E2DBD0] bg-[#F7F4EE] text-[#2B2623] hover:border-[#2B2623] transition-colors cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">{isFa ? 'ایمیل و رمز عبور' : 'Email & Password'}</span>
@@ -312,89 +315,9 @@ export default function DashboardPanels({
           </p>
         )}
 
-        {/* Role-Specific Navigation Bar */}
-        <div
-          className={`shrink-0 px-4 sm:px-6 py-3 border-b ${
-            isLight ? 'bg-[#FAF8F4] border-[#E2DBD0]' : 'bg-[#181614] border-[#2E2924]'
-          }`}
-        >
-          {/* ADMIN: Strictly 2 Management Sections (No customer discovery tabs) */}
-          {isAdmin && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" role="tablist" aria-label="Admin sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={adminSection === 'operations'}
-                onClick={() => setAdminSection('operations')}
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-start transition-colors cursor-pointer ${
-                  adminSection === 'operations'
-                    ? 'border-[#2B2623] bg-[#2B2623] text-white'
-                    : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-black flex items-center gap-2">
-                    <span>
-                      {isFa
-                        ? 'بخش ۱: هنرمندان، کاربران و نظارت ارتباطات'
-                        : 'Section 1: Artists, Users & Comms Oversight'}
-                    </span>
-                    {totalAdminOpsAlerts > 0 && (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-black tabular-nums ${
-                          adminSection === 'operations'
-                            ? 'bg-[#9C7A54] text-[#F7F4EE]'
-                            : 'bg-[#FAF1E2] text-[#A66E24] border border-[#A66E24]/35'
-                        }`}
-                      >
-                        {totalAdminOpsAlerts}
-                      </span>
-                    )}
-                  </div>
-                  <div
-                    className={`text-[11px] mt-0.5 truncate ${
-                      adminSection === 'operations' ? 'text-white/80' : 'text-[#6E675F]'
-                    }`}
-                  >
-                    {isFa
-                      ? 'تغییر نام نگارخانه، دسته‌های مجاز، قوانین چت، رصد گفت‌وگوها و مدیریت دیدگاه‌ها'
-                      : 'Gallery renaming, category access, chat routing, silent oversight & reviews'}
-                  </div>
-                </div>
-                <Users className="w-5 h-5 shrink-0 ms-2" />
-              </button>
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={adminSection === 'catalog'}
-                onClick={() => setAdminSection('catalog')}
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-start transition-colors cursor-pointer ${
-                  adminSection === 'catalog'
-                    ? 'border-[#2B2623] bg-[#2B2623] text-white'
-                    : 'border-[#E2DBD0] bg-white text-[#1C1B18] hover:border-[#9C7A54]'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs sm:text-sm font-black">
-                    {isFa
-                      ? 'بخش ۲: تایید آثار، کاتالوگ و تحلیل سامانه'
-                      : 'Section 2: Moderation, Catalog & Analytics'}
-                  </div>
-                  <div
-                    className={`text-[11px] mt-0.5 truncate ${
-                      adminSection === 'catalog' ? 'text-white/80' : 'text-[#6E675F]'
-                    }`}
-                  >
-                    {isFa
-                      ? 'صف تایید آثار، ثبت مستقیم اثر، ویرایش کاتالوگ و نگهداری دیتا'
-                      : 'Approval queue, direct upload, artwork editing, KPIs & maintenance'}
-                  </div>
-                </div>
-                <Package className="w-5 h-5 shrink-0 ms-2" />
-              </button>
-            </div>
-          )}
+        {/* Role-Specific Navigation Bar (Admin uses its own grouped sidebar inside AdminPanel) */}
+        {!isAdmin && (
+        <div className="shrink-0 px-4 sm:px-6 py-3 border-b bg-[#FAF8F4] border-[#E2DBD0]">
 
           {/* SELLER: Strictly 2 Management Sections (No customer discovery tabs) */}
           {isSeller && (
@@ -541,25 +464,39 @@ export default function DashboardPanels({
                 className={`shrink-0 min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer select-none ${
                   visitorTab === 'my-reviews'
                     ? 'bg-[#2B2623] text-white border-[#2B2623]'
-                    : isLight
-                      ? 'bg-white text-[#6E675F] border-[#E2DBD0] hover:border-[#2B2623]'
-                      : 'text-[#D6CEC1] border-[#2E2924] hover:bg-[#221F1C]'
+                    : 'bg-white text-[#6E675F] border-[#E2DBD0] hover:border-[#2B2623]'
                 }`}
               >
                 <MessageSquare className="w-4 h-4 shrink-0" />
                 <span>{isFa ? 'دیدگاه‌ها و پرسش‌های من' : 'My Reviews & Q&A'}</span>
               </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => setVisitorTab('profile')}
+                  className={`shrink-0 min-h-10 px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer select-none ${
+                    visitorTab === 'profile'
+                      ? 'bg-[#2B2623] text-white border-[#2B2623]'
+                      : 'bg-white text-[#6E675F] border-[#E2DBD0] hover:border-[#2B2623]'
+                  }`}
+                >
+                  <UserRound className="w-4 h-4 shrink-0" />
+                  <span>{isFa ? 'پروفایل و تنظیمات' : 'Profile & Settings'}</span>
+                </button>
+              )}
             </TouchScrollContainer>
           )}
         </div>
+        )}
 
         {/* Main Scrollable Content Area */}
         <div className="flex-1 overflow-y-auto p-4 md:p-6 pb-28 scrollbar-thin">
           <AnimatePresence mode="wait">
-            {/* ADMIN PANEL (2 Sections) */}
+            {/* ADMIN PANEL (Grouped Sidebar Workspace) */}
             {isAdmin && (
               <motion.div
-                key={`admin-${adminSection}`}
+                key="admin-workspace"
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
@@ -1067,6 +1004,23 @@ export default function DashboardPanels({
                   </div>
                 )}
                 <BuyerQuestionsList language={language} onOpenProduct={onOpenProduct} />
+              </motion.div>
+            )}
+
+            {/* VISITOR: PROFILE & ACCOUNT SETTINGS */}
+            {!isManagementUser && visitorTab === 'profile' && user && (
+              <motion.div
+                key="visitor-profile"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+              >
+                <BuyerProfileSettingsTab
+                  user={user}
+                  language={language}
+                  favoritesCount={user.favorites.length}
+                  reviewsCount={myReviews.length}
+                />
               </motion.div>
             )}
           </AnimatePresence>

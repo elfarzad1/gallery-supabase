@@ -11,8 +11,7 @@ export type CompanyMenuKey =
   | 'table-rug'      // آثار هنری دیواری (نقاشی، تابلوفرش، قاب گالری)
   | 'sculpture'      // مجسمه و آثار حجمی (GLB 3D & AR)
   | 'expo'           // نمایشگاه هوشمند مجازی (3D Expo)
-  | 'final-test'     // آتلیه و تست انتخاب نهایی (Multi-Product Test)
-  | 'premade-decor'; // دیدن اثر در دکور آماده (Premade Decor Fitting)
+  | 'final-test';    // آتلیه و تست انتخاب نهایی (Multi-Product Test)
 
 export type CompanyMenuConfig = {
   [key in CompanyMenuKey]?: CompanyMenuItemConfig;
@@ -120,7 +119,7 @@ export type ProductStockStatus =
   | 'out_of_stock_renewable'
   | 'out_of_stock_permanent';
 
-export type HeroSlideTargetType = 'category' | 'studio' | 'premade-decor' | 'url';
+export type HeroSlideTargetType = 'category' | 'studio' | 'url';
 
 export interface HeroSlide {
   id: string;

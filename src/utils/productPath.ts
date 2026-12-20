@@ -33,7 +33,6 @@ export const SYSTEM_TOP_LEVEL_ROUTES = new Set([
   'table-rug',
   'sculpture',
   'rug-expo',
-  'premade-decor',
   'final-selection-test',
   'cart',
   'about',

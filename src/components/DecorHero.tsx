@@ -102,10 +102,6 @@ export default function DecorHero({ onSelectCategory, onOpenStudio, categoriesSe
       onOpenStudio();
       return;
     }
-    if (slide.targetType === 'premade-decor') {
-      onSelectCategory('premade-decor');
-      return;
-    }
     if (slide.targetType === 'category') {
       const val = (slide.targetValue || '').trim();
       if (!val || val === 'categories' || val === '#categories') {

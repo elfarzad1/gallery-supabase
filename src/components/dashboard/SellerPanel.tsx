@@ -47,6 +47,7 @@ import {
 } from '../../utils/productTitleUniqueness';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import ChatAttachmentImage from '../chat/ChatAttachmentImage';
+import SellerQuotaAndChecklist from './seller/SellerQuotaAndChecklist';
 
 const EditProductModal = lazy(() => import('./EditProductModal'));
 const LocalOrdersPanel = lazy(() =>
@@ -55,6 +56,7 @@ const LocalOrdersPanel = lazy(() =>
 const SculptureUploadSection = lazy(() =>
   import('./SculptureUploadSection').then((mod) => ({ default: mod.SculptureUploadSection }))
 );
+const SellerExhibitionsTab = lazy(() => import('./seller/SellerExhibitionsTab'));
 const QuestionsManagementPanel = lazy(() => import('./QuestionsManagementPanel'));
 const ReviewManagementPanel = lazy(() => import('../ReviewManagementPanel'));
 import {
@@ -162,7 +164,7 @@ export function SellerPanel({
   };
 
   // Sub-tabs within Section 1 ('catalog') and Section 2 ('comms')
-  const [catalogSubTab, setCatalogSubTab] = useState<'products' | 'collections' | 'upload' | 'sculpture-upload' | 'orders'>('products');
+  const [catalogSubTab, setCatalogSubTab] = useState<'products' | 'collections' | 'upload' | 'sculpture-upload' | 'exhibitions' | 'orders'>('products');
   const [commsSubTab, setCommsSubTab] = useState<'brand' | 'chat' | 'reviews' | 'questions'>('brand');
 
   const allowedCategories = allowedProductCategories(user, categories);
@@ -1876,10 +1878,37 @@ export function SellerPanel({
       {/* ================================================================= */}
       {activeSection === 'catalog' && (
         <div className="space-y-5">
+          <SellerQuotaAndChecklist
+            isFa={isFa}
+            artworkCount={sellerProducts.length}
+            uploadLimit={uploadLimit}
+            collectionsCount={myCollections.length}
+            maxCollections={maxCollections}
+            maxImageSizeMb={maxImageSizeMb}
+            hasBrandLogo={Boolean(user?.companyLogo)}
+            hasBrandDescription={Boolean(user?.companyDescription?.trim())}
+            onQuickJump={(target) => {
+              if (target === 'brand') {
+                setActiveSection('comms');
+                setCommsSubTab('brand');
+              } else {
+                setCatalogSubTab(target);
+              }
+            }}
+          />
           {/* Sub-navigation inside Section 1 */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DBD0] bg-white p-3">
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#E2DBD0] bg-[#F7F4EE] p-1">
-              {import.meta.env.VITE_LOCAL_AUTH === 'true' && <button type="button" onClick={() => setCatalogSubTab('orders')} className={`min-h-9 rounded-lg px-4 py-1.5 text-xs font-bold ${catalogSubTab === 'orders' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F]'}`}>{isFa ? 'سفارش‌ها' : 'Orders'}</button>}
+              <button
+                type="button"
+                onClick={() => setCatalogSubTab('orders')}
+                className={`min-h-9 px-4 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                  catalogSubTab === 'orders' ? 'bg-[#2B2623] text-white' : 'text-[#6E675F] hover:text-[#1C1B18]'
+                }`}
+              >
+                <Package className="w-4 h-4" />
+                <span>{isFa ? 'سفارش‌ها' : 'Orders'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setCatalogSubTab('products')}
@@ -1941,6 +1970,18 @@ export function SellerPanel({
                   <Lock className="w-3 h-3 opacity-65" />
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() => setCatalogSubTab('exhibitions')}
+                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                  catalogSubTab === 'exhibitions'
+                    ? 'bg-[#2B2623] text-white'
+                    : 'text-[#6E675F] hover:text-[#1C1B18]'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{isFa ? 'نمایشگاه‌ها' : 'Exhibitions'}</span>
+              </button>
             </div>
 
             <div className="text-xs text-[#6E675F] tabular-nums px-2 flex flex-wrap items-center gap-3">
@@ -1962,6 +2003,12 @@ export function SellerPanel({
           {catalogSubTab === 'orders' && (
             <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
               <LocalOrdersPanel isFa={isFa} />
+            </Suspense>
+          )}
+
+          {catalogSubTab === 'exhibitions' && (
+            <Suspense fallback={<div className="py-10 text-center text-xs text-[#6E675F]">{isFa ? 'در حال بارگذاری...' : 'Loading...'}</div>}>
+              <SellerExhibitionsTab isFa={isFa} />
             </Suspense>
           )}
 

@@ -436,7 +436,7 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
   }
 
   const isCatalogSlug = (slug: string) =>
-    !['rug-expo', 'premade-decor', 'final-selection-test'].includes(slug) &&
+    !['rug-expo', 'final-selection-test'].includes(slug) &&
     (CORE_BASE_TYPES.includes(slug as any) ||
       categories.some((c) => c.slug.toLowerCase() === slug.toLowerCase()));
 
@@ -637,7 +637,6 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
     const seg = studioSub[1].toLowerCase();
     const mapKey: Record<string, string> = {
       exhibition: 'rug-expo',
-      room: 'premade-decor',
       compare: 'final-selection-test',
     };
     if (!mapKey[seg]) {
@@ -1094,14 +1093,12 @@ export function resolveSsrRoute(input: ResolveSsrRouteInput): SsrResolvedMeta {
   const segments = normalizedPath.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean);
   if (segments.length === 1) {
     const seg = segments[0];
-    if (isCatalogSlug(seg) || ['rug-expo', 'premade-decor', 'final-selection-test'].includes(seg)) {
+    if (isCatalogSlug(seg) || ['rug-expo', 'final-selection-test'].includes(seg)) {
       const catDef = findCategory(seg);
       const preset = CATEGORY_SEO_DATA[seg];
       const canonicalCat =
         seg === 'rug-expo'
           ? '/dotgallery/studio/exhibition'
-          : seg === 'premade-decor'
-          ? '/dotgallery/studio/room'
           : seg === 'final-selection-test'
           ? '/dotgallery/studio/compare'
           : `/dotgallery/dotvisionx/${seg}`;

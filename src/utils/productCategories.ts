@@ -256,9 +256,6 @@ export function doesProductMatchCategory(
 ): boolean {
   const target = targetSlug.toLowerCase().trim();
   if (!target || target === 'all') return true;
-  if (target === 'premade-decor') {
-    return resolveBaseType(product.categorySlug || product.category, categories) === 'rug';
-  }
   const prodSlug = getEffectiveProductCategorySlug(product, categories).toLowerCase();
   if (prodSlug === target) return true;
 

@@ -239,7 +239,7 @@ export function resolveSellerMaxImageBytes(actor: {
 
 export interface StorageActorQuotaInput {
   role: string;
-  category: 'catalog' | 'chat-attachment' | 'sculpture-glb';
+  category: 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb';
   sizeBytes: number;
   maxImageSizeMb?: unknown;
   sculptureArEnabled?: boolean;
@@ -299,7 +299,7 @@ export function checkActorUploadPolicy(
     max_image_size_mb: input.maxImageSizeMb,
   });
 
-  if (input.role === 'seller' && !input.isProfileAsset && !input.isEditingExistingOwnedProduct) {
+  if (input.role === 'seller' && input.category !== 'exhibition' && !input.isProfileAsset && !input.isEditingExistingOwnedProduct) {
     if (input.isSculptureCover) {
       const limit = Number(input.sculptureArLimit ?? 0);
       if (!input.sculptureArEnabled || limit <= 0) {

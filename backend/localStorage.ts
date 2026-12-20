@@ -7,7 +7,7 @@ import type { Pool } from 'pg';
 import { localSessionToken } from './localAuthRoutes';
 import { resolveLocalSession } from './localAuth';
 import { logger } from './logger';
-import { optimizeUploadedImageBuffer, type SupportedUploadImageExt } from './imageOptimizer';
+import { isStrictGlbBinary, optimizeUploadedImageBuffer, type SupportedUploadImageExt } from './imageOptimizer';
 
 const MAX_ABS_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_GLB_FILE_BYTES = 50 * 1024 * 1024;
@@ -23,7 +23,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const SAFE_MEDIA_FILE_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp|glb)$/i;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
-type UploadCategory = 'catalog' | 'chat-attachment' | 'sculpture-glb';
+type UploadCategory = 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb';
 
 interface ChunkUploadMeta {
   uploadId: string;
@@ -45,12 +45,7 @@ function imageType(buffer: Buffer): string | null {
 }
 
 function isValidGlbBinary(buffer: Buffer): boolean {
-  if (buffer.length < 20) return false;
-  // glTF 2.0 binary magic: 0x46546C67 ('glTF' LE) and version 2
-  if (buffer.readUInt32LE(0) !== 0x46546c67) return false;
-  if (buffer.readUInt32LE(4) !== 2) return false;
-  const declaredLength = buffer.readUInt32LE(8);
-  return declaredLength >= 20 && declaredLength <= buffer.length;
+  return isStrictGlbBinary(buffer);
 }
 
 function resolveWithin(baseDir: string, ...segments: string[]): string {
@@ -200,7 +195,9 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
         ? 'chat-attachment'
         : rawCategory === 'sculpture-glb'
           ? 'sculpture-glb'
-          : 'catalog';
+          : rawCategory === 'exhibition'
+            ? 'exhibition'
+            : 'catalog';
 
     if (actor.role === 'visitor' && category !== 'chat-attachment') {
       return res.status(403).json({ error: 'Upload not permitted for customer catalog.' });
@@ -383,7 +380,9 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
           ? 'chat-attachment'
           : meta.category === 'sculpture-glb'
             ? 'sculpture-glb'
-            : 'catalog';
+            : meta.category === 'exhibition'
+              ? 'exhibition'
+              : 'catalog';
       if (actor.role === 'visitor' && category !== 'chat-attachment') {
         await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
         return res.status(403).json({ error: 'Upload not permitted.' });
@@ -466,9 +465,16 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
           await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
           return res.status(400).json({ error: 'Only JPEG, PNG and WebP images are supported.' });
         }
-        const opt = await optimizeUploadedImageBuffer(assembled, detectedExt);
-        finalBuffer = opt.buffer;
-        extension = opt.ext;
+        try {
+          const opt = await optimizeUploadedImageBuffer(assembled, detectedExt);
+          finalBuffer = opt.buffer;
+          extension = opt.ext;
+        } catch (sanErr: any) {
+          await fs.rm(sessionDir, { recursive: true, force: true }).catch(() => {});
+          return res.status(400).json({
+            error: sanErr?.message || 'ساختار تصویر نامعتبر یا ناامن است و آپلود آن رد شد.',
+          });
+        }
       }
 
       const finalFileName = `${crypto.randomUUID()}.${extension}`;
@@ -522,7 +528,14 @@ export function localStorageRouter(pool: Pool, dataDirectory: string) {
               : 'Image exceeds your account size limit.',
         });
       }
-      const opt = await optimizeUploadedImageBuffer(req.file.buffer, detectedExt);
+      let opt;
+      try {
+        opt = await optimizeUploadedImageBuffer(req.file.buffer, detectedExt);
+      } catch (sanErr: any) {
+        return res.status(400).json({
+          error: sanErr?.message || 'ساختار تصویر نامعتبر یا ناامن است و آپلود آن رد شد.',
+        });
+      }
       const fileName = `${crypto.randomUUID()}.${opt.ext}`;
       try {
         const directory = resolveWithin(root, actor.uid);

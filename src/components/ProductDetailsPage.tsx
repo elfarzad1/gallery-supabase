@@ -9,7 +9,6 @@ import {
   Heart,
   ImageOff,
   Layers,
-  LayoutGrid,
   MessageSquare,
   Share2,
   Sparkles,
@@ -66,7 +65,6 @@ interface Props {
   language: Language;
   theme: 'light' | 'dark';
   onLaunchAR: (product: any) => void;
-  onLaunchDecor: (product: any, chooseMore?: boolean) => void;
   onLaunchAtelier: (product: any, chooseMore?: boolean) => void;
   onLaunch3DSim: (product: any) => void;
   onViewSellerBoutique?: (sellerName: string) => void;
@@ -80,7 +78,6 @@ export default function ProductDetailsPage({
   product: initialProduct,
   language,
   onLaunchAR,
-  onLaunchDecor,
   onLaunchAtelier,
   onLaunch3DSim,
   onViewSellerBoutique,
@@ -93,7 +90,7 @@ export default function ProductDetailsPage({
   const { sendPriceInquiry } = useContactMessages();
 
   const [activeProduct, setActiveProduct] = useState<any>(initialProduct);
-  const [choice, setChoice] = useState<'decor' | 'compare' | null>(null);
+  const [choice, setChoice] = useState<'compare' | null>(null);
   const [showReviews, setShowReviews] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -338,7 +335,6 @@ export default function ProductDetailsPage({
   ]);
 
   const launchChoice = (chooseMore: boolean) => {
-    if (choice === 'decor') onLaunchDecor(product, chooseMore);
     if (choice === 'compare') onLaunchAtelier(product, chooseMore);
     setChoice(null);
   };
@@ -556,12 +552,27 @@ export default function ProductDetailsPage({
 
       <header className={`sticky top-0 z-10 border-b border-[#E2DBD0] bg-[#F7F4EE]/95 backdrop-blur-md ${getScrollHeaderClass(isHeaderVisible)}`}>
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-8">
-          <button type="button" onClick={onClose} className="flex min-h-11 shrink-0 items-center gap-1.5 text-xs sm:text-sm font-bold text-[#1C1B18]">
-            {isFa ? <ArrowRight size={18} /> : <ArrowLeft size={18} />}
-            {isFa ? 'بازگشت' : 'Back'}
-          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <button type="button" onClick={onClose} className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs sm:text-sm font-bold text-[#1C1B18] cursor-pointer">
+              {isFa ? <ArrowRight size={17} /> : <ArrowLeft size={17} />}
+              <span className="whitespace-nowrap">{isFa ? 'بازگشت' : 'Back'}</span>
+            </button>
+            <span className="hidden sm:inline text-[#D6CEC1]" aria-hidden="true">/</span>
+            <a
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({ npvNavigation: true }, '', '/');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="hidden sm:inline text-xs font-bold text-[#6E675F] hover:text-[#9C7A54] whitespace-nowrap"
+            >
+              {isFa ? 'گالری' : 'Gallery'}
+            </a>
+          </div>
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={Boolean(onOpenCart)} />
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
             <button
               type="button"
               onClick={handleShareNative}
@@ -761,24 +772,7 @@ export default function ProductDetailsPage({
                   </div>
                 </button>
 
-                {/* 3. Room Decor Fitting (for Rugs) */}
-                {isRug && (
-                  <button
-                    type="button"
-                    onClick={() => setChoice('decor')}
-                    className="flex min-h-13 shrink-0 items-center gap-2.5 rounded-xl border border-[#D6CEC1] bg-white px-3.5 py-2.5 text-start text-xs font-bold text-[#1C1B18] shadow-2xs hover:border-[#9C7A54] hover:bg-[#FAF8F4] transition cursor-pointer"
-                  >
-                    <LayoutGrid size={19} className="text-[#9C7A54] shrink-0" />
-                    <div>
-                      <span className="block">{isFa ? 'نمایش در فضای آماده' : 'Room Scene Fitting'}</span>
-                      <span className="block text-[10px] font-normal text-[#6E675F]">
-                        {isFa ? 'چیدمان در تالار و فضای زندگی' : 'In furnished gallery scene'}
-                      </span>
-                    </div>
-                  </button>
-                )}
-
-                {/* 4. Layout Mode Settings */}
+                {/* 3. Layout Mode Settings */}
                 <button
                   type="button"
                   onClick={() => setShowARSettings(open => !open)}
@@ -882,16 +876,6 @@ export default function ProductDetailsPage({
                 <span>{sellerName}</span>
               </button>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleShareNative}
-                  aria-label={isFa ? 'اشتراک‌گذاری' : 'Share'}
-                  className="flex min-h-11 items-center gap-1.5 rounded-full border border-[#E2DBD0] bg-white px-3.5 text-xs font-bold text-[#1C1B18] hover:border-[#9C7A54] transition cursor-pointer"
-                >
-                  <Share2 size={16} />
-                  <span>{isFa ? 'اشتراک' : 'Share'}</span>
-                </button>
-
                 <button
                   type="button"
                   aria-pressed={favorites.includes(product.id)}

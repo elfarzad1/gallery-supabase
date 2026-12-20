@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { resolveSiteLogo } from '../utils/siteSettings';
 import SEO from './SEO';
 import TopHeaderTools from './TopHeaderTools';
+import SiteFooter from './common/SiteFooter';
 import { getScrollHeaderClass, useScrollHeaderVisible } from '../utils/useScrollHeaderVisible';
 
 export type LegalPageKind = 'terms' | 'privacy' | 'return-policy';
@@ -335,28 +336,8 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
             <span className="truncate">{wordmark}</span>
           </a>
 
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-bold text-[#6E675F]">
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره ما' : 'About'}
-            </a>
-            <a href="/blog" onClick={(e) => handleLinkClick('/blog', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'مجله هنر' : 'Journal'}
-            </a>
-            <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'تماس' : 'Contact'}
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2 shrink-0">
-            <TopHeaderTools language={language} onOpenCart={onOpenCart} />
-            <a
-              href="/"
-              onClick={(e) => handleLinkClick('/', e)}
-              className="hidden sm:inline-flex min-h-10 items-center gap-1.5 rounded-full bg-[#2B2623] px-4 py-2 text-xs font-bold text-[#F7F4EE] transition hover:bg-[#171412]"
-            >
-              <span>{isFa ? 'گالری هنر' : 'Art Gallery'}</span>
-              {isFa ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-            </a>
+            <TopHeaderTools language={language} onOpenCart={onOpenCart} showCart={false} />
           </div>
         </div>
       </header>
@@ -456,30 +437,8 @@ export default function LegalPage({ page, language, onNavigate, onOpenCart }: Le
           </div>
         </section>
 
-        <footer className="border-t border-[#E2DBD0] pt-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#6E675F]">
-          <span className="inline-flex items-center gap-1.5 font-bold text-[#1C1B18]">
-            <Phone size={13} className="text-[#9C7A54]" />
-            <span>{isFa ? brand.footerCaptionFa : brand.footerCaptionEn}</span>
-          </span>
-          <nav className="flex flex-wrap items-center gap-5 font-bold">
-            <a href="/terms" onClick={(e) => handleLinkClick('/terms', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'قوانین و مقررات' : 'Terms'}
-            </a>
-            <a href="/privacy" onClick={(e) => handleLinkClick('/privacy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'حریم خصوصی' : 'Privacy'}
-            </a>
-            <a href="/return-policy" onClick={(e) => handleLinkClick('/return-policy', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'شرایط مرجوعی' : 'Return Policy'}
-            </a>
-            <a href="/about" onClick={(e) => handleLinkClick('/about', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'درباره ما' : 'About'}
-            </a>
-            <a href="/contact" onClick={(e) => handleLinkClick('/contact', e)} className="hover:text-[#1C1B18]">
-              {isFa ? 'تماس با ما' : 'Contact'}
-            </a>
-          </nav>
-        </footer>
       </main>
+      <SiteFooter language={language} onNavigate={onNavigate} className="mt-12" />
     </div>
   );
 }

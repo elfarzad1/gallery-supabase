@@ -14,7 +14,6 @@ test('shouldHideGlobalDock hides dock on simulation, studio sub-flows, and 5-art
   assert.equal(shouldHideGlobalDock('/dotgallery/dotvisionx/rug', '?view=sim', null), true);
   assert.equal(shouldHideGlobalDock('/dotgallery/dotvisionx/rug', '', { npvSim: true }), true);
   assert.equal(shouldHideGlobalDock('/dotgallery/dotvisionx/rug', '', { npvSelection: { ids: [] } }), true);
-  assert.equal(shouldHideGlobalDock('/dotgallery/studio/room', '', null), true);
   assert.equal(shouldHideGlobalDock('/dotgallery/studio/compare', '', null), true);
   assert.equal(shouldHideGlobalDock('/dotgallery/studio/exhibition', '', null), true);
   assert.equal(shouldHideGlobalDock('/final-selection-test', '?step=sim', null), true);

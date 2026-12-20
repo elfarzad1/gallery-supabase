@@ -632,7 +632,7 @@ export default function SEOInspectorModal({ isOpen, onClose, language }: SEOInsp
                       type="text"
                       value={customKeyword}
                       onChange={(e) => setCustomKeyword(e.target.value)}
-                      placeholder={isFa ? 'کلمه کلیدی هدف (مثلا: کلکسیون تابلوفرش دستباف)' : 'Target keyword...'}
+                      placeholder={isFa ? 'کلمه کلیدی هدف (مثلاً: کلکسیون نقاشی معاصر)' : 'Target keyword...'}
                       className="sm:col-span-2 bg-[#141210] border border-[#2E2924] rounded-xl px-3.5 py-2.5 text-xs text-[#F7F4EE] focus:outline-none focus:border-[#C4A47C] placeholder-[#8A8177]"
                     />
 

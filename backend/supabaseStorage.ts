@@ -2,7 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
 import { logger } from './logger';
 
-export type StorageUploadCategory = 'catalog' | 'chat-attachment' | 'sculpture-glb';
+export type StorageUploadCategory = 'catalog' | 'exhibition' | 'chat-attachment' | 'sculpture-glb';
 
 export const SUPABASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const SUPABASE_MAX_CHAT_BYTES = 1024 * 1024; // 1 MB
@@ -83,7 +83,7 @@ export function validateStorageUploadRequest(params: {
     }
   | { ok: false; status: number; error: string } {
   const rawCategory = typeof params.category === 'string' ? params.category.trim() : 'catalog';
-  if (rawCategory !== 'catalog' && rawCategory !== 'chat-attachment' && rawCategory !== 'sculpture-glb') {
+  if (rawCategory !== 'catalog' && rawCategory !== 'exhibition' && rawCategory !== 'chat-attachment' && rawCategory !== 'sculpture-glb') {
     return { ok: false, status: 400, error: 'دسته‌بندی فایل آپلودی نامعتبر است.' };
   }
   const category: StorageUploadCategory = rawCategory;

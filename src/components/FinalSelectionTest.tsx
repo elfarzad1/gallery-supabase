@@ -33,8 +33,10 @@ import { FlooringMaterial, Language } from '../types';
 import { RUG_MATERIALS, TABLO_RUG_MATERIALS } from '../data';
 import { useAuth } from '../contexts/AuthContext';
 import { isProductPubliclyVisible } from '../utils/productVisibility';
+import { is3DOrSculptureArtwork } from '../utils/galleryFilters';
 import AndroidAREngine from './arcamera/AndroidAREngine';
 import { setMobileDockAction } from '../utils/mobileBottomDock';
+import { shouldOpenQrForLiveEnvironment } from '../utils/arLaunchHelpers';
 // @ts-ignore
 import dotVisionXLogo from '../assets/images/dotvisionx_logo_1795531797318.jpg';
 
@@ -274,9 +276,9 @@ export default function FinalSelectionTest({
   const getCategoryName = (cat: string, isFaLang: boolean) => {
     switch (cat) {
       case 'rug':
-        return isFaLang ? 'فرش و هنر کف تک' : 'Single Floor Artwork';
+        return isFaLang ? 'اثر دکوراتیو کف' : 'Single Floor Artwork';
       case 'table-rug':
-        return isFaLang ? 'تابلوفرش و اثر دیواری تک' : 'Single Wall Artwork';
+        return isFaLang ? 'تابلو و اثر دیواری' : 'Single Wall Artwork';
       default:
         return isFaLang ? 'دسته نامشخص' : 'Unknown Category';
     }
@@ -383,7 +385,7 @@ export default function FinalSelectionTest({
     }
 
     const dbItems = dbSource
-      .filter((p: any) => isProductPubliclyVisible(p) && p.category !== 'sculpture')
+      .filter((p: any) => isProductPubliclyVisible(p) && !is3DOrSculptureArtwork(p, authContext?.categories || []))
       .map((p: any) => ({
         id: p.id,
         nameFa: p.titleFa || p.nameFa || p.titleEn || p.nameEn || 'اثر هنری سفارشی',
@@ -418,7 +420,7 @@ export default function FinalSelectionTest({
     }
 
     for (const cRug of customRugs) {
-      if (!seenIds.has(cRug.id)) {
+      if (!seenIds.has(cRug.id) && !is3DOrSculptureArtwork(cRug as any, authContext?.categories || [])) {
         combined.push({
           ...cRug,
           category: normalizeCategory(cRug.category)
@@ -428,7 +430,7 @@ export default function FinalSelectionTest({
     }
 
     return combined;
-  }, [authContext?.products, authContext?.allProducts, customRugs]);
+  }, [authContext?.products, authContext?.allProducts, authContext?.categories, customRugs]);
 
   // State management
   const [selectedRugs, setSelectedRugs] = useState<FlooringMaterial[]>(() => {
@@ -514,8 +516,8 @@ export default function FinalSelectionTest({
   const activeCategory = selectedRugs.length > 0 ? (selectedRugs[0].category || 'rug') : selectedCategory;
 
   const CATEGORY_DEFS = [
-    { id: 'rug', titleFa: 'فرش و هنر کف تک', titleEn: 'Single Floor Artwork', descFa: 'انواع فرش دستباف، قالیچه و گلیم هنری', descEn: 'Handcrafted rugs, carpets and floor art', gradient: 'from-[#9C7A54]/10 to-[#2B2623]/5', borderHover: 'hover:border-[#9C7A54]/30' },
-    { id: 'table-rug', titleFa: 'تابلوفرش و اثر دیواری تک', titleEn: 'Single Wall Artwork', descFa: 'تابلوفرش، نقاشی و آثار دیواری شاخص', descEn: 'Tapestries, paintings and wall artworks', gradient: 'from-[#2B2623]/10 to-[#9C7A54]/5', borderHover: 'hover:border-[#9C7A54]/40' }
+    { id: 'rug', titleFa: 'اثر دکوراتیو کف', titleEn: 'Single Floor Artwork', descFa: 'آثار دکوراتیو کف و چیدمان‌های افقی', descEn: 'Decorative floor art and horizontal installations', gradient: 'from-[#9C7A54]/10 to-[#2B2623]/5', borderHover: 'hover:border-[#9C7A54]/30' },
+    { id: 'table-rug', titleFa: 'تابلو و اثر دیواری', titleEn: 'Single Wall Artwork', descFa: 'نقاشی، چاپ هنری و آثار دیواری شاخص', descEn: 'Paintings, fine art prints and wall artworks', gradient: 'from-[#2B2623]/10 to-[#9C7A54]/5', borderHover: 'hover:border-[#9C7A54]/40' }
   ];
   const [activeTab, setActiveTab] = useState<'gallery' | 'favorites' | 'custom'>('gallery');
   const [isApple, setIsApple] = useState<boolean>(false);
@@ -1717,9 +1719,9 @@ export default function FinalSelectionTest({
                 <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
                   {[
                     { id: 'all', labelFa: 'همه آثار', labelEn: 'All' },
-                    { id: 'favorites', labelFa: `❤️ آثار محبوب (${activeFavorites.length})`, labelEn: `❤️ Favorites (${activeFavorites.length})` },
-                    { id: 'rug', labelFa: 'فرش و قالیچه', labelEn: 'Rug' },
-                    { id: 'table-rug', labelFa: 'تابلوفرش و دیواری', labelEn: 'Wall Art' }
+                    { id: 'favorites', labelFa: `علاقه‌مندی‌ها (${activeFavorites.length})`, labelEn: `Favorites (${activeFavorites.length})` },
+                    { id: 'rug', labelFa: 'آثار دکوراتیو کف', labelEn: 'Floor Art' },
+                    { id: 'table-rug', labelFa: 'تابلو و دیواری', labelEn: 'Wall Art' }
                   ].map(cat => {
                     const activeCat = selectedRugs.length > 0 ? normalizeCategory(selectedRugs[0]?.category) : null;
                     const isCatLocked = activeCat !== null && cat.id !== 'all' && cat.id !== 'favorites' && cat.id !== activeCat;
@@ -1884,41 +1886,18 @@ export default function FinalSelectionTest({
               </div>
             )}
 
-            {/* Direct download fallback option if already generated */}
+            {/* Protected preview notice (direct GLB/USDZ downloads disabled) */}
             {(glbUrl || usdzUrl) && !isGenerating && (
-              <div className="flex justify-center pt-1">
-                {isApple && usdzUrl && (
-                  <button
-                    onClick={() => {
-                      const link = document.createElement('a');
-                      link.href = usdzUrl;
-                      link.download = `dotvisionx_animated_expo_${selectedRugs.length}x.usdz`;
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    }}
-                    className="text-[10px] font-bold text-[#9C7A54] dark:text-[#C4A47C] hover:underline flex items-center gap-1.5 cursor-pointer opacity-90 hover:opacity-100"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'دریافت مستقیم فایل USDZ (جهت ذخیره)' : 'Direct download USDZ file'}</span>
-                  </button>
-                )}
-                {!isApple && glbUrl && (
-                  <button
-                    onClick={() => {
-                      const link = document.createElement('a');
-                      link.href = glbUrl;
-                      link.download = `dotvisionx_animated_expo_${selectedRugs.length}x.glb`;
-                      document.body.appendChild(link);
-                      link.click();
-                      document.body.removeChild(link);
-                    }}
-                    className="text-[10px] font-bold text-[#2F684E] dark:text-[#A7D3BE] hover:underline flex items-center gap-1.5 cursor-pointer opacity-90 hover:opacity-100"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{isFa ? 'دریافت مستقیم فایل GLB (جهت ذخیره)' : 'Direct download GLB file'}</span>
-                  </button>
-                )}
+              <div className="flex flex-col items-center gap-1 pt-1 text-center">
+                <p className="text-[11px] font-bold text-[#6E675F]">
+                  {shouldOpenQrForLiveEnvironment()
+                    ? (isFa
+                      ? 'فایل مقایسه ساخته شد؛ در کامپیوتر فقط پیش‌نمایش و اسکن QR کد برای اجرا روی موبایل فعال است.'
+                      : '3D preview ready. On desktop, scan the QR code to launch on mobile.')
+                    : (isFa
+                      ? 'فایل سه‌بعدی برای نمایش زنده در محیط آماده است (دانلود مستقیم غیرفعال است).'
+                      : '3D file is ready for live space preview (direct download disabled).')}
+                </p>
               </div>
             )}
           </div>

@@ -487,7 +487,6 @@ const mapDbToHeroSlide = (data: any): HeroSlide => ({
   actionLabel: String(data.action_label || 'مشاهده'),
   targetType:
     data.target_type === 'studio' ||
-    data.target_type === 'premade-decor' ||
     data.target_type === 'url'
       ? data.target_type
       : 'category',

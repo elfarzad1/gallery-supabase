@@ -585,7 +585,6 @@ export default function MarketplaceCatalog({
                     [
                       { key: 'expo', route: 'rug-expo', fa: 'سالن نمایشگاه سه‌بعدی', en: '3D Exhibition Hall' },
                       { key: 'final-test', route: 'final-selection-test', fa: 'آتلیه مقایسه و کیوریشن', en: 'Curatorial Comparison Atelier' },
-                      { key: 'premade-decor', route: 'premade-decor', fa: 'پرو در فضای آماده', en: 'Gallery Room Fitting' },
                     ] as const
                   ).map(tool => (
                     <button
@@ -1075,8 +1074,8 @@ export default function MarketplaceCatalog({
                   )}
                   {weave && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#EFE5D8] px-3 py-1 text-xs font-bold text-[#2B2623]">
-                      <span>{weave === 'hand' ? (isFa ? 'دست‌باف / دست‌ساز' : 'Handmade') : (isFa ? 'ماشینی' : 'Machine')}</span>
-                      <button type="button" onClick={() => setWeave('')} aria-label="حذف فیلتر بافت"><X size={13} /></button>
+                      <span>{weave === 'hand' ? (isFa ? 'اثر دست‌ساز / اصیل' : 'Original / Handmade') : (isFa ? 'چاپ محدود / کارگاهی' : 'Edition / Studio')}</span>
+                      <button type="button" onClick={() => setWeave('')} aria-label={isFa ? 'حذف فیلتر شیوه اجرا' : 'Remove technique filter'}><X size={13} /></button>
                     </span>
                   )}
                   <button
@@ -1176,15 +1175,15 @@ export default function MarketplaceCatalog({
 
                 {activeFilters.includes('weave') && (
                   <label className="text-xs text-[#6E675F]">
-                    {isFa ? 'نوع بافت و اجرا' : 'Craft / Weave'}
+                    {isFa ? 'تکنیک و شیوه اجرا' : 'Technique / Craft'}
                     <select
                       value={weave}
                       onChange={e => setWeave(e.target.value)}
                       className="mt-1 h-11 w-full rounded-xl border border-[#E2DBD0] bg-white px-3 text-[#1C1B18]"
                     >
                       <option value="">{isFa ? 'همه موارد' : 'All'}</option>
-                      <option value="hand">{isFa ? 'دست‌باف / دست‌ساز' : 'Handmade'}</option>
-                      <option value="machine">{isFa ? 'ماشینی' : 'Machine-made'}</option>
+                      <option value="hand">{isFa ? 'اثر دست‌ساز / اصیل' : 'Original / Handmade'}</option>
+                      <option value="machine">{isFa ? 'چاپ محدود / کارگاهی' : 'Edition / Studio'}</option>
                     </select>
                   </label>
                 )}
