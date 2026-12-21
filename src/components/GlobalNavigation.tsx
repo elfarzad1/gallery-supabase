@@ -14,6 +14,7 @@ import {
   Home,
   Images,
   Info,
+  Landmark,
   Layers3,
   Lock,
   Menu,
@@ -51,7 +52,7 @@ const MAIN_LINKS = [
 
 const EXPERIENCE_LINKS = [
   { path: '/dotgallery/studio/compare', legacyPath: '/final-selection-test', labelFa: 'مقایسه آثار در فضا', labelEn: 'Compare in Space', icon: Layers3 },
-  { path: '/dotgallery/exhibitions', legacyPath: '/exhibitions', labelFa: 'نمایشگاه‌های زمان‌بندی‌شده', labelEn: 'Scheduled Exhibitions', icon: Grid2X2 },
+  { path: '/dotgallery/exhibitions', legacyPath: '/exhibitions', labelFa: 'نمایشگاه‌های زمان‌بندی‌شده', labelEn: 'Scheduled Exhibitions', icon: Landmark },
 ];
 
 const INFO_LINKS = [
@@ -433,7 +434,7 @@ export default function GlobalNavigation() {
                   : 'bg-[#9C7A54] text-white shadow-sm ring-1 ring-[#7D5F3E]/40 hover:bg-[#7D5F3E]'
               }`}
             >
-              <Sparkles size={16} className="shrink-0 text-white" />
+              <Landmark size={16} className="shrink-0 text-white" />
               <span className="whitespace-nowrap">{isFa ? 'نمایشگاه' : 'Exhibits'}</span>
             </a>
 

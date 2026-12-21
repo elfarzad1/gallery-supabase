@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CalendarDays, Clock, ImagePlus, Plus, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react';
+import { CalendarDays, Clock, ImagePlus, Landmark, Plus, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import {
   DEFAULT_EXHIBITION_CONFIG,
   MIN_TICKET_VALIDITY_HOURS,
@@ -264,7 +264,7 @@ export default function SellerExhibitionsTab({ isFa }: SellerExhibitionsTabProps
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#F0EBE2] pb-4">
           <div>
             <h3 className="flex items-center gap-2 text-base font-black text-[#1C1B18]">
-              <Sparkles className="h-5 w-5 text-[#9C7A54]" />
+              <Landmark className="h-5 w-5 text-[#9C7A54]" />
               <span>{isFa ? 'درخواست برگزاری نمایشگاه زمان‌بندی‌شده' : 'Request Scheduled Exhibition'}</span>
             </h3>
             <p className="mt-1 text-xs leading-6 text-[#6E675F]">

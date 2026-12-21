@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, CheckCircle2, Settings, Sparkles, Ticket, X } from 'lucide-react';
+import { Check, CheckCircle2, Landmark, Settings, Ticket, X } from 'lucide-react';
 import {
   DEFAULT_EXHIBITION_CONFIG,
   type ExhibitionConfig,
@@ -179,7 +179,7 @@ export default function AdminExhibitionsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E2DBD0] bg-white p-4">
         <div>
           <h3 className="flex items-center gap-2 text-base font-black text-[#1C1B18]">
-            <Sparkles className="h-5 w-5 text-[#9C7A54]" />
+            <Landmark className="h-5 w-5 text-[#9C7A54]" />
             <span>{isFa ? 'تایید نمایشگاه‌ها و آثار' : 'Exhibition & Artwork Approval'}</span>
           </h3>
           <p className="mt-1 text-xs text-[#6E675F]">

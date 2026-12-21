@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Clock, Lock, Sparkles, Ticket, Users } from 'lucide-react';
+import { CalendarDays, Clock, Landmark, Lock, Ticket, Users } from 'lucide-react';
 import type { Language } from '../../types';
 import { formatExhibitionPhaseFa } from '../../utils/exhibitionRules';
 import ExhibitionViewerModal from './ExhibitionViewerModal';
@@ -90,7 +90,7 @@ export default function ExhibitionAnnouncementsSection({
             EXHIBITION HALL
           </p>
           <h2 className="flex items-center gap-2 text-2xl font-black text-[#1C1B18] sm:text-3xl">
-            <Sparkles className="h-5 w-5 text-[#9C7A54]" />
+            <Landmark className="h-5 w-5 text-[#9C7A54]" />
             <span>{isFa ? 'اعلانات نمایشگاه‌ها' : 'Scheduled Exhibitions'}</span>
           </h2>
           <p className="mt-2 text-xs leading-6 text-[#6E675F]">

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, Box, ChevronLeft, ChevronRight, ImageOff, Search, SlidersHorizontal, Sparkles, UserRound } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, Box, ChevronLeft, ChevronRight, ImageOff, Landmark, Search, SlidersHorizontal, UserRound } from 'lucide-react';
 import type { BaseProductType, ProductItem, UserProfile } from '../types/database';
 import { getEffectiveProductCategorySlug, isGalleryArtwork, resolveBaseType } from '../utils/productCategories';
 import { useAuth } from '../contexts/AuthContext';
@@ -471,7 +471,7 @@ export default function ArtGallery({ language = 'fa', products, loading, artists
           >
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#9C7A54] text-white shadow-sm ring-1 ring-white/20">
-                <Sparkles size={20} />
+                <Landmark size={20} />
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-black text-white">

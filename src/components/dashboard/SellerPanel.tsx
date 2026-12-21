@@ -96,6 +96,7 @@ import {
   ChevronRight,
   Hash,
   Box,
+  Landmark,
 } from 'lucide-react';
 
 export type SellerManagementSection = 'catalog' | 'comms';
@@ -1979,7 +1980,7 @@ export function SellerPanel({
                     : 'text-[#6E675F] hover:text-[#1C1B18]'
                 }`}
               >
-                <Sparkles className="w-4 h-4" />
+                <Landmark className="w-4 h-4" />
                 <span>{isFa ? 'نمایشگاه‌ها' : 'Exhibitions'}</span>
               </button>
             </div>
